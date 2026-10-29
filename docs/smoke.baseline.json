@@ -1,0 +1,71 @@
+[
+  {
+    "id": "auth_login_admin",
+    "method": "POST",
+    "endpoint": "/auth/login",
+    "statusCode": 500,
+    "statusOk": false,
+    "schema": {
+      "message": "string",
+      "statusCode": "number"
+    }
+  },
+  {
+    "id": "error_login_password_incorrecta",
+    "method": "POST",
+    "endpoint": "/auth/login",
+    "statusCode": 500,
+    "statusOk": false,
+    "schema": {
+      "message": "string",
+      "statusCode": "number"
+    }
+  },
+  {
+    "id": "error_ruta_protegida_sin_token",
+    "method": "GET",
+    "endpoint": "/usuarios",
+    "statusCode": 401,
+    "statusOk": true,
+    "schema": {
+      "message": "string",
+      "statusCode": "number"
+    }
+  },
+  {
+    "id": "error_login_body_invalido",
+    "method": "POST",
+    "endpoint": "/auth/login",
+    "statusCode": 400,
+    "statusOk": true,
+    "schema": {
+      "error": "string",
+      "message": [
+        "string"
+      ],
+      "statusCode": "number"
+    }
+  },
+  {
+    "id": "error_cita_fecha_pasada",
+    "method": "POST",
+    "endpoint": "/citas",
+    "statusCode": 401,
+    "statusOk": false,
+    "schema": {
+      "message": "string",
+      "statusCode": "number"
+    }
+  },
+  {
+    "id": "error_cita_mas_60_dias",
+    "method": "POST",
+    "endpoint": "/citas",
+    "statusCode": 401,
+    "statusOk": false,
+    "schema": {
+      "message": "string",
+      "statusCode": "number"
+    }
+  }
+]
