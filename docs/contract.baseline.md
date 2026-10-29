@@ -398,7 +398,7 @@ Los siguientes endpoints son invocados activamente por la aplicación cliente An
     "usuarioNombre": "string"
   }
   ```
-- **Respuesta Exitosa:** `200 OK`
+- **Respuesta Exitosa:** `201 Created`
   ```json
   {
     "success": true,
@@ -406,7 +406,7 @@ Los siguientes endpoints son invocados activamente por la aplicación cliente An
     "data": { ... }
   }
   ```
-- **Respuesta en Caso de Error Externo:** `200 OK`
+- **Respuesta en Caso de Error Externo:** `201 Created`
   ```json
   {
     "success": false,
