@@ -3,20 +3,570 @@
     "id": "auth_login_admin",
     "method": "POST",
     "endpoint": "/auth/login",
-    "statusCode": 500,
-    "statusOk": false,
+    "statusCode": 200,
+    "statusOk": true,
     "schema": {
-      "message": "string",
-      "statusCode": "number"
+      "access_token": "string",
+      "user": {
+        "email": "string",
+        "id": "string",
+        "nombreCompleto": "string",
+        "rol": "string"
+      }
+    }
+  },
+  {
+    "id": "auth_profile",
+    "method": "GET",
+    "endpoint": "/auth/profile",
+    "statusCode": 200,
+    "statusOk": true,
+    "schema": {
+      "activo": "boolean",
+      "email": "string",
+      "id": "string",
+      "nombreCompleto": "string",
+      "rol": "string",
+      "ultimoAcceso": "string"
+    }
+  },
+  {
+    "id": "usuarios_get_all",
+    "method": "GET",
+    "endpoint": "/usuarios",
+    "statusCode": 200,
+    "statusOk": true,
+    "schema": [
+      {
+        "activo": "boolean",
+        "createdAt": "string",
+        "email": "string",
+        "id": "string",
+        "nombreCompleto": "string",
+        "rol": "string",
+        "ultimoAcceso": "string"
+      }
+    ]
+  },
+  {
+    "id": "clientes_get_all",
+    "method": "GET",
+    "endpoint": "/clientes",
+    "statusCode": 200,
+    "statusOk": true,
+    "schema": [
+      {
+        "createdAt": "string",
+        "email": "string",
+        "id": "string",
+        "nombreCompleto": "string",
+        "plataforma": "string",
+        "telefono": "string",
+        "updatedAt": "string",
+        "userIdPlataforma": "null"
+      }
+    ]
+  },
+  {
+    "id": "abogados_get_all",
+    "method": "GET",
+    "endpoint": "/abogados",
+    "statusCode": 200,
+    "statusOk": true,
+    "schema": [
+      {
+        "activo": "boolean",
+        "createdAt": "string",
+        "email": "string",
+        "especialidad": "string",
+        "id": "string",
+        "nombre": "string",
+        "numeroWhatsapp": "null",
+        "oficina": {
+          "activo": "boolean",
+          "direccion": "string",
+          "id": "string",
+          "nombre": "string",
+          "telefono": "string"
+        },
+        "oficinaId": "string",
+        "plataformaNotificacion": "string",
+        "recibirNotificaciones": "boolean",
+        "telefono": "string",
+        "updatedAt": "string",
+        "userIdTelegram": "string"
+      }
+    ]
+  },
+  {
+    "id": "oficinas_get_all",
+    "method": "GET",
+    "endpoint": "/oficinas",
+    "statusCode": 200,
+    "statusOk": true,
+    "schema": [
+      {
+        "activo": "boolean",
+        "direccion": "string",
+        "id": "string",
+        "nombre": "string",
+        "telefono": "string"
+      }
+    ]
+  },
+  {
+    "id": "areas_derecho_get_all",
+    "method": "GET",
+    "endpoint": "/areas-derecho",
+    "statusCode": 200,
+    "statusOk": true,
+    "schema": [
+      {
+        "activo": "boolean",
+        "color": "string",
+        "descripcion": "string",
+        "id": "string",
+        "nombre": "string"
+      }
+    ]
+  },
+  {
+    "id": "tipos_caso_get_all",
+    "method": "GET",
+    "endpoint": "/tipos-caso",
+    "statusCode": 200,
+    "statusOk": true,
+    "schema": [
+      {
+        "activo": "boolean",
+        "areaDerecho": {
+          "activo": "boolean",
+          "color": "string",
+          "descripcion": "string",
+          "id": "string",
+          "nombre": "string"
+        },
+        "areaDerechoId": "string",
+        "descripcion": "string",
+        "id": "string",
+        "nombre": "string"
+      }
+    ]
+  },
+  {
+    "id": "citas_get_all_sin_filtros",
+    "method": "GET",
+    "endpoint": "/citas",
+    "statusCode": 200,
+    "statusOk": true,
+    "schema": [
+      {
+        "abogado": {
+          "activo": "boolean",
+          "createdAt": "string",
+          "email": "string",
+          "especialidad": "string",
+          "id": "string",
+          "nombre": "string",
+          "numeroWhatsapp": "string",
+          "oficinaId": "string",
+          "plataformaNotificacion": "string",
+          "recibirNotificaciones": "boolean",
+          "telefono": "string",
+          "updatedAt": "string",
+          "userIdTelegram": "null"
+        },
+        "abogadoId": "string",
+        "areaDerecho": {
+          "activo": "boolean",
+          "color": "string",
+          "descripcion": "string",
+          "id": "string",
+          "nombre": "string"
+        },
+        "areaDerechoId": "string",
+        "canceladaPorUsuarioId": "null",
+        "cliente": {
+          "createdAt": "string",
+          "email": "string",
+          "id": "string",
+          "nombreCompleto": "string",
+          "plataforma": "string",
+          "telefono": "string",
+          "updatedAt": "string",
+          "userIdPlataforma": "null"
+        },
+        "clienteId": "string",
+        "creadoPorUsuario": {
+          "activo": "boolean",
+          "createdAt": "string",
+          "email": "string",
+          "id": "string",
+          "nombreCompleto": "string",
+          "password": "string",
+          "resetPasswordExpires": "null",
+          "resetPasswordToken": "null",
+          "rol": "string",
+          "ultimoAcceso": "string",
+          "updatedAt": "string"
+        },
+        "creadoPorUsuarioId": "string",
+        "createdAt": "string",
+        "descripcion": "string",
+        "estado": "string",
+        "fecha": "string",
+        "fechaCancelacion": "null",
+        "fechaRecordatorioEnviado": "null",
+        "hora": "string",
+        "id": "string",
+        "motivoCancelacion": "null",
+        "notasAdicionales": "null",
+        "oficina": {
+          "activo": "boolean",
+          "direccion": "string",
+          "id": "string",
+          "nombre": "string",
+          "telefono": "string"
+        },
+        "oficinaId": "string",
+        "origen": "string",
+        "recordatorioEnviado": "boolean",
+        "telefonoContacto": "string",
+        "tipoCaso": {
+          "activo": "boolean",
+          "areaDerechoId": "string",
+          "descripcion": "string",
+          "id": "string",
+          "nombre": "string"
+        },
+        "tipoCasoId": "string",
+        "tipoCita": {
+          "activo": "boolean",
+          "descripcion": "string",
+          "duracionEstimadaMinutos": "number",
+          "id": "string",
+          "nombre": "string"
+        },
+        "tipoCitaId": "string",
+        "updatedAt": "string",
+        "urgencia": "string"
+      }
+    ]
+  },
+  {
+    "id": "citas_get_filtrado_estado",
+    "method": "GET",
+    "endpoint": "/citas?estado=pendiente",
+    "statusCode": 200,
+    "statusOk": true,
+    "schema": [
+      {
+        "abogado": {
+          "activo": "boolean",
+          "createdAt": "string",
+          "email": "string",
+          "especialidad": "string",
+          "id": "string",
+          "nombre": "string",
+          "numeroWhatsapp": "null",
+          "oficinaId": "string",
+          "plataformaNotificacion": "string",
+          "recibirNotificaciones": "boolean",
+          "telefono": "string",
+          "updatedAt": "string",
+          "userIdTelegram": "string"
+        },
+        "abogadoId": "string",
+        "areaDerecho": {
+          "activo": "boolean",
+          "color": "string",
+          "descripcion": "string",
+          "id": "string",
+          "nombre": "string"
+        },
+        "areaDerechoId": "string",
+        "canceladaPorUsuarioId": "null",
+        "cliente": {
+          "createdAt": "string",
+          "email": "string",
+          "id": "string",
+          "nombreCompleto": "string",
+          "plataforma": "string",
+          "telefono": "string",
+          "updatedAt": "string",
+          "userIdPlataforma": "string"
+        },
+        "clienteId": "string",
+        "creadoPorUsuario": {
+          "activo": "boolean",
+          "createdAt": "string",
+          "email": "string",
+          "id": "string",
+          "nombreCompleto": "string",
+          "password": "string",
+          "resetPasswordExpires": "null",
+          "resetPasswordToken": "null",
+          "rol": "string",
+          "ultimoAcceso": "string",
+          "updatedAt": "string"
+        },
+        "creadoPorUsuarioId": "string",
+        "createdAt": "string",
+        "descripcion": "string",
+        "estado": "string",
+        "fecha": "string",
+        "fechaCancelacion": "null",
+        "fechaRecordatorioEnviado": "null",
+        "hora": "string",
+        "id": "string",
+        "motivoCancelacion": "null",
+        "notasAdicionales": "null",
+        "oficina": {
+          "activo": "boolean",
+          "direccion": "string",
+          "id": "string",
+          "nombre": "string",
+          "telefono": "string"
+        },
+        "oficinaId": "string",
+        "origen": "string",
+        "recordatorioEnviado": "boolean",
+        "telefonoContacto": "string",
+        "tipoCaso": {
+          "activo": "boolean",
+          "areaDerechoId": "string",
+          "descripcion": "string",
+          "id": "string",
+          "nombre": "string"
+        },
+        "tipoCasoId": "string",
+        "tipoCita": {
+          "activo": "boolean",
+          "descripcion": "string",
+          "duracionEstimadaMinutos": "number",
+          "id": "string",
+          "nombre": "string"
+        },
+        "tipoCitaId": "string",
+        "updatedAt": "string",
+        "urgencia": "string"
+      }
+    ]
+  },
+  {
+    "id": "citas_get_filtrado_fechas",
+    "method": "GET",
+    "endpoint": "/citas?fechaInicio=2026-01-01&fechaFin=2026-12-31",
+    "statusCode": 200,
+    "statusOk": true,
+    "schema": [
+      {
+        "abogado": {
+          "activo": "boolean",
+          "createdAt": "string",
+          "email": "string",
+          "especialidad": "string",
+          "id": "string",
+          "nombre": "string",
+          "numeroWhatsapp": "string",
+          "oficinaId": "string",
+          "plataformaNotificacion": "string",
+          "recibirNotificaciones": "boolean",
+          "telefono": "string",
+          "updatedAt": "string",
+          "userIdTelegram": "null"
+        },
+        "abogadoId": "string",
+        "areaDerecho": {
+          "activo": "boolean",
+          "color": "string",
+          "descripcion": "string",
+          "id": "string",
+          "nombre": "string"
+        },
+        "areaDerechoId": "string",
+        "canceladaPorUsuarioId": "null",
+        "cliente": {
+          "createdAt": "string",
+          "email": "string",
+          "id": "string",
+          "nombreCompleto": "string",
+          "plataforma": "string",
+          "telefono": "string",
+          "updatedAt": "string",
+          "userIdPlataforma": "null"
+        },
+        "clienteId": "string",
+        "creadoPorUsuario": {
+          "activo": "boolean",
+          "createdAt": "string",
+          "email": "string",
+          "id": "string",
+          "nombreCompleto": "string",
+          "password": "string",
+          "resetPasswordExpires": "null",
+          "resetPasswordToken": "null",
+          "rol": "string",
+          "ultimoAcceso": "string",
+          "updatedAt": "string"
+        },
+        "creadoPorUsuarioId": "string",
+        "createdAt": "string",
+        "descripcion": "string",
+        "estado": "string",
+        "fecha": "string",
+        "fechaCancelacion": "null",
+        "fechaRecordatorioEnviado": "null",
+        "hora": "string",
+        "id": "string",
+        "motivoCancelacion": "null",
+        "notasAdicionales": "null",
+        "oficina": {
+          "activo": "boolean",
+          "direccion": "string",
+          "id": "string",
+          "nombre": "string",
+          "telefono": "string"
+        },
+        "oficinaId": "string",
+        "origen": "string",
+        "recordatorioEnviado": "boolean",
+        "telefonoContacto": "string",
+        "tipoCaso": {
+          "activo": "boolean",
+          "areaDerechoId": "string",
+          "descripcion": "string",
+          "id": "string",
+          "nombre": "string"
+        },
+        "tipoCasoId": "string",
+        "tipoCita": {
+          "activo": "boolean",
+          "descripcion": "string",
+          "duracionEstimadaMinutos": "number",
+          "id": "string",
+          "nombre": "string"
+        },
+        "tipoCitaId": "string",
+        "updatedAt": "string",
+        "urgencia": "string"
+      }
+    ]
+  },
+  {
+    "id": "reportes_casos_mas_solicitados",
+    "method": "GET",
+    "endpoint": "/reportes/casos-mas-solicitados",
+    "statusCode": 200,
+    "statusOk": true,
+    "schema": [
+      {
+        "tipoCaso": "string",
+        "total": "string"
+      }
+    ]
+  },
+  {
+    "id": "reportes_abogados_mas_solicitados",
+    "method": "GET",
+    "endpoint": "/reportes/abogados-mas-solicitados",
+    "statusCode": 200,
+    "statusOk": true,
+    "schema": [
+      {
+        "abogado": "string",
+        "total": "string"
+      }
+    ]
+  },
+  {
+    "id": "reportes_estadisticas_mes",
+    "method": "GET",
+    "endpoint": "/reportes/estadisticas-mes?mes=5&anio=2026",
+    "statusCode": 200,
+    "statusOk": true,
+    "schema": {
+      "anio": "number",
+      "citasPorEstado": [
+        {
+          "estado": "string",
+          "total": "string"
+        }
+      ],
+      "citasPorOrigen": [
+        {
+          "origen": "string",
+          "total": "string"
+        }
+      ],
+      "citasPorUrgencia": [
+        {
+          "total": "string",
+          "urgencia": "string"
+        }
+      ],
+      "mes": "number",
+      "totalCitas": "number"
+    }
+  },
+  {
+    "id": "reportes_areas_mas_solicitadas",
+    "method": "GET",
+    "endpoint": "/reportes/areas-mas-solicitadas",
+    "statusCode": 200,
+    "statusOk": true,
+    "schema": [
+      {
+        "areaDerecho": "string",
+        "total": "string"
+      }
+    ]
+  },
+  {
+    "id": "citas_agente_disponibilidad",
+    "method": "POST",
+    "endpoint": "/citas/agente/disponibilidad",
+    "statusCode": 200,
+    "statusOk": true,
+    "schema": {
+      "especialidad": "string",
+      "horarios_sugeridos": [
+        {
+          "disponible": "boolean",
+          "fecha": "string",
+          "hora": "string"
+        }
+      ],
+      "mensaje": "string"
+    }
+  },
+  {
+    "id": "citas_agente_disponibilidad_real",
+    "method": "POST",
+    "endpoint": "/citas/agente/disponibilidad-real",
+    "statusCode": 200,
+    "statusOk": true,
+    "schema": {
+      "abogado": "string",
+      "encontrado": "boolean",
+      "fecha": "string",
+      "horarios_disponibles": [
+        "string"
+      ],
+      "horarios_ocupados": [
+        "string"
+      ],
+      "mensaje": "string"
     }
   },
   {
     "id": "error_login_password_incorrecta",
     "method": "POST",
     "endpoint": "/auth/login",
-    "statusCode": 500,
-    "statusOk": false,
+    "statusCode": 401,
+    "statusOk": true,
     "schema": {
+      "error": "string",
       "message": "string",
       "statusCode": "number"
     }
@@ -50,9 +600,10 @@
     "id": "error_cita_fecha_pasada",
     "method": "POST",
     "endpoint": "/citas",
-    "statusCode": 401,
-    "statusOk": false,
+    "statusCode": 400,
+    "statusOk": true,
     "schema": {
+      "error": "string",
       "message": "string",
       "statusCode": "number"
     }
@@ -61,9 +612,10 @@
     "id": "error_cita_mas_60_dias",
     "method": "POST",
     "endpoint": "/citas",
-    "statusCode": 401,
-    "statusOk": false,
+    "statusCode": 400,
+    "statusOk": true,
     "schema": {
+      "error": "string",
       "message": "string",
       "statusCode": "number"
     }

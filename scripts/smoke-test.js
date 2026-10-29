@@ -16,6 +16,9 @@ const BASE_URL = process.env.API_BASE_URL || 'http://localhost:3000/api';
 const BASELINE_PATH = path.join(__dirname, '..', 'docs', 'smoke.baseline.json');
 const isCompareMode = process.argv.includes('--compare');
 
+// UUID v4 valido inexistente en la BD (evita ambiguedad con all-zeros)
+const FAKE_UUID = '11111111-1111-4111-8111-111111111111';
+
 function request(method, endpoint, body = null, token = null) {
   return new Promise((resolve, reject) => {
     const url = new URL(BASE_URL + endpoint);
@@ -141,6 +144,7 @@ async function run() {
   console.log('='.repeat(60));
 
   const results = [];
+  let hasFailures = false;
 
   async function testCase(id, method, endpoint, body = null, token = null, expectedStatus = 200) {
     process.stdout.write(`Prueba [${id}] ${method} ${endpoint} ... `);
@@ -148,28 +152,38 @@ async function run() {
       const res = await request(method, endpoint, body, token);
       const isStatusOk = res.statusCode === expectedStatus;
       if (isStatusOk) {
-        console.log(`✅ OK (${res.statusCode})`);
+        console.log(`OK (${res.statusCode})`);
       } else {
-        console.log(`❌ STATUS INESPERADO: obtenido ${res.statusCode}, esperado ${expectedStatus}`);
+        console.log(`FALLO: obtenido ${res.statusCode}, esperado ${expectedStatus}`);
+        hasFailures = true;
       }
 
-      results.push({
+      const entry = {
         id,
         method,
         endpoint,
         statusCode: res.statusCode,
         statusOk: isStatusOk,
         schema: extractSchema(res.data),
-      });
+      };
+      // Guardar message del error para diagnostico
+      if (!isStatusOk && res.data && typeof res.data === 'object' && res.data.message) {
+        entry.errorMessage = Array.isArray(res.data.message)
+          ? res.data.message.join('; ')
+          : String(res.data.message);
+      }
+      results.push(entry);
 
       return res;
     } catch (err) {
-      console.log(`💥 ERROR DE RED: ${err.message}`);
+      console.log(`ERROR DE RED: ${err.message}`);
+      hasFailures = true;
       results.push({
         id,
         method,
         endpoint,
         error: err.message,
+        statusOk: false,
       });
       return null;
     }
@@ -206,9 +220,29 @@ async function run() {
     await testCase('reportes_estadisticas_mes', 'GET', '/reportes/estadisticas-mes?mes=5&anio=2026', null, token, 200);
     await testCase('reportes_areas_mas_solicitadas', 'GET', '/reportes/areas-mas-solicitadas', null, token, 200);
   } else {
-    console.warn('\n⚠️ AVISO: Login falló (código ' + (loginRes ? loginRes.statusCode : 'N/A') + ').');
-    console.warn('Se omiten endpoints que requieren token y se continúa con pruebas de error y públicas.');
+    console.warn('\n AVISO: Login fallo (codigo ' + (loginRes ? loginRes.statusCode : 'N/A') + ').');
+    console.warn('Se omiten endpoints que requieren token y se continua con pruebas de error y publicas.');
+    hasFailures = true;
   }
+
+  // 2.b Solo lectura logica citas (no escriben en la BD)
+  await testCase(
+    'citas_agente_disponibilidad',
+    'POST',
+    '/citas/agente/disponibilidad',
+    { especialidad: 'Derecho Civil', urgencia: 'media' },
+    null,
+    200
+  );
+
+  await testCase(
+    'citas_agente_disponibilidad_real',
+    'POST',
+    '/citas/agente/disponibilidad-real',
+    { abogado_nombre: 'Carlos Mendoza', fecha: '2026-05-18' },
+    null,
+    200
+  );
 
   // 3. Pruebas de errores esperados (sin crear ni modificar datos)
   await testCase(
@@ -243,10 +277,10 @@ async function run() {
     'POST',
     '/citas',
     {
-      clienteId: '00000000-0000-0000-0000-000000000000',
-      abogadoId: '00000000-0000-0000-0000-000000000000',
-      areaDerechoId: '00000000-0000-0000-0000-000000000000',
-      tipoCasoId: '00000000-0000-0000-0000-000000000000',
+      clienteId: FAKE_UUID,
+      abogadoId: FAKE_UUID,
+      areaDerechoId: FAKE_UUID,
+      tipoCasoId: FAKE_UUID,
       fecha: '2020-01-01',
       hora: '10:00'
     },
@@ -259,10 +293,10 @@ async function run() {
     'POST',
     '/citas',
     {
-      clienteId: '00000000-0000-0000-0000-000000000000',
-      abogadoId: '00000000-0000-0000-0000-000000000000',
-      areaDerechoId: '00000000-0000-0000-0000-000000000000',
-      tipoCasoId: '00000000-0000-0000-0000-000000000000',
+      clienteId: FAKE_UUID,
+      abogadoId: FAKE_UUID,
+      areaDerechoId: FAKE_UUID,
+      tipoCasoId: FAKE_UUID,
       fecha: '2029-01-01',
       hora: '10:00'
     },
@@ -271,7 +305,8 @@ async function run() {
   );
 
   console.log('='.repeat(60));
-  console.log(`📊 Pruebas ejecutadas: ${results.length}`);
+  const failedCases = results.filter((r) => !r.statusOk || r.error);
+  console.log(`Pruebas ejecutadas: ${results.length} | Fallidas: ${failedCases.length}`);
 
   if (isCompareMode) {
     if (!fs.existsSync(BASELINE_PATH)) {
@@ -313,9 +348,18 @@ async function run() {
       process.exit(0);
     }
   } else {
-    // Modo Generar Baseline
+    // Modo Generar Baseline: solo guardar si todos los casos pasaron
+    if (hasFailures) {
+      console.error('\nERROR: No se guarda el baseline porque hay casos fallidos:');
+      failedCases.forEach((r) => {
+        const detail = r.error || r.errorMessage || `statusCode=${r.statusCode}`;
+        console.error(`   - [${r.id}] ${detail}`);
+      });
+      process.exit(1);
+    }
     fs.writeFileSync(BASELINE_PATH, JSON.stringify(results, null, 2), 'utf8');
-    console.log(`✅ Baseline guardado exitosamente en: ${BASELINE_PATH}`);
+    console.log(`Baseline guardado: ${BASELINE_PATH}`);
+    console.log(`Todos los ${results.length} casos en statusOk=true.`);
   }
 }
 
