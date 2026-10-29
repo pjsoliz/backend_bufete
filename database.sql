@@ -95,6 +95,8 @@ CREATE TABLE usuarios (
     rol VARCHAR(20) DEFAULT 'asistente_legal',
     activo BOOLEAN DEFAULT TRUE,
     ultimo_acceso TIMESTAMP,
+    reset_password_token VARCHAR(255),
+    reset_password_expires TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
