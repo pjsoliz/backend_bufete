@@ -6,7 +6,7 @@ Este documento registra los hallazgos críticos detectados durante la verificaci
 
 ---
 
-## 1. Hallazgo Crítico: Discrepancia entre `Usuario.entity.ts` y `database.sql` (Fallo en Login)
+## 1. ~~Hallazgo Crítico: Discrepancia entre `Usuario.entity.ts` y `database.sql` (Fallo en Login)~~ — ✅ RESUELTO
 
 ### Descripción
 Al ejecutar el smoke test e intentar iniciar sesión en `POST /api/auth/login` con las credenciales documentadas (`admin@bufete.com` / `admin123`), el servidor respondió con **HTTP 500 Internal Server Error**.
@@ -45,14 +45,8 @@ Sin embargo, en `src/entities/usuario.entity.ts`:
 
 Cuando `AuthService.login()` ejecuta `this.usuarioRepository.findOne({ where: { email } })`, TypeORM genera automáticamente un `SELECT` solicitando **todas** las columnas de la entidad `Usuario`, incluyendo `reset_password_token` y `reset_password_expires`. Al no existir dichas columnas en PostgreSQL, la consulta SQL falla inmediatamente.
 
-### Impacto
-- Ningún usuario puede iniciar sesión en la aplicación en el estado actual de la base de datos sin antes resolver este desfase.
-- **Acción requerida (pendiente de aprobación):** En la base de datos faltan las columnas:
-  ```sql
-  ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS reset_password_token VARCHAR(255);
-  ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS reset_password_expires TIMESTAMP;
-  ```
-  O alternativamente sincronizar la entidad según la decisión arquitectónica que se tome en la Fase 4.
+### Resolución (Paso 2 — Octubre 2026)
+Se verificó que la BD real en `bufete-postgres` ya tenía las columnas (`reset_password_token VARCHAR(255)`, `reset_password_expires TIMESTAMP`) — probablemente añadidas manualmente después del error inicial. Se actualizó `database.sql` para que el DDL de creación incluya dichas columnas (aditivo, solo cambio en el script). Se verificó carga limpia en BD temporal `bufete_verify` (9 tablas, 0 errores). El smoke test pasó con 22/22 OK.
 
 ---
 
