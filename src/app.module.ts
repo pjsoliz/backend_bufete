@@ -12,10 +12,10 @@ import { UsuariosModule } from './usuarios/usuarios.module';
 import { ClientesModule } from './clientes/clientes.module';
 import { AbogadosModule } from './abogados/abogados.module';
 import { CitasModule } from './citas/citas.module';
-import { OficinasModule } from './oficinas/oficinas.module';
-import { AreasDerechoModule } from './areas-derecho/areas-derecho.module';
-import { TiposCasoModule } from './tipos-caso/tipos-caso.module';
-import { TiposCitaModule } from './tipos-cita/tipos-cita.module';
+import { OficinasModule } from './modules/oficinas/oficinas.module';
+import { AreasDerechoModule } from './modules/areas-derecho/areas-derecho.module';
+import { TiposCasoModule } from './modules/tipos-caso/tipos-caso.module';
+import { TiposCitaModule } from './modules/tipos-cita/tipos-cita.module';
 import { ReportesModule } from './reportes/reportes.module';
 
 // Guards
