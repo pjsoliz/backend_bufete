@@ -1,369 +1,256 @@
 /**
  * scripts/smoke-test.js
- * Prueba de humo contra http://localhost:3000/api
- * Solo Node.js nativo (sin dependencias adicionales).
- * 
- * Uso:
- *   node scripts/smoke-test.js            -> Ejecuta tests y genera docs/smoke.baseline.json
- *   node scripts/smoke-test.js --compare  -> Ejecuta tests y compara contra docs/smoke.baseline.json
+ * Prueba de humo contra http://localhost:3000/api (Node nativo, sin dependencias).
+ *   node scripts/smoke-test.js            -> genera docs/smoke.baseline.json (solo si TODO pasa)
+ *   node scripts/smoke-test.js --compare  -> compara contra el baseline
+ * Requiere: backend corriendo y base con datos de ejemplo (scripts/seed-dev.js).
+ * Solo lectura, salvo 3 POST /citas que deben ser rechazados (400) por validación.
  */
-
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
 const BASE_URL = process.env.API_BASE_URL || 'http://localhost:3000/api';
 const BASELINE_PATH = path.join(__dirname, '..', 'docs', 'smoke.baseline.json');
-const isCompareMode = process.argv.includes('--compare');
+const COMPARE = process.argv.includes('--compare');
+const ADMIN = {
+  email: process.env.SMOKE_EMAIL || 'admin@bufete.com',
+  password: process.env.SMOKE_PASSWORD || 'admin123',
+};
+const UUID_FALSO = '11111111-1111-4111-8111-111111111111';
 
-// UUID v4 valido inexistente en la BD (evita ambiguedad con all-zeros)
-const FAKE_UUID = '11111111-1111-4111-8111-111111111111';
-
-function request(method, endpoint, body = null, token = null) {
+function request(method, endpoint, body, token) {
   return new Promise((resolve, reject) => {
     const url = new URL(BASE_URL + endpoint);
-    const options = {
-      hostname: url.hostname,
-      port: url.port,
-      path: url.pathname + url.search,
-      method: method,
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    };
-
-    if (token) {
-      options.headers['Authorization'] = `Bearer ${token}`;
-    }
-
     const payload = body ? JSON.stringify(body) : null;
-    if (payload) {
-      options.headers['Content-Length'] = Buffer.byteLength(payload);
-    }
-
-    const req = http.request(options, (res) => {
-      let data = '';
-      res.on('data', (chunk) => {
-        data += chunk;
-      });
-      res.on('end', () => {
-        let parsed = null;
-        try {
-          parsed = data ? JSON.parse(data) : null;
-        } catch {
-          parsed = data;
-        }
-        resolve({
-          statusCode: res.statusCode,
-          headers: res.headers,
-          data: parsed,
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (payload) headers['Content-Length'] = Buffer.byteLength(payload);
+    const req = http.request(
+      { hostname: url.hostname, port: url.port, path: url.pathname + url.search, method, headers },
+      (res) => {
+        let raw = '';
+        res.on('data', (c) => (raw += c));
+        res.on('end', () => {
+          let data = null;
+          try {
+            data = raw ? JSON.parse(raw) : null;
+          } catch {
+            data = raw;
+          }
+          resolve({ status: res.statusCode, data });
         });
-      });
-    });
-
-    req.on('error', (err) => {
-      reject(err);
-    });
-
-    if (payload) {
-      req.write(payload);
-    }
+      },
+    );
+    req.on('error', reject);
+    if (payload) req.write(payload);
     req.end();
   });
 }
 
-function extractSchema(data) {
-  if (data === null) return 'null';
-  if (data === undefined) return 'undefined';
-  if (Array.isArray(data)) {
-    if (data.length === 0) return [];
-    return [extractSchema(data[0])];
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+function merge(a, b) {
+  if (a === undefined || a === 'empty') return b;
+  if (b === undefined || b === 'empty') return a;
+  if (a === b) return a;
+  if (typeof a === 'string' && typeof b === 'string') {
+    return [...new Set([...a.split('|'), ...b.split('|')])].sort().join('|');
   }
-  if (typeof data === 'object') {
-    const sorted = {};
-    const keys = Object.keys(data).sort();
-    for (const key of keys) {
-      sorted[key] = extractSchema(data[key]);
+  if (isObj(a) && isObj(b)) {
+    const out = {};
+    for (const k of [...new Set([...Object.keys(a), ...Object.keys(b)])].sort()) {
+      out[k] = merge(a[k], b[k]);
     }
-    return sorted;
+    return out;
   }
-  return typeof data;
+  if (a === 'null' && isObj(b)) return { ...b, __nullable: true };
+  if (b === 'null' && isObj(a)) return { ...a, __nullable: true };
+  return 'mixed';
 }
 
-function deepEqual(a, b, currentPath = '') {
-  const diffs = [];
-  if (typeof a !== typeof b) {
-    diffs.push(`Tipo diferente en ${currentPath || 'root'}: esperado ${typeof b}, actual ${typeof a}`);
-    return diffs;
+// Estructura (nombres y tipos de campos), sin valores reales.
+function schemaOf(v) {
+  if (Array.isArray(v)) {
+    let merged;
+    for (const item of v.slice(0, 50)) merged = merge(merged, schemaOf(item));
+    return { __array: merged === undefined ? 'empty' : merged };
   }
-  if (a === null || b === null || typeof a !== 'object') {
-    if (a !== b) {
-      diffs.push(`Valor diferente en ${currentPath || 'root'}: esperado ${JSON.stringify(b)}, actual ${JSON.stringify(a)}`);
-    }
-    return diffs;
+  if (isObj(v)) {
+    const out = {};
+    for (const k of Object.keys(v).sort()) out[k] = schemaOf(v[k]);
+    return out;
   }
-  if (Array.isArray(a) !== Array.isArray(b)) {
-    diffs.push(`Estructura array/objeto diferente en ${currentPath || 'root'}`);
-    return diffs;
-  }
-  if (Array.isArray(a)) {
-    if (a.length === 0 && b.length === 0) return diffs;
-    if (a.length === 0 || b.length === 0) {
-      diffs.push(`Array vacío vs con elementos en ${currentPath || 'root'}`);
-      return diffs;
-    }
-    return deepEqual(a[0], b[0], `${currentPath}[0]`);
-  }
-
-  const keysA = Object.keys(a).sort();
-  const keysB = Object.keys(b).sort();
-
-  for (const k of keysB) {
-    if (!(k in a)) {
-      diffs.push(`Falta campo esperado "${k}" en ${currentPath || 'root'}`);
-    }
-  }
-  for (const k of keysA) {
-    if (!(k in b)) {
-      diffs.push(`Campo adicional "${k}" en ${currentPath || 'root'}`);
-    }
-  }
-  for (const k of keysB) {
-    if (k in a) {
-      const subDiffs = deepEqual(a[k], b[k], currentPath ? `${currentPath}.${k}` : k);
-      diffs.push(...subDiffs);
-    }
-  }
-  return diffs;
+  return v === null ? 'null' : typeof v;
 }
+
+function diff(cur, base, p = '') {
+  const out = [];
+  if (isObj(cur) && isObj(base)) {
+    for (const k of Object.keys(base)) {
+      if (!(k in cur)) out.push(`falta ${p}.${k}`);
+      else out.push(...diff(cur[k], base[k], `${p}.${k}`));
+    }
+    for (const k of Object.keys(cur)) if (!(k in base)) out.push(`campo nuevo ${p}.${k}`);
+  } else if (JSON.stringify(cur) !== JSON.stringify(base)) {
+    out.push(`distinto en ${p || 'raíz'}: base=${JSON.stringify(base)} actual=${JSON.stringify(cur)}`);
+  }
+  return out;
+}
+
+const fmt = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function futureDate(minDays, accept) {
+  const d = new Date();
+  d.setDate(d.getDate() + minDays);
+  while (!accept(d.getDay())) d.setDate(d.getDate() + 1);
+  return fmt(d);
+}
+const weekday = () => futureDate(3, (dow) => dow !== 0 && dow !== 6);
+const saturday = () => futureDate(3, (dow) => dow === 6);
 
 async function run() {
-  console.log('='.repeat(60));
-  console.log(`🔎 INICIANDO SMOKE TEST contra ${BASE_URL}`);
-  console.log(`Modo: ${isCompareMode ? 'COMPARE (--compare)' : 'GENERAR BASELINE'}`);
-  console.log('='.repeat(60));
-
+  console.log(`SMOKE TEST contra ${BASE_URL} | modo: ${COMPARE ? 'COMPARE' : 'GENERAR BASELINE'}\n`);
   const results = [];
-  let hasFailures = false;
+  const failures = [];
 
-  async function testCase(id, method, endpoint, body = null, token = null, expectedStatus = 200) {
-    process.stdout.write(`Prueba [${id}] ${method} ${endpoint} ... `);
+  async function check(id, label, method, endpoint, opts = {}) {
+    const { body = null, token = null, expect = 200, requireData = false } = opts;
+    let res;
     try {
-      const res = await request(method, endpoint, body, token);
-      const isStatusOk = res.statusCode === expectedStatus;
-      if (isStatusOk) {
-        console.log(`OK (${res.statusCode})`);
-      } else {
-        console.log(`FALLO: obtenido ${res.statusCode}, esperado ${expectedStatus}`);
-        hasFailures = true;
-      }
-
-      const entry = {
-        id,
-        method,
-        endpoint,
-        statusCode: res.statusCode,
-        statusOk: isStatusOk,
-        schema: extractSchema(res.data),
-      };
-      // Guardar message del error para diagnostico
-      if (!isStatusOk && res.data && typeof res.data === 'object' && res.data.message) {
-        entry.errorMessage = Array.isArray(res.data.message)
-          ? res.data.message.join('; ')
-          : String(res.data.message);
-      }
-      results.push(entry);
-
-      return res;
-    } catch (err) {
-      console.log(`ERROR DE RED: ${err.message}`);
-      hasFailures = true;
-      results.push({
-        id,
-        method,
-        endpoint,
-        error: err.message,
-        statusOk: false,
-      });
+      res = await request(method, endpoint, body, token);
+    } catch (e) {
+      failures.push(`${id}: error de red (${e.message})`);
+      console.log(`💥 ${id}`);
       return null;
     }
+    const okStatus = expect === '2xx' ? res.status >= 200 && res.status < 300 : res.status === expect;
+    const vacia = Array.isArray(res.data) && res.data.length === 0;
+    if (!okStatus) failures.push(`${id}: status ${res.status}, esperado ${expect}`);
+    if (requireData && vacia) failures.push(`${id}: lista vacía (¿falta cargar el seed?)`);
+    if (!requireData && vacia) console.log(`   ⚠️  ${id}: respuesta vacía, la comparación no verá sus campos`);
+    console.log(`${okStatus && !(requireData && vacia) ? '✅' : '❌'} ${id} (${res.status})`);
+    const entry = { id, method, endpoint: label, statusCode: res.status, schema: schemaOf(res.data) };
+    if (res.status >= 400 && res.data && res.data.message) {
+      entry.message = Array.isArray(res.data.message) ? res.data.message.join(' | ') : res.data.message;
+    }
+    results.push(entry);
+    return res;
   }
 
-  // 1. Login con usuario admin
-  const loginRes = await testCase(
-    'auth_login_admin',
-    'POST',
-    '/auth/login',
-    { email: 'admin@bufete.com', password: 'admin123' },
-    null,
-    200
-  );
+  const login = await check('auth_login', '/auth/login', 'POST', '/auth/login', { body: ADMIN });
+  const token = login && login.data && login.data.access_token;
 
-  let token = null;
-  if (loginRes && loginRes.statusCode === 200 && loginRes.data?.access_token) {
-    token = loginRes.data.access_token;
-    console.log('🔑 Token JWT obtenido exitosamente.');
+  if (token) {
+    const primero = async (id, ruta, exigir = true) => {
+      const r = await check(id, ruta, 'GET', ruta, { token, requireData: exigir });
+      return r && Array.isArray(r.data) ? r.data[0] : undefined;
+    };
+    await check('auth_profile', '/auth/profile', 'GET', '/auth/profile', { token });
+    const usuario = await primero('usuarios_lista', '/usuarios');
+    const cliente = await primero('clientes_lista', '/clientes');
+    const abogado = await primero('abogados_lista', '/abogados');
+    const oficina = await primero('oficinas_lista', '/oficinas', false);
+    const area = await primero('areas_derecho_lista', '/areas-derecho');
+    const tipoCaso = await primero('tipos_caso_lista', '/tipos-caso');
+    await primero('tipos_cita_lista', '/tipos-cita', false);
+    const cita = await primero('citas_lista', '/citas');
 
-    // 2. Endpoints GET que consume el frontend (con token)
-    await testCase('auth_profile', 'GET', '/auth/profile', null, token, 200);
-    await testCase('usuarios_get_all', 'GET', '/usuarios', null, token, 200);
-    await testCase('clientes_get_all', 'GET', '/clientes', null, token, 200);
-    await testCase('abogados_get_all', 'GET', '/abogados', null, token, 200);
-    await testCase('oficinas_get_all', 'GET', '/oficinas', null, token, 200);
-    await testCase('areas_derecho_get_all', 'GET', '/areas-derecho', null, token, 200);
-    await testCase('tipos_caso_get_all', 'GET', '/tipos-caso', null, token, 200);
-    await testCase('citas_get_all_sin_filtros', 'GET', '/citas', null, token, 200);
-    await testCase('citas_get_filtrado_estado', 'GET', '/citas?estado=pendiente', null, token, 200);
-    await testCase('citas_get_filtrado_fechas', 'GET', '/citas?fechaInicio=2026-01-01&fechaFin=2026-12-31', null, token, 200);
-    await testCase('reportes_casos_mas_solicitados', 'GET', '/reportes/casos-mas-solicitados', null, token, 200);
-    await testCase('reportes_abogados_mas_solicitados', 'GET', '/reportes/abogados-mas-solicitados', null, token, 200);
-    await testCase('reportes_estadisticas_mes', 'GET', '/reportes/estadisticas-mes?mes=5&anio=2026', null, token, 200);
-    await testCase('reportes_areas_mas_solicitadas', 'GET', '/reportes/areas-mas-solicitadas', null, token, 200);
-  } else {
-    console.warn('\n AVISO: Login fallo (codigo ' + (loginRes ? loginRes.statusCode : 'N/A') + ').');
-    console.warn('Se omiten endpoints que requieren token y se continua con pruebas de error y publicas.');
-    hasFailures = true;
-  }
+    await check('citas_filtro_estado', '/citas?estado=pendiente', 'GET', '/citas?estado=pendiente', { token, requireData: true });
+    await check('citas_filtro_fechas', '/citas?fechaInicio&fechaFin', 'GET', '/citas?fechaInicio=2020-01-01&fechaFin=2035-12-31', { token, requireData: true });
 
-  // 2.b Solo lectura logica citas (no escriben en la BD)
-  await testCase(
-    'citas_agente_disponibilidad',
-    'POST',
-    '/citas/agente/disponibilidad',
-    { especialidad: 'Derecho Civil', urgencia: 'media' },
-    null,
-    200
-  );
-
-  await testCase(
-    'citas_agente_disponibilidad_real',
-    'POST',
-    '/citas/agente/disponibilidad-real',
-    { abogado_nombre: 'Carlos Mendoza', fecha: '2026-05-18' },
-    null,
-    200
-  );
-
-  // 3. Pruebas de errores esperados (sin crear ni modificar datos)
-  await testCase(
-    'error_login_password_incorrecta',
-    'POST',
-    '/auth/login',
-    { email: 'admin@bufete.com', password: 'password_erronea_123' },
-    null,
-    401
-  );
-
-  await testCase(
-    'error_ruta_protegida_sin_token',
-    'GET',
-    '/usuarios',
-    null,
-    null,
-    401
-  );
-
-  await testCase(
-    'error_login_body_invalido',
-    'POST',
-    '/auth/login',
-    { email: 'no_es_un_email', password: '123' },
-    null,
-    400
-  );
-
-  await testCase(
-    'error_cita_fecha_pasada',
-    'POST',
-    '/citas',
-    {
-      clienteId: FAKE_UUID,
-      abogadoId: FAKE_UUID,
-      areaDerechoId: FAKE_UUID,
-      tipoCasoId: FAKE_UUID,
-      fecha: '2020-01-01',
-      hora: '10:00'
-    },
-    token,
-    400
-  );
-
-  await testCase(
-    'error_cita_mas_60_dias',
-    'POST',
-    '/citas',
-    {
-      clienteId: FAKE_UUID,
-      abogadoId: FAKE_UUID,
-      areaDerechoId: FAKE_UUID,
-      tipoCasoId: FAKE_UUID,
-      fecha: '2029-01-01',
-      hora: '10:00'
-    },
-    token,
-    400
-  );
-
-  console.log('='.repeat(60));
-  const failedCases = results.filter((r) => !r.statusOk || r.error);
-  console.log(`Pruebas ejecutadas: ${results.length} | Fallidas: ${failedCases.length}`);
-
-  if (isCompareMode) {
-    if (!fs.existsSync(BASELINE_PATH)) {
-      console.error(`❌ ERROR: No se encontró el archivo baseline en ${BASELINE_PATH}`);
-      process.exit(1);
+    const porId = (id, base, item) => {
+      if (!item) {
+        failures.push(`${id}: sin elemento de ejemplo`);
+        return null;
+      }
+      return check(id, `${base}/:id`, 'GET', `${base}/${item.id}`, { token });
+    };
+    await porId('usuarios_detalle', '/usuarios', usuario);
+    await porId('clientes_detalle', '/clientes', cliente);
+    await porId('abogados_detalle', '/abogados', abogado);
+    if (oficina) await porId('oficinas_detalle', '/oficinas', oficina);
+    await porId('citas_detalle', '/citas', cita);
+    if (cita) {
+      await check('citas_por_cliente', '/citas/cliente/:id', 'GET', `/citas/cliente/${cita.clienteId}`, { token, requireData: true });
+      await check('citas_por_abogado', '/citas/abogado/:id', 'GET', `/citas/abogado/${cita.abogadoId}`, { token, requireData: true });
     }
 
-    const baseline = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'));
-    console.log(`Comparando resultados actuales con baseline (${baseline.length} endpoints)...`);
-
-    let totalDiffs = 0;
-
-    for (const baseItem of baseline) {
-      const current = results.find((r) => r.id === baseItem.id);
-      if (!current) {
-        console.error(`❌ Faltó la prueba "${baseItem.id}" en la ejecución actual.`);
-        totalDiffs++;
-        continue;
-      }
-
-      if (current.statusCode !== baseItem.statusCode) {
-        console.error(`❌ Status code diferente en [${baseItem.id}]: baseline=${baseItem.statusCode}, actual=${current.statusCode}`);
-        totalDiffs++;
-      }
-
-      const schemaDiffs = deepEqual(current.schema, baseItem.schema);
-      if (schemaDiffs.length > 0) {
-        console.error(`❌ Diferencias de estructura en [${baseItem.id}]:`);
-        schemaDiffs.forEach((d) => console.error(`   - ${d}`));
-        totalDiffs += schemaDiffs.length;
-      }
+    for (const r of ['casos-mas-solicitados', 'abogados-mas-solicitados', 'areas-mas-solicitadas']) {
+      await check(`reportes_${r}`, `/reportes/${r}`, 'GET', `/reportes/${r}`, { token });
     }
+    await check('reportes_estadisticas_mes', '/reportes/estadisticas-mes', 'GET', '/reportes/estadisticas-mes?mes=5&anio=2026', { token });
 
-    if (totalDiffs > 0) {
-      console.error(`\n❌ COMPARACIÓN FALLIDA: Se detectaron ${totalDiffs} diferencias contra el baseline.`);
-      process.exit(1);
-    } else {
-      console.log('\n🎉 COMPARACIÓN EXITOSA: 0 diferencias detectadas contra smoke.baseline.json');
-      process.exit(0);
-    }
-  } else {
-    // Modo Generar Baseline: solo guardar si todos los casos pasaron
-    if (hasFailures) {
-      console.error('\nERROR: No se guarda el baseline porque hay casos fallidos:');
-      failedCases.forEach((r) => {
-        const detail = r.error || r.errorMessage || `statusCode=${r.statusCode}`;
-        console.error(`   - [${r.id}] ${detail}`);
+    if (abogado) {
+      await check('agente_disponibilidad', '/citas/agente/disponibilidad', 'POST', '/citas/agente/disponibilidad', {
+        body: { especialidad: abogado.especialidad, urgencia: 'media', fecha_deseada: weekday() },
+        expect: '2xx',
       });
-      process.exit(1);
+      await check('agente_disponibilidad_real', '/citas/agente/disponibilidad-real', 'POST', '/citas/agente/disponibilidad-real', {
+        body: { abogado_nombre: abogado.nombre, fecha: weekday() },
+        expect: '2xx',
+      });
     }
-    fs.writeFileSync(BASELINE_PATH, JSON.stringify(results, null, 2), 'utf8');
-    console.log(`Baseline guardado: ${BASELINE_PATH}`);
-    console.log(`Todos los ${results.length} casos en statusOk=true.`);
+
+    // Deben ser rechazadas por validación (400) ANTES de guardar nada.
+    if (cliente && abogado && area && tipoCaso) {
+      const base = { clienteId: cliente.id, abogadoId: abogado.id, areaDerechoId: area.id, tipoCasoId: tipoCaso.id, hora: '10:00' };
+      await check('error_cita_fecha_pasada', '/citas', 'POST', '/citas', { token, body: { ...base, fecha: '2020-01-01' }, expect: 400 });
+      await check('error_cita_mas_60_dias', '/citas', 'POST', '/citas', { token, body: { ...base, fecha: '2035-01-01' }, expect: 400 });
+      await check('error_cita_fin_de_semana', '/citas', 'POST', '/citas', { token, body: { ...base, fecha: saturday() }, expect: 400 });
+    }
+    await check('error_cliente_inexistente', '/clientes/:id', 'GET', `/clientes/${UUID_FALSO}`, { token, expect: 404 });
   }
+
+  await check('error_login_clave_incorrecta', '/auth/login', 'POST', '/auth/login', {
+    body: { email: ADMIN.email, password: 'clave_incorrecta_123' },
+    expect: 401,
+  });
+  await check('error_sin_token', '/usuarios', 'GET', '/usuarios', { expect: 401 });
+  await check('error_login_body_invalido', '/auth/login', 'POST', '/auth/login', {
+    body: { email: 'no-es-email', password: '1' },
+    expect: 400,
+  });
+
+  console.log(`\nPruebas ejecutadas: ${results.length}`);
+
+  if (failures.length) {
+    console.error('\n❌ FALLOS:\n' + failures.map((f) => ' - ' + f).join('\n'));
+    if (!COMPARE) console.error('\nNo se escribió el baseline.');
+    process.exit(1);
+  }
+
+  if (!COMPARE) {
+    fs.mkdirSync(path.dirname(BASELINE_PATH), { recursive: true });
+    fs.writeFileSync(BASELINE_PATH, JSON.stringify(results, null, 2), 'utf8');
+    console.log(`\n✅ Baseline guardado en ${BASELINE_PATH}`);
+    return;
+  }
+
+  if (!fs.existsSync(BASELINE_PATH)) {
+    console.error(`❌ No existe el baseline: ${BASELINE_PATH}`);
+    process.exit(1);
+  }
+  const baseline = JSON.parse(fs.readFileSync(BASELINE_PATH, 'utf8'));
+  const problemas = [];
+  for (const b of baseline) {
+    const c = results.find((r) => r.id === b.id);
+    if (!c) {
+      problemas.push(`[${b.id}] no se ejecutó`);
+      continue;
+    }
+    if (c.statusCode !== b.statusCode) problemas.push(`[${b.id}] status base=${b.statusCode} actual=${c.statusCode}`);
+    if (c.message !== b.message) problemas.push(`[${b.id}] mensaje base=${JSON.stringify(b.message)} actual=${JSON.stringify(c.message)}`);
+    for (const d of diff(c.schema, b.schema)) problemas.push(`[${b.id}] ${d}`);
+  }
+  if (problemas.length) {
+    console.error('\n❌ COMPARACIÓN FALLIDA:\n' + problemas.map((p) => ' - ' + p).join('\n'));
+    process.exit(1);
+  }
+  console.log('\n🎉 COMPARACIÓN EXITOSA: 0 diferencias');
 }
 
-run().catch((err) => {
-  console.error('Fatal error in smoke test:', err);
+run().catch((e) => {
+  console.error('Error fatal:', e);
   process.exit(1);
 });
