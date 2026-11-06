@@ -6,8 +6,16 @@ import { AppModule } from './app.module';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
 
+  const allowedOrigins = [
+    'http://localhost:4200',
+    'http://localhost:4201',
+    ...(process.env.FRONTEND_URL
+      ? process.env.FRONTEND_URL.split(',').map((u) => u.trim())
+      : []),
+  ];
+
   app.enableCors({
-    origin: ['http://localhost:4200', 'http://localhost:4201'],
+    origin: allowedOrigins,
     credentials: true,
   });
 
