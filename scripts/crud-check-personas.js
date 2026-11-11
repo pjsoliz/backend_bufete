@@ -1,0 +1,234 @@
+/**
+ * scripts/crud-check-personas.js
+ * Verifica clientes, abogados y usuarios: altas, cambios, bajas, roles y errores esperados.
+ * Crea registros temporales "ZZ-CHECK ..." y un usuario asistente temporal; los elimina al terminar.
+ * Uso (con el backend corriendo): node scripts/crud-check-personas.js
+ */
+const http = require('http');
+
+const BASE_URL = process.env.API_BASE_URL || 'http://localhost:3000/api';
+const ADMIN = {
+  email: process.env.SMOKE_EMAIL || 'admin@bufete.com',
+  password: process.env.SMOKE_PASSWORD || 'admin123',
+};
+
+function request(method, endpoint, body, token) {
+  return new Promise((resolve, reject) => {
+    const url = new URL(BASE_URL + endpoint);
+    const payload = body ? JSON.stringify(body) : null;
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (payload) headers['Content-Length'] = Buffer.byteLength(payload);
+    const req = http.request(
+      { hostname: url.hostname, port: url.port, path: url.pathname + url.search, method, headers },
+      (res) => {
+        let raw = '';
+        res.on('data', (c) => (raw += c));
+        res.on('end', () => {
+          let data = null;
+          try {
+            data = raw ? JSON.parse(raw) : null;
+          } catch {
+            data = raw;
+          }
+          resolve({ status: res.statusCode, data });
+        });
+      },
+    );
+    req.on('error', reject);
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+let fallos = 0;
+function ok(condicion, mensaje) {
+  console.log(`${condicion ? '✅' : '❌'} ${mensaje}`);
+  if (!condicion) fallos++;
+}
+
+const mensajeDe = (r) => {
+  const m = r.data && r.data.message;
+  return Array.isArray(m) ? m.join(' | ') : m || '';
+};
+const incluye = (r, id) => Array.isArray(r.data) && r.data.some((x) => x.id === id);
+
+async function login(credenciales) {
+  const r = await request('POST', '/auth/login', credenciales);
+  return r.data && r.data.access_token;
+}
+
+async function probarClientes(adminToken, asistToken) {
+  console.log('\n--- /clientes ---');
+  const base = '/clientes';
+  const nuevo = {
+    nombreCompleto: 'ZZ-CHECK cliente',
+    telefono: '0000000',
+    email: 'zz.check.cliente@example.com',
+    plataforma: 'panel_web',
+  };
+
+  let r = await request('POST', base, nuevo);
+  ok(r.status === 401, `POST sin token -> 401 (obtenido ${r.status})`);
+  r = await request('POST', base, {}, asistToken);
+  ok(r.status === 400, `POST con cuerpo vacío -> 400 (obtenido ${r.status})`);
+  r = await request('POST', base, { ...nuevo, email: 'no-es-email' }, asistToken);
+  ok(r.status === 400 && mensajeDe(r).includes('El email debe ser válido'), `POST con email inválido -> 400 con su mensaje (obtenido ${r.status})`);
+  r = await request('POST', base, nuevo, asistToken);
+  const id = r.data && r.data.id;
+  ok(r.status === 201 && !!id, `POST como asistente -> 201 (obtenido ${r.status})`);
+  if (!id) return;
+
+  try {
+    r = await request('GET', `${base}/${id}`, null, asistToken);
+    ok(r.status === 200 && r.data && Array.isArray(r.data.citas), `GET detalle -> 200 e incluye citas (obtenido ${r.status})`);
+    r = await request('GET', `${base}?busqueda=ZZ-CHECK`, null, asistToken);
+    ok(incluye(r, id), 'búsqueda por nombre lo encuentra');
+    r = await request('PUT', `${base}/${id}`, { nombreCompleto: 'ZZ-CHECK cliente editado' }, asistToken);
+    ok(r.status === 200 && r.data && r.data.nombreCompleto === 'ZZ-CHECK cliente editado', `PUT como asistente -> 200 y cambia el nombre (obtenido ${r.status})`);
+  } finally {
+    r = await request('DELETE', `${base}/${id}`, null, asistToken);
+    ok(r.status === 200, `DELETE como asistente -> 200 (obtenido ${r.status})`);
+    r = await request('GET', `${base}/${id}`, null, adminToken);
+    ok(r.status === 404 && mensajeDe(r) === `Cliente con ID ${id} no encontrado`, `GET tras borrar -> 404 con su mensaje (obtenido ${r.status})`);
+  }
+}
+
+async function probarAbogados(adminToken, asistToken) {
+  console.log('\n--- /abogados ---');
+  const base = '/abogados';
+  const nuevo = { nombre: 'ZZ-CHECK abogado', especialidad: 'ZZ-CHECK', email: 'zz.check.abogado@example.com' };
+
+  let r = await request('POST', base, nuevo);
+  ok(r.status === 401, `POST sin token -> 401 (obtenido ${r.status})`);
+  r = await request('POST', base, nuevo, asistToken);
+  ok(r.status === 403, `POST como asistente -> 403 (obtenido ${r.status})`);
+  r = await request('POST', base, {}, adminToken);
+  ok(r.status === 400, `POST con cuerpo vacío -> 400 (obtenido ${r.status})`);
+  r = await request('POST', base, nuevo, adminToken);
+  const id = r.data && r.data.id;
+  ok(r.status === 201 && !!id, `POST como admin -> 201 (obtenido ${r.status})`);
+  if (!id) return;
+
+  try {
+    r = await request('GET', `${base}/${id}`, null, asistToken);
+    ok(r.status === 200 && r.data && Array.isArray(r.data.citas), `GET detalle como asistente -> 200 e incluye citas (obtenido ${r.status})`);
+    r = await request('GET', `${base}?busqueda=ZZ-CHECK`, null, asistToken);
+    ok(incluye(r, id), 'búsqueda por nombre/especialidad lo encuentra');
+    r = await request('PUT', `${base}/${id}`, { nombre: 'ZZ-CHECK abogado editado' }, asistToken);
+    ok(r.status === 403, `PUT como asistente -> 403 (obtenido ${r.status})`);
+    r = await request('PUT', `${base}/${id}`, { nombre: 'ZZ-CHECK abogado editado' }, adminToken);
+    ok(r.status === 200 && r.data && r.data.nombre === 'ZZ-CHECK abogado editado', `PUT como admin -> 200 y cambia el nombre (obtenido ${r.status})`);
+    r = await request('GET', `${base}?activo=true`, null, adminToken);
+    ok(incluye(r, id), 'filtro activo=true lo incluye');
+    r = await request('GET', `${base}?activo=false`, null, adminToken);
+    ok(Array.isArray(r.data) && !incluye(r, id), 'filtro activo=false lo excluye');
+    r = await request('DELETE', `${base}/${id}`, null, asistToken);
+    ok(r.status === 403, `DELETE como asistente -> 403 (obtenido ${r.status})`);
+  } finally {
+    r = await request('DELETE', `${base}/${id}`, null, adminToken);
+    ok(r.status === 200, `DELETE como admin -> 200 (obtenido ${r.status})`);
+    r = await request('GET', `${base}/${id}`, null, adminToken);
+    ok(r.status === 404 && mensajeDe(r) === `Abogado con ID ${id} no encontrado`, `GET tras borrar -> 404 con su mensaje (obtenido ${r.status})`);
+  }
+}
+
+async function probarUsuarios(adminToken, asistToken) {
+  console.log('\n--- /usuarios ---');
+  const base = '/usuarios';
+  const sufijo = Date.now();
+  const email = `zz.check.u.${sufijo}@example.com`;
+  const nuevo = { nombreCompleto: 'ZZ-CHECK usuario', email, password: 'Check12345' };
+
+  let r = await request('GET', base);
+  ok(r.status === 401, `GET sin token -> 401 (obtenido ${r.status})`);
+  r = await request('GET', base, null, asistToken);
+  ok(r.status === 403, `GET como asistente -> 403 (obtenido ${r.status})`);
+  r = await request('POST', base, nuevo, asistToken);
+  ok(r.status === 403, `POST como asistente -> 403 (obtenido ${r.status})`);
+  r = await request('POST', base, {}, adminToken);
+  ok(r.status === 400, `POST con cuerpo vacío -> 400 (obtenido ${r.status})`);
+  r = await request('POST', base, { ...nuevo, email: `zz.check.admin.${sufijo}@example.com`, rol: 'admin' }, adminToken);
+  ok(
+    r.status === 403 && mensajeDe(r) === 'No se puede crear un usuario con rol Administrador',
+    `POST con rol admin -> 403 con su mensaje (obtenido ${r.status})`,
+  );
+
+  r = await request('POST', base, nuevo, adminToken);
+  const id = r.data && r.data.id;
+  ok(r.status === 201 && !!id, `POST como admin -> 201 (obtenido ${r.status})`);
+  if (r.data && 'password' in r.data) {
+    console.log('⚠️  AVISO (ya existía antes): la respuesta de POST /usuarios incluye el campo password (hash).');
+  }
+  if (!id) return;
+
+  try {
+    r = await request('POST', base, nuevo, adminToken);
+    ok(r.status === 409 && mensajeDe(r) === 'El email ya está registrado', `POST con email repetido -> 409 con su mensaje (obtenido ${r.status})`);
+    r = await request('GET', `${base}/${id}`, null, adminToken);
+    ok(r.status === 200 && r.data && !('password' in r.data), `GET detalle -> 200 sin password (obtenido ${r.status})`);
+    r = await request('GET', `${base}/${id}`, null, asistToken);
+    ok(r.status === 403, `GET detalle como asistente -> 403 (obtenido ${r.status})`);
+    r = await request('GET', `${base}?busqueda=zz.check.u.${sufijo}`, null, adminToken);
+    ok(incluye(r, id) && r.data.every((x) => !('password' in x)), 'búsqueda por email lo encuentra y sin password');
+    r = await request('GET', `${base}?activo=false`, null, adminToken);
+    ok(Array.isArray(r.data) && !incluye(r, id), 'filtro activo=false lo excluye');
+    r = await request('PUT', `${base}/${id}`, { nombreCompleto: 'ZZ-CHECK usuario editado' }, adminToken);
+    ok(
+      r.status === 200 && r.data && r.data.nombreCompleto === 'ZZ-CHECK usuario editado' && !('password' in r.data),
+      `PUT -> 200, cambia el nombre y sin password (obtenido ${r.status})`,
+    );
+    r = await request('PUT', `${base}/${id}`, { email: ADMIN.email }, adminToken);
+    ok(r.status === 409 && mensajeDe(r) === 'El email ya está registrado', `PUT con email ajeno -> 409 (obtenido ${r.status})`);
+    r = await request('PUT', `${base}/${id}`, { password: 'Nueva12345' }, adminToken);
+    ok(r.status === 200, `PUT con contraseña nueva -> 200 (obtenido ${r.status})`);
+    ok(!!(await login({ email, password: 'Nueva12345' })), 'login con la contraseña nueva funciona');
+    ok(!(await login({ email, password: 'Check12345' })), 'la contraseña anterior ya no funciona');
+    r = await request('DELETE', `${base}/${id}`, null, asistToken);
+    ok(r.status === 403, `DELETE como asistente -> 403 (obtenido ${r.status})`);
+  } finally {
+    r = await request('DELETE', `${base}/${id}`, null, adminToken);
+    ok(r.status === 200 && mensajeDe(r) === 'Usuario eliminado exitosamente', `DELETE como admin -> 200 con su mensaje (obtenido ${r.status})`);
+    r = await request('GET', `${base}/${id}`, null, adminToken);
+    ok(r.status === 404 && mensajeDe(r) === `Usuario con ID ${id} no encontrado`, `GET tras borrar -> 404 con su mensaje (obtenido ${r.status})`);
+  }
+}
+
+async function main() {
+  const adminToken = await login(ADMIN);
+  if (!adminToken) {
+    console.error('❌ No se pudo iniciar sesión como admin');
+    process.exit(1);
+  }
+
+  const email = `zz.check.asist.${Date.now()}@example.com`;
+  const password = 'Check12345';
+  const r = await request(
+    'POST',
+    '/usuarios',
+    { nombreCompleto: 'ZZ Check Asistente', email, password, rol: 'asistente_legal' },
+    adminToken,
+  );
+  const userId = r.data && r.data.id;
+  ok(r.status === 201 && !!userId, `crear usuario asistente temporal -> 201 (obtenido ${r.status})`);
+
+  try {
+    const asistToken = userId ? await login({ email, password }) : null;
+    ok(!!asistToken, 'login del asistente temporal');
+    if (asistToken) {
+      await probarClientes(adminToken, asistToken);
+      await probarAbogados(adminToken, asistToken);
+      await probarUsuarios(adminToken, asistToken);
+    }
+  } finally {
+    if (userId) await request('DELETE', `/usuarios/${userId}`, null, adminToken);
+  }
+
+  console.log(fallos ? `\n❌ ${fallos} comprobaciones fallaron` : '\n🎉 Todas las comprobaciones pasaron');
+  process.exit(fallos ? 1 : 0);
+}
+
+main().catch((e) => {
+  console.error('Error fatal:', e);
+  process.exit(1);
+});

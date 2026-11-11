@@ -1,0 +1,42 @@
+import { Body, Controller, Delete, Get, Param, Post, Put, Query } from '@nestjs/common';
+import { Roles } from '../../auth/decorators/auth.decorators';
+import { parseOptionalBoolean } from '../../common/utils/parse-optional-boolean';
+import { Abogado } from '../../entities/abogado.entity';
+import { AbogadosService } from './abogados.service';
+import { CreateAbogadoDto, UpdateAbogadoDto } from './dto/abogado.dto';
+
+@Controller('abogados')
+export class AbogadosController {
+  constructor(private readonly abogadosService: AbogadosService) {}
+
+  @Post()
+  @Roles('admin')
+  create(@Body() dto: CreateAbogadoDto): Promise<Abogado> {
+    return this.abogadosService.create(dto);
+  }
+
+  @Get()
+  findAll(
+    @Query('activo') activo?: string,
+    @Query('busqueda') busqueda?: string,
+  ): Promise<Abogado[]> {
+    return this.abogadosService.findAll(parseOptionalBoolean(activo), busqueda);
+  }
+
+  @Get(':id')
+  findOne(@Param('id') id: string): Promise<Abogado> {
+    return this.abogadosService.findOne(id);
+  }
+
+  @Put(':id')
+  @Roles('admin')
+  update(@Param('id') id: string, @Body() dto: UpdateAbogadoDto): Promise<Abogado> {
+    return this.abogadosService.update(id, dto);
+  }
+
+  @Delete(':id')
+  @Roles('admin')
+  remove(@Param('id') id: string): Promise<{ message: string }> {
+    return this.abogadosService.remove(id);
+  }
+}

@@ -1,12 +1,11 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { AbogadosService } from './abogados.service';
+import { Abogado } from '../../entities/abogado.entity';
 import { AbogadosController } from './abogados.controller';
-import { Abogado } from '../entities/abogado.entity';
-import { AuthModule } from '../auth/auth.module';
+import { AbogadosService } from './abogados.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Abogado]), AuthModule],
+  imports: [TypeOrmModule.forFeature([Abogado])],
   controllers: [AbogadosController],
   providers: [AbogadosService],
   exports: [AbogadosService],

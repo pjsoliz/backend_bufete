@@ -1,0 +1,99 @@
+import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { FindOptionsWhere, Like, Repository } from 'typeorm';
+import { hashPassword } from '../../common/utils/password';
+import { Usuario } from '../../entities/usuario.entity';
+import { CreateUsuarioDto, UpdateUsuarioDto } from './dto/usuario.dto';
+
+/** Campos que se devuelven al consultar usuarios: nunca incluyen la contraseña. */
+const CAMPOS_PUBLICOS: (keyof Usuario)[] = [
+  'id',
+  'nombreCompleto',
+  'email',
+  'rol',
+  'activo',
+  'ultimoAcceso',
+  'createdAt',
+];
+
+@Injectable()
+export class UsuariosService {
+  constructor(
+    @InjectRepository(Usuario)
+    private readonly usuarioRepository: Repository<Usuario>,
+  ) {}
+
+  async create(dto: CreateUsuarioDto): Promise<Usuario> {
+    if (dto.rol === 'admin') {
+      throw new ForbiddenException('No se puede crear un usuario con rol Administrador');
+    }
+    await this.asegurarEmailLibre(dto.email);
+
+    const usuario = this.usuarioRepository.create({
+      ...dto,
+      password: await hashPassword(dto.password),
+      rol: dto.rol || 'asistente_legal',
+      activo: dto.activo ?? true,
+    });
+    return this.usuarioRepository.save(usuario);
+  }
+
+  findAll(activo?: boolean, busqueda?: string): Promise<Usuario[]> {
+    const base: FindOptionsWhere<Usuario> = {};
+    if (activo !== undefined) base.activo = activo;
+
+    const where: FindOptionsWhere<Usuario> | FindOptionsWhere<Usuario>[] = busqueda
+      ? [
+          { ...base, nombreCompleto: Like(`%${busqueda}%`) },
+          { ...base, email: Like(`%${busqueda}%`) },
+        ]
+      : base;
+
+    return this.usuarioRepository.find({
+      where,
+      select: CAMPOS_PUBLICOS,
+      order: { nombreCompleto: 'ASC' },
+    });
+  }
+
+  async findOne(id: string): Promise<Usuario> {
+    const usuario = await this.usuarioRepository.findOne({
+      where: { id },
+      select: CAMPOS_PUBLICOS,
+    });
+    if (!usuario) {
+      throw new NotFoundException(`Usuario con ID ${id} no encontrado`);
+    }
+    return usuario;
+  }
+
+  async update(id: string, dto: UpdateUsuarioDto): Promise<Usuario> {
+    await this.findOne(id);
+    if (dto.email) {
+      await this.asegurarEmailLibre(dto.email, id);
+    }
+
+    const cambios: UpdateUsuarioDto = { ...dto };
+    if (dto.password) {
+      cambios.password = await hashPassword(dto.password);
+    }
+    await this.usuarioRepository.update(id, cambios);
+    return this.findOne(id);
+  }
+
+  async remove(id: string): Promise<{ message: string }> {
+    const usuario = await this.usuarioRepository.findOne({ where: { id } });
+    if (!usuario) {
+      throw new NotFoundException(`Usuario con ID ${id} no encontrado`);
+    }
+    await this.usuarioRepository.remove(usuario);
+    return { message: 'Usuario eliminado exitosamente' };
+  }
+
+  private async asegurarEmailLibre(email: string, idPropio?: string): Promise<void> {
+    const existente = await this.usuarioRepository.findOne({ where: { email } });
+    if (existente && existente.id !== idPropio) {
+      throw new ConflictException('El email ya está registrado');
+    }
+  }
+}

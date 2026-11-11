@@ -8,15 +8,15 @@ import { getDatabaseConfig } from './config/database.config';
 
 // Modules
 import { AuthModule } from './auth/auth.module';
-import { UsuariosModule } from './usuarios/usuarios.module';
-import { ClientesModule } from './clientes/clientes.module';
-import { AbogadosModule } from './abogados/abogados.module';
 import { CitasModule } from './citas/citas.module';
-import { OficinasModule } from './modules/oficinas/oficinas.module';
+import { ReportesModule } from './reportes/reportes.module';
+import { AbogadosModule } from './modules/abogados/abogados.module';
 import { AreasDerechoModule } from './modules/areas-derecho/areas-derecho.module';
+import { ClientesModule } from './modules/clientes/clientes.module';
+import { OficinasModule } from './modules/oficinas/oficinas.module';
 import { TiposCasoModule } from './modules/tipos-caso/tipos-caso.module';
 import { TiposCitaModule } from './modules/tipos-cita/tipos-cita.module';
-import { ReportesModule } from './reportes/reportes.module';
+import { UsuariosModule } from './modules/usuarios/usuarios.module';
 
 // Guards
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
