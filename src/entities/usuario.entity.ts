@@ -1,41 +1,53 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn, OneToMany } from 'typeorm';
-import { Cita } from './cita.entity';
-import { Exclude } from 'class-transformer';
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+  OneToMany,
+} from "typeorm";
+import { Cita } from "./cita.entity";
+import { Exclude } from "class-transformer";
 
-@Entity('usuarios')
+@Entity("usuarios")
 export class Usuario {
-  @PrimaryGeneratedColumn('uuid')
+  @PrimaryGeneratedColumn("uuid")
   id: string;
 
-  @Column({ type: 'varchar', length: 255, name: 'nombre_completo' })
+  @Column({ type: "varchar", length: 255, name: "nombre_completo" })
   nombreCompleto: string;
 
-  @Column({ type: 'varchar', length: 255, unique: true })
+  @Column({ type: "varchar", length: 255, unique: true })
   email: string;
 
-  @Column({ type: 'varchar', length: 255 })
+  @Column({ type: "varchar", length: 255 })
   @Exclude() // No exponer el password en las respuestas
   password: string;
 
-  @Column({ type: 'varchar', length: 20, default: 'asistente_legal' })
+  @Column({ type: "varchar", length: 20, default: "asistente_legal" })
   rol: string; // 'admin' o 'asistente_legal'
 
-  @Column({ type: 'boolean', default: true })
+  @Column({ type: "boolean", default: true })
   activo: boolean;
 
-  @Column({ type: 'timestamp', name: 'ultimo_acceso', nullable: true })
+  @Column({ type: "timestamp", name: "ultimo_acceso", nullable: true })
   ultimoAcceso: Date;
 
-  @Column({ type: 'varchar', length: 255, name: 'reset_password_token', nullable: true })
+  @Column({
+    type: "varchar",
+    length: 255,
+    name: "reset_password_token",
+    nullable: true,
+  })
   resetPasswordToken: string | null;
 
-  @Column({ type: 'timestamp', name: 'reset_password_expires', nullable: true })
+  @Column({ type: "timestamp", name: "reset_password_expires", nullable: true })
   resetPasswordExpires: Date | null;
 
-  @CreateDateColumn({ name: 'created_at' })
+  @CreateDateColumn({ name: "created_at" })
   createdAt: Date;
 
-  @UpdateDateColumn({ name: 'updated_at' })
+  @UpdateDateColumn({ name: "updated_at" })
   updatedAt: Date;
 
   // Relaciones

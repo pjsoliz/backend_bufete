@@ -1,8 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, Like, Repository } from 'typeorm';
-import { Cliente } from '../../entities/cliente.entity';
-import { CreateClienteDto, UpdateClienteDto } from './dto/cliente.dto';
+import { Injectable, NotFoundException } from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { FindOptionsWhere, Like, Repository } from "typeorm";
+import { Cliente } from "../../entities/cliente.entity";
+import { CreateClienteDto, UpdateClienteDto } from "./dto/cliente.dto";
 
 @Injectable()
 export class ClientesService {
@@ -20,13 +20,16 @@ export class ClientesService {
     const where: FindOptionsWhere<Cliente>[] | undefined = patron
       ? [{ nombreCompleto: patron }, { email: patron }, { telefono: patron }]
       : undefined;
-    return this.clienteRepository.find({ where, order: { nombreCompleto: 'ASC' } });
+    return this.clienteRepository.find({
+      where,
+      order: { nombreCompleto: "ASC" },
+    });
   }
 
   async findOne(id: string): Promise<Cliente> {
     const cliente = await this.clienteRepository.findOne({
       where: { id },
-      relations: ['citas'],
+      relations: ["citas"],
     });
     if (!cliente) {
       throw new NotFoundException(`Cliente con ID ${id} no encontrado`);
@@ -43,6 +46,6 @@ export class ClientesService {
   async remove(id: string): Promise<{ message: string }> {
     const cliente = await this.findOne(id);
     await this.clienteRepository.remove(cliente);
-    return { message: 'Cliente eliminado exitosamente' };
+    return { message: "Cliente eliminado exitosamente" };
   }
 }

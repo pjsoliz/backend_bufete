@@ -1,8 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, Repository } from 'typeorm';
-import { TipoCaso } from '../../entities/tipo-caso.entity';
-import { CreateTipoCasoDto, UpdateTipoCasoDto } from './dto/tipo-caso.dto';
+import { Injectable, NotFoundException } from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { FindOptionsWhere, Repository } from "typeorm";
+import { TipoCaso } from "../../entities/tipo-caso.entity";
+import { CreateTipoCasoDto, UpdateTipoCasoDto } from "./dto/tipo-caso.dto";
 
 @Injectable()
 export class TiposCasoService {
@@ -21,15 +21,15 @@ export class TiposCasoService {
     if (activo !== undefined) where.activo = activo;
     return this.tipoCasoRepository.find({
       where,
-      relations: ['areaDerecho'],
-      order: { nombre: 'ASC' },
+      relations: ["areaDerecho"],
+      order: { nombre: "ASC" },
     });
   }
 
   async findOne(id: string): Promise<TipoCaso> {
     const tipoCaso = await this.tipoCasoRepository.findOne({
       where: { id },
-      relations: ['areaDerecho'],
+      relations: ["areaDerecho"],
     });
     if (!tipoCaso) {
       throw new NotFoundException(`Tipo de caso con ID ${id} no encontrado`);
@@ -46,6 +46,6 @@ export class TiposCasoService {
   async remove(id: string): Promise<{ message: string }> {
     const tipoCaso = await this.findOne(id);
     await this.tipoCasoRepository.remove(tipoCaso);
-    return { message: 'Tipo de caso eliminado exitosamente' };
+    return { message: "Tipo de caso eliminado exitosamente" };
   }
 }

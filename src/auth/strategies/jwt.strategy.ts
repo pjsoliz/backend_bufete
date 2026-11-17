@@ -1,40 +1,43 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
-import { PassportStrategy } from '@nestjs/passport';
-import { ExtractJwt, Strategy } from 'passport-jwt';
-import { ConfigService } from '@nestjs/config';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { Usuario } from '../../entities/usuario.entity';
+import { Injectable, UnauthorizedException } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { PassportStrategy } from "@nestjs/passport";
+import { InjectRepository } from "@nestjs/typeorm";
+import { ExtractJwt, Strategy } from "passport-jwt";
+import { Repository } from "typeorm";
+import { Usuario } from "../../entities/usuario.entity";
+import { AuthUser, JwtPayload } from "../auth.types";
+
+/** Cada cuánto se refresca "último acceso" como máximo (evita escribir en la BD en cada petición). */
+const INTERVALO_ULTIMO_ACCESO_MS = 5 * 60 * 1000;
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
-    private configService: ConfigService,
+    configService: ConfigService,
     @InjectRepository(Usuario)
-    private usuarioRepository: Repository<Usuario>,
+    private readonly usuarioRepository: Repository<Usuario>,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
-      secretOrKey: configService.get<string>('JWT_SECRET'),
+      secretOrKey: configService.get<string>("JWT_SECRET"),
     });
   }
 
-  async validate(payload: any) {
-    const { sub: id } = payload;
-
+  async validate(payload: JwtPayload): Promise<AuthUser> {
     const usuario = await this.usuarioRepository.findOne({
-      where: { id, activo: true },
+      where: { id: payload.sub, activo: true },
     });
-
     if (!usuario) {
-      throw new UnauthorizedException('Usuario no autorizado');
+      throw new UnauthorizedException("Usuario no autorizado");
     }
 
-    // Actualizar último acceso
-    await this.usuarioRepository.update(id, {
-      ultimoAcceso: new Date(),
-    });
+    const ultimoAcceso = usuario.ultimoAcceso?.getTime() ?? 0;
+    if (Date.now() - ultimoAcceso > INTERVALO_ULTIMO_ACCESO_MS) {
+      await this.usuarioRepository.update(usuario.id, {
+        ultimoAcceso: new Date(),
+      });
+    }
 
     return {
       id: usuario.id,

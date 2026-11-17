@@ -1,7 +1,14 @@
-import { IsBoolean, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+} from "class-validator";
 
 export class CreateTipoCasoDto {
-  @IsUUID('4')
+  @IsUUID("4")
   @IsNotEmpty()
   areaDerechoId: string;
 
@@ -20,7 +27,7 @@ export class CreateTipoCasoDto {
 }
 
 export class UpdateTipoCasoDto {
-  @IsUUID('4')
+  @IsUUID("4")
   @IsOptional()
   areaDerechoId?: string;
 

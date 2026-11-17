@@ -1,8 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, Repository } from 'typeorm';
-import { TipoCita } from '../../entities/tipo-cita.entity';
-import { CreateTipoCitaDto, UpdateTipoCitaDto } from './dto/tipo-cita.dto';
+import { Injectable, NotFoundException } from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { FindOptionsWhere, Repository } from "typeorm";
+import { TipoCita } from "../../entities/tipo-cita.entity";
+import { CreateTipoCitaDto, UpdateTipoCitaDto } from "./dto/tipo-cita.dto";
 
 @Injectable()
 export class TiposCitaService {
@@ -18,7 +18,7 @@ export class TiposCitaService {
   findAll(activo?: boolean): Promise<TipoCita[]> {
     const where: FindOptionsWhere<TipoCita> = {};
     if (activo !== undefined) where.activo = activo;
-    return this.tipoCitaRepository.find({ where, order: { nombre: 'ASC' } });
+    return this.tipoCitaRepository.find({ where, order: { nombre: "ASC" } });
   }
 
   async findOne(id: string): Promise<TipoCita> {
@@ -38,6 +38,6 @@ export class TiposCitaService {
   async remove(id: string): Promise<{ message: string }> {
     const tipoCita = await this.findOne(id);
     await this.tipoCitaRepository.remove(tipoCita);
-    return { message: 'Tipo de cita eliminado exitosamente' };
+    return { message: "Tipo de cita eliminado exitosamente" };
   }
 }

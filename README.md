@@ -14,12 +14,13 @@ Sistema de gestión de citas que incluye:
 
 ## 🚀 Tecnologías
 
-- **Framework:** NestJS 10
+- **Framework:** NestJS 11
+- **Runtime:** Node.js 24 LTS
 - **Base de Datos:** PostgreSQL
 - **ORM:** TypeORM
 - **Autenticación:** JWT (Passport)
 - **Validación:** class-validator
-- **Password Hashing:** bcrypt
+- **Password Hashing:** bcrypt (login y usuarios) / SHA-256 (recuperación de contraseña)
 
 ## 📦 Instalación
 

@@ -1,4 +1,13 @@
-import { IsBoolean, IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsEmail,
+  IsEnum,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+  MinLength,
+} from "class-validator";
 
 export class CreateUsuarioDto {
   @IsString()
@@ -15,7 +24,7 @@ export class CreateUsuarioDto {
   @MinLength(6)
   password: string;
 
-  @IsEnum(['admin', 'asistente_legal'])
+  @IsEnum(["admin", "asistente_legal"])
   @IsOptional()
   rol?: string;
 
@@ -39,7 +48,7 @@ export class UpdateUsuarioDto {
   @MinLength(6)
   password?: string;
 
-  @IsEnum(['admin', 'asistente_legal'])
+  @IsEnum(["admin", "asistente_legal"])
   @IsOptional()
   rol?: string;
 

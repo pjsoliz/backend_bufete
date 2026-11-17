@@ -1,31 +1,41 @@
-import { IsEmail, IsNotEmpty, IsString, MinLength, IsEnum, IsOptional, IsBoolean } from 'class-validator';
+import {
+  IsEmail,
+  IsNotEmpty,
+  IsString,
+  MinLength,
+  IsEnum,
+  IsOptional,
+  IsBoolean,
+} from "class-validator";
 
 export class LoginDto {
-  @IsEmail({}, { message: 'El email debe ser válido' })
-  @IsNotEmpty({ message: 'El email es requerido' })
+  @IsEmail({}, { message: "El email debe ser válido" })
+  @IsNotEmpty({ message: "El email es requerido" })
   email: string;
 
   @IsString()
-  @IsNotEmpty({ message: 'La contraseña es requerida' })
-  @MinLength(6, { message: 'La contraseña debe tener al menos 6 caracteres' })
+  @IsNotEmpty({ message: "La contraseña es requerida" })
+  @MinLength(6, { message: "La contraseña debe tener al menos 6 caracteres" })
   password: string;
 }
 
 export class RegisterDto {
   @IsString()
-  @IsNotEmpty({ message: 'El nombre completo es requerido' })
+  @IsNotEmpty({ message: "El nombre completo es requerido" })
   nombreCompleto: string;
 
-  @IsEmail({}, { message: 'El email debe ser válido' })
-  @IsNotEmpty({ message: 'El email es requerido' })
+  @IsEmail({}, { message: "El email debe ser válido" })
+  @IsNotEmpty({ message: "El email es requerido" })
   email: string;
 
   @IsString()
-  @IsNotEmpty({ message: 'La contraseña es requerida' })
-  @MinLength(6, { message: 'La contraseña debe tener al menos 6 caracteres' })
+  @IsNotEmpty({ message: "La contraseña es requerida" })
+  @MinLength(6, { message: "La contraseña debe tener al menos 6 caracteres" })
   password: string;
 
-  @IsEnum(['admin', 'asistente_legal'], { message: 'El rol debe ser admin o asistente_legal' })
+  @IsEnum(["admin", "asistente_legal"], {
+    message: "El rol debe ser admin o asistente_legal",
+  })
   @IsOptional()
   rol?: string;
 
@@ -44,20 +54,19 @@ export class LoginResponseDto {
   };
 }
 
-
 export class RecuperarContrasenaDto {
-  @IsEmail({}, { message: 'El email debe ser válido' })
-  @IsNotEmpty({ message: 'El email es requerido' })
+  @IsEmail({}, { message: "El email debe ser válido" })
+  @IsNotEmpty({ message: "El email es requerido" })
   email: string;
 }
 
 export class RestablecerContrasenaDto {
   @IsString()
-  @IsNotEmpty({ message: 'El token es requerido' })
+  @IsNotEmpty({ message: "El token es requerido" })
   token: string;
 
   @IsString()
-  @IsNotEmpty({ message: 'La nueva contraseña es requerida' })
-  @MinLength(6, { message: 'La contraseña debe tener al menos 6 caracteres' })
+  @IsNotEmpty({ message: "La nueva contraseña es requerida" })
+  @MinLength(6, { message: "La contraseña debe tener al menos 6 caracteres" })
   nuevaContrasena: string;
 }

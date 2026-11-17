@@ -1,8 +1,15 @@
-import { IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsEmail,
+  IsEnum,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from "class-validator";
 
 export class CreateClienteDto {
   @IsString()
-  @IsNotEmpty({ message: 'El nombre completo es requerido' })
+  @IsNotEmpty({ message: "El nombre completo es requerido" })
   @MaxLength(255)
   nombreCompleto: string;
 
@@ -11,12 +18,12 @@ export class CreateClienteDto {
   @MaxLength(20)
   telefono?: string;
 
-  @IsEmail({}, { message: 'El email debe ser válido' })
+  @IsEmail({}, { message: "El email debe ser válido" })
   @IsOptional()
   email?: string;
 
-  @IsEnum(['telegram', 'whatsapp', 'panel_web'], {
-    message: 'La plataforma debe ser: telegram, whatsapp o panel_web',
+  @IsEnum(["telegram", "whatsapp", "panel_web"], {
+    message: "La plataforma debe ser: telegram, whatsapp o panel_web",
   })
   @IsOptional()
   plataforma?: string;
@@ -42,7 +49,7 @@ export class UpdateClienteDto {
   @IsOptional()
   email?: string;
 
-  @IsEnum(['telegram', 'whatsapp', 'panel_web'])
+  @IsEnum(["telegram", "whatsapp", "panel_web"])
   @IsOptional()
   plataforma?: string;
 

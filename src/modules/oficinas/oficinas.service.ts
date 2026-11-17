@@ -1,8 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, Repository } from 'typeorm';
-import { Oficina } from '../../entities/oficina.entity';
-import { CreateOficinaDto, UpdateOficinaDto } from './dto/oficina.dto';
+import { Injectable, NotFoundException } from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { FindOptionsWhere, Repository } from "typeorm";
+import { Oficina } from "../../entities/oficina.entity";
+import { CreateOficinaDto, UpdateOficinaDto } from "./dto/oficina.dto";
 
 @Injectable()
 export class OficinasService {
@@ -18,7 +18,7 @@ export class OficinasService {
   findAll(activo?: boolean): Promise<Oficina[]> {
     const where: FindOptionsWhere<Oficina> = {};
     if (activo !== undefined) where.activo = activo;
-    return this.oficinaRepository.find({ where, order: { nombre: 'ASC' } });
+    return this.oficinaRepository.find({ where, order: { nombre: "ASC" } });
   }
 
   async findOne(id: string): Promise<Oficina> {
@@ -38,6 +38,6 @@ export class OficinasService {
   async remove(id: string): Promise<{ message: string }> {
     const oficina = await this.findOne(id);
     await this.oficinaRepository.remove(oficina);
-    return { message: 'Oficina eliminada exitosamente' };
+    return { message: "Oficina eliminada exitosamente" };
   }
 }

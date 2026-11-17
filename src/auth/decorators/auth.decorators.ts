@@ -1,16 +1,21 @@
-import { SetMetadata } from '@nestjs/common';
-import { createParamDecorator, ExecutionContext } from '@nestjs/common';
+import {
+  createParamDecorator,
+  ExecutionContext,
+  SetMetadata,
+} from "@nestjs/common";
+import { AuthUser } from "../auth.types";
 
-// Decorador para marcar rutas como públicas
-export const Public = () => SetMetadata('isPublic', true);
+export const IS_PUBLIC_KEY = "isPublic";
+export const ROLES_KEY = "roles";
 
-// Decorador para especificar roles requeridos
-export const Roles = (...roles: string[]) => SetMetadata('roles', roles);
+/** Marca una ruta como pública (no exige token). */
+export const Public = () => SetMetadata(IS_PUBLIC_KEY, true);
 
-// Decorador para obtener el usuario actual
+/** Restringe una ruta o controlador a los roles indicados. */
+export const Roles = (...roles: string[]) => SetMetadata(ROLES_KEY, roles);
+
+/** Entrega el usuario autenticado de la petición. */
 export const CurrentUser = createParamDecorator(
-  (data: unknown, ctx: ExecutionContext) => {
-    const request = ctx.switchToHttp().getRequest();
-    return request.user;
-  },
+  (_data: unknown, ctx: ExecutionContext): AuthUser =>
+    ctx.switchToHttp().getRequest().user,
 );

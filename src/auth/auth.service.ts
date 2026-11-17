@@ -1,54 +1,60 @@
-import { Injectable, UnauthorizedException, ConflictException, BadRequestException, NotFoundException } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import * as bcrypt from 'bcrypt';
-import * as crypto from 'crypto';
-import { Usuario } from '../entities/usuario.entity';
-import { LoginDto, RegisterDto, LoginResponseDto } from './dto/auth.dto';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { JwtService } from "@nestjs/jwt";
+import { InjectRepository } from "@nestjs/typeorm";
+import * as bcrypt from "bcrypt";
+import { createHash, randomBytes } from "crypto";
+import { Repository } from "typeorm";
+import { hashPassword } from "../common/utils/password";
+import { sinPassword, UsuarioPublico } from "../common/utils/usuario";
+import { Usuario } from "../entities/usuario.entity";
+import { JwtPayload } from "./auth.types";
+import { LoginDto, LoginResponseDto, RegisterDto } from "./dto/auth.dto";
+
+const VIGENCIA_TOKEN_RECUPERACION_MS = 60 * 60 * 1000;
+
+/** El token de recuperación se guarda con SHA-256: así se puede buscar directamente en la BD. */
+const hashToken = (token: string): string =>
+  createHash("sha256").update(token).digest("hex");
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     @InjectRepository(Usuario)
-    private usuarioRepository: Repository<Usuario>,
-    private jwtService: JwtService,
+    private readonly usuarioRepository: Repository<Usuario>,
+    private readonly jwtService: JwtService,
   ) {}
 
-  async login(loginDto: LoginDto): Promise<LoginResponseDto> {
-    const { email, password } = loginDto;
-
-    // Buscar usuario por email
-    const usuario = await this.usuarioRepository.findOne({
-      where: { email },
-    });
-
+  async login({ email, password }: LoginDto): Promise<LoginResponseDto> {
+    const usuario = await this.usuarioRepository.findOne({ where: { email } });
     if (!usuario) {
-      throw new UnauthorizedException('Credenciales inválidas');
+      throw new UnauthorizedException("Credenciales inválidas");
     }
-
     if (!usuario.activo) {
-      throw new UnauthorizedException('Usuario inactivo');
+      throw new UnauthorizedException("Usuario inactivo");
+    }
+    if (!(await bcrypt.compare(password, usuario.password))) {
+      throw new UnauthorizedException("Credenciales inválidas");
     }
 
-    // Verificar contraseña
-    const isPasswordValid = await bcrypt.compare(password, usuario.password);
-
-    if (!isPasswordValid) {
-      throw new UnauthorizedException('Credenciales inválidas');
-    }
-
-    // Actualizar último acceso
     await this.usuarioRepository.update(usuario.id, {
       ultimoAcceso: new Date(),
     });
 
-    // Generar JWT
-    const payload = { sub: usuario.id, email: usuario.email, rol: usuario.rol };
-    const access_token = this.jwtService.sign(payload);
-
+    const payload: JwtPayload = {
+      sub: usuario.id,
+      email: usuario.email,
+      rol: usuario.rol,
+    };
     return {
-      access_token,
+      access_token: this.jwtService.sign(payload),
       user: {
         id: usuario.id,
         nombreCompleto: usuario.nombreCompleto,
@@ -58,134 +64,90 @@ export class AuthService {
     };
   }
 
-  async register(registerDto: RegisterDto): Promise<Usuario> {
-    const { email, password, nombreCompleto, rol, activo } = registerDto;
-
-    // Verificar si el email ya existe
-    const existingUser = await this.usuarioRepository.findOne({
-      where: { email },
+  async register(dto: RegisterDto): Promise<UsuarioPublico> {
+    const existente = await this.usuarioRepository.findOne({
+      where: { email: dto.email },
     });
-
-    if (existingUser) {
-      throw new ConflictException('El email ya está registrado');
+    if (existente) {
+      throw new ConflictException("El email ya está registrado");
     }
 
-    // Hashear contraseña
-    const hashedPassword = await bcrypt.hash(password, 10);
-
-    // Crear usuario
     const usuario = this.usuarioRepository.create({
-      nombreCompleto,
-      email,
-      password: hashedPassword,
-      rol: rol || 'asistente_legal',
-      activo: activo !== undefined ? activo : true,
+      nombreCompleto: dto.nombreCompleto,
+      email: dto.email,
+      password: await hashPassword(dto.password),
+      rol: dto.rol || "asistente_legal",
+      activo: dto.activo ?? true,
     });
-
-    return await this.usuarioRepository.save(usuario);
+    return sinPassword(await this.usuarioRepository.save(usuario));
   }
 
   async getProfile(userId: string): Promise<Usuario> {
     const usuario = await this.usuarioRepository.findOne({
       where: { id: userId },
-      select: ['id', 'nombreCompleto', 'email', 'rol', 'activo', 'ultimoAcceso'],
+      select: [
+        "id",
+        "nombreCompleto",
+        "email",
+        "rol",
+        "activo",
+        "ultimoAcceso",
+      ],
     });
-
     if (!usuario) {
-      throw new BadRequestException('Usuario no encontrado');
+      throw new BadRequestException("Usuario no encontrado");
     }
-
     return usuario;
   }
 
-  async validateUser(email: string, password: string): Promise<any> {
-    const usuario = await this.usuarioRepository.findOne({
-      where: { email, activo: true },
-    });
-
-    if (usuario && (await bcrypt.compare(password, usuario.password))) {
-      const { password, ...result } = usuario;
-      return result;
-    }
-
-    return null;
-  }
-
-  // RECUPERAR CONTRASEÑA - Genera token y lo guarda en BD
   async recuperarContrasena(email: string): Promise<void> {
-    const usuario = await this.usuarioRepository.findOne({
-      where: { email },
-    });
+    const usuario = await this.usuarioRepository.findOne({ where: { email } });
 
-    // Por seguridad, no revelamos si el email existe o no
+    // Por seguridad no se revela si el email existe.
     if (!usuario) {
-      console.log(`Intento de recuperación con email no registrado: ${email}`);
+      this.logger.warn(
+        `Intento de recuperación con email no registrado: ${email}`,
+      );
       return;
     }
 
-    // Generar token aleatorio
-    const resetToken = crypto.randomBytes(32).toString('hex');
-    const hashedToken = await bcrypt.hash(resetToken, 10);
-
-    // Guardar token y fecha de expiración (1 hora)
-    const expiresAt = new Date();
-    expiresAt.setHours(expiresAt.getHours() + 1);
-
+    const token = randomBytes(32).toString("hex");
+    const expira = new Date(Date.now() + VIGENCIA_TOKEN_RECUPERACION_MS);
     await this.usuarioRepository.update(usuario.id, {
-      resetPasswordToken: hashedToken,
-      resetPasswordExpires: expiresAt,
+      resetPasswordToken: hashToken(token),
+      resetPasswordExpires: expira,
     });
 
-    // Por ahora, solo mostramos el token en los logs para testing
-    console.log('='.repeat(60));
-    console.log('📧 EMAIL DE RECUPERACIÓN DE CONTRASEÑA');
-    console.log('='.repeat(60));
-    console.log(`Para: ${email}`);
-    console.log(`Usuario: ${usuario.nombreCompleto}`);
-    console.log(`Token: ${resetToken}`);
-    console.log(`Expira: ${expiresAt.toLocaleString()}`);
-    console.log(`Link: http://localhost:4200/auth/restablecer-contrasena?token=${resetToken}`);
-    console.log('='.repeat(60));
-
-    // TODO: Implementar envío de email real con nodemailer o servicio de email
+    // TODO: enviar el enlace por correo. Mientras tanto, solo en desarrollo, se muestra en el log;
+    // en producción el token nunca se registra.
+    if (process.env.NODE_ENV !== "production") {
+      this.logger.log(
+        `Recuperación de contraseña para ${email} | Token: ${token} | Expira: ${expira.toLocaleString()} | ` +
+          `Link: http://localhost:4200/auth/restablecer-contrasena?token=${token}`,
+      );
+    }
   }
 
-  // RESTABLECER CONTRASEÑA - Valida token y cambia contraseña
-  async restablecerContrasena(token: string, nuevaContrasena: string): Promise<void> {
-    // Buscar usuarios con token de reset válido
-    const usuarios = await this.usuarioRepository.find({
-      where: { activo: true },
+  async restablecerContrasena(
+    token: string,
+    nuevaContrasena: string,
+  ): Promise<void> {
+    const usuario = await this.usuarioRepository.findOne({
+      where: { resetPasswordToken: hashToken(token), activo: true },
     });
-
-    let usuarioValido: Usuario | null = null;
-
-    // Verificar el token contra todos los usuarios (porque está hasheado)
-    for (const usuario of usuarios) {
-      if (usuario.resetPasswordToken && usuario.resetPasswordExpires) {
-        const isTokenValid = await bcrypt.compare(token, usuario.resetPasswordToken);
-        const isNotExpired = new Date() < usuario.resetPasswordExpires;
-
-        if (isTokenValid && isNotExpired) {
-          usuarioValido = usuario;
-          break;
-        }
-      }
+    if (
+      !usuario ||
+      !usuario.resetPasswordExpires ||
+      usuario.resetPasswordExpires <= new Date()
+    ) {
+      throw new BadRequestException("Token inválido o expirado");
     }
 
-    if (!usuarioValido) {
-      throw new BadRequestException('Token inválido o expirado');
-    }
-
-    // Hashear nueva contraseña
-    const hashedPassword = await bcrypt.hash(nuevaContrasena, 10);
-
-    // Actualizar contraseña y limpiar token
-    await this.usuarioRepository.update(usuarioValido.id, {
-      password: hashedPassword,
+    await this.usuarioRepository.update(usuario.id, {
+      password: await hashPassword(nuevaContrasena),
       resetPasswordToken: null,
       resetPasswordExpires: null,
     });
-
-    console.log(`✅ Contraseña restablecida exitosamente para: ${usuarioValido.email}`);
+    this.logger.log(`Contraseña restablecida para: ${usuario.email}`);
   }
 }

@@ -1,19 +1,25 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, Like, Repository } from 'typeorm';
-import { hashPassword } from '../../common/utils/password';
-import { Usuario } from '../../entities/usuario.entity';
-import { CreateUsuarioDto, UpdateUsuarioDto } from './dto/usuario.dto';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { InjectRepository } from "@nestjs/typeorm";
+import { FindOptionsWhere, Like, Repository } from "typeorm";
+import { hashPassword } from "../../common/utils/password";
+import { sinPassword, UsuarioPublico } from "../../common/utils/usuario";
+import { Usuario } from "../../entities/usuario.entity";
+import { CreateUsuarioDto, UpdateUsuarioDto } from "./dto/usuario.dto";
 
 /** Campos que se devuelven al consultar usuarios: nunca incluyen la contraseña. */
 const CAMPOS_PUBLICOS: (keyof Usuario)[] = [
-  'id',
-  'nombreCompleto',
-  'email',
-  'rol',
-  'activo',
-  'ultimoAcceso',
-  'createdAt',
+  "id",
+  "nombreCompleto",
+  "email",
+  "rol",
+  "activo",
+  "ultimoAcceso",
+  "createdAt",
 ];
 
 @Injectable()
@@ -23,36 +29,39 @@ export class UsuariosService {
     private readonly usuarioRepository: Repository<Usuario>,
   ) {}
 
-  async create(dto: CreateUsuarioDto): Promise<Usuario> {
-    if (dto.rol === 'admin') {
-      throw new ForbiddenException('No se puede crear un usuario con rol Administrador');
+  async create(dto: CreateUsuarioDto): Promise<UsuarioPublico> {
+    if (dto.rol === "admin") {
+      throw new ForbiddenException(
+        "No se puede crear un usuario con rol Administrador",
+      );
     }
     await this.asegurarEmailLibre(dto.email);
 
     const usuario = this.usuarioRepository.create({
       ...dto,
       password: await hashPassword(dto.password),
-      rol: dto.rol || 'asistente_legal',
+      rol: dto.rol || "asistente_legal",
       activo: dto.activo ?? true,
     });
-    return this.usuarioRepository.save(usuario);
+    return sinPassword(await this.usuarioRepository.save(usuario));
   }
 
   findAll(activo?: boolean, busqueda?: string): Promise<Usuario[]> {
     const base: FindOptionsWhere<Usuario> = {};
     if (activo !== undefined) base.activo = activo;
 
-    const where: FindOptionsWhere<Usuario> | FindOptionsWhere<Usuario>[] = busqueda
-      ? [
-          { ...base, nombreCompleto: Like(`%${busqueda}%`) },
-          { ...base, email: Like(`%${busqueda}%`) },
-        ]
-      : base;
+    const where: FindOptionsWhere<Usuario> | FindOptionsWhere<Usuario>[] =
+      busqueda
+        ? [
+            { ...base, nombreCompleto: Like(`%${busqueda}%`) },
+            { ...base, email: Like(`%${busqueda}%`) },
+          ]
+        : base;
 
     return this.usuarioRepository.find({
       where,
       select: CAMPOS_PUBLICOS,
-      order: { nombreCompleto: 'ASC' },
+      order: { nombreCompleto: "ASC" },
     });
   }
 
@@ -87,13 +96,18 @@ export class UsuariosService {
       throw new NotFoundException(`Usuario con ID ${id} no encontrado`);
     }
     await this.usuarioRepository.remove(usuario);
-    return { message: 'Usuario eliminado exitosamente' };
+    return { message: "Usuario eliminado exitosamente" };
   }
 
-  private async asegurarEmailLibre(email: string, idPropio?: string): Promise<void> {
-    const existente = await this.usuarioRepository.findOne({ where: { email } });
+  private async asegurarEmailLibre(
+    email: string,
+    idPropio?: string,
+  ): Promise<void> {
+    const existente = await this.usuarioRepository.findOne({
+      where: { email },
+    });
     if (existente && existente.id !== idPropio) {
-      throw new ConflictException('El email ya está registrado');
+      throw new ConflictException("El email ya está registrado");
     }
   }
 }

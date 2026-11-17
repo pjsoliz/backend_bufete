@@ -1,8 +1,17 @@
-import { IsBoolean, IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsEmail,
+  IsEnum,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  MaxLength,
+} from "class-validator";
 
 export class CreateAbogadoDto {
   @IsString()
-  @IsNotEmpty({ message: 'El nombre es requerido' })
+  @IsNotEmpty({ message: "El nombre es requerido" })
   @MaxLength(255)
   nombre: string;
 
@@ -20,11 +29,11 @@ export class CreateAbogadoDto {
   @MaxLength(20)
   telefono?: string;
 
-  @IsUUID('4')
+  @IsUUID("4")
   @IsOptional()
   oficinaId?: string;
 
-  @IsEnum(['telegram', 'whatsapp'])
+  @IsEnum(["telegram", "whatsapp"])
   @IsOptional()
   plataformaNotificacion?: string;
 
@@ -67,11 +76,11 @@ export class UpdateAbogadoDto {
   @MaxLength(20)
   telefono?: string;
 
-  @IsUUID('4')
+  @IsUUID("4")
   @IsOptional()
   oficinaId?: string;
 
-  @IsEnum(['telegram', 'whatsapp'])
+  @IsEnum(["telegram", "whatsapp"])
   @IsOptional()
   plataformaNotificacion?: string;
 

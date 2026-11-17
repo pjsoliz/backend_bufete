@@ -1,33 +1,36 @@
-import { Module } from '@nestjs/common';
-import { ConfigModule, ConfigService } from '@nestjs/config';
-import { TypeOrmModule } from '@nestjs/typeorm';
-import { APP_GUARD } from '@nestjs/core';
+import { Module } from "@nestjs/common";
+import { ConfigModule, ConfigService } from "@nestjs/config";
+import { TypeOrmModule } from "@nestjs/typeorm";
+import { APP_GUARD } from "@nestjs/core";
 
 // Config
-import { getDatabaseConfig } from './config/database.config';
+import { getDatabaseConfig } from "./config/database.config";
+import { validateEnv } from "./config/env.validation";
 
 // Modules
-import { AuthModule } from './auth/auth.module';
-import { CitasModule } from './citas/citas.module';
-import { ReportesModule } from './reportes/reportes.module';
-import { AbogadosModule } from './modules/abogados/abogados.module';
-import { AreasDerechoModule } from './modules/areas-derecho/areas-derecho.module';
-import { ClientesModule } from './modules/clientes/clientes.module';
-import { OficinasModule } from './modules/oficinas/oficinas.module';
-import { TiposCasoModule } from './modules/tipos-caso/tipos-caso.module';
-import { TiposCitaModule } from './modules/tipos-cita/tipos-cita.module';
-import { UsuariosModule } from './modules/usuarios/usuarios.module';
+import { AuthModule } from "./auth/auth.module";
+import { CitasModule } from "./modules/citas/citas.module";
+import { IntegracionesModule } from "./modules/integraciones/integraciones.module";
+import { AbogadosModule } from "./modules/abogados/abogados.module";
+import { AreasDerechoModule } from "./modules/areas-derecho/areas-derecho.module";
+import { ClientesModule } from "./modules/clientes/clientes.module";
+import { OficinasModule } from "./modules/oficinas/oficinas.module";
+import { ReportesModule } from "./modules/reportes/reportes.module";
+import { TiposCasoModule } from "./modules/tipos-caso/tipos-caso.module";
+import { TiposCitaModule } from "./modules/tipos-cita/tipos-cita.module";
+import { UsuariosModule } from "./modules/usuarios/usuarios.module";
 
 // Guards
-import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
-import { RolesGuard } from './auth/guards/roles.guard';
+import { JwtAuthGuard } from "./auth/guards/jwt-auth.guard";
+import { RolesGuard } from "./auth/guards/roles.guard";
 
 @Module({
   imports: [
-    // Configuración global
+    // Configuración global (se valida al arrancar)
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: '.env',
+      envFilePath: ".env",
+      validate: validateEnv,
     }),
 
     // TypeORM con configuración de base de datos
@@ -43,6 +46,7 @@ import { RolesGuard } from './auth/guards/roles.guard';
     ClientesModule,
     AbogadosModule,
     CitasModule,
+    IntegracionesModule,
     OficinasModule,
     AreasDerechoModule,
     TiposCasoModule,
