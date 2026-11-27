@@ -76,7 +76,7 @@ export class AuthService {
       nombreCompleto: dto.nombreCompleto,
       email: dto.email,
       password: await hashPassword(dto.password),
-      rol: dto.rol || "asistente_legal",
+      rol: dto.rol || "abogado",
       activo: dto.activo ?? true,
     });
     return sinPassword(await this.usuarioRepository.save(usuario));

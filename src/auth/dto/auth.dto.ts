@@ -33,8 +33,8 @@ export class RegisterDto {
   @MinLength(6, { message: "La contraseña debe tener al menos 6 caracteres" })
   password: string;
 
-  @IsEnum(["admin", "asistente_legal"], {
-    message: "El rol debe ser admin o asistente_legal",
+  @IsEnum(["admin", "abogado"], {
+    message: "El rol debe ser admin o abogado",
   })
   @IsOptional()
   rol?: string;

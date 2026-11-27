@@ -1,0 +1,198 @@
+import {
+  IsEnum,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  MaxLength,
+} from "class-validator";
+
+export const ESTADOS_CASO = [
+  "en_evaluacion",
+  "en_proceso",
+  "audiencia",
+  "sentencia",
+  "cerrado",
+  "archivado",
+] as const;
+
+export const ETAPAS_PROCESALES = [
+  "inicio",
+  "demanda",
+  "contestacion",
+  "audiencia_preliminar",
+  "prueba",
+  "alegatos",
+  "resolucion",
+] as const;
+
+export const PRIORIDADES_CASO = ["alta", "media", "baja"] as const;
+
+export class CreateCasoDto {
+  @IsString()
+  @IsNotEmpty({ message: "El título del caso es requerido" })
+  @MaxLength(255)
+  titulo: string;
+
+  @IsString()
+  @IsOptional()
+  descripcion?: string;
+
+  @IsUUID("4", { message: "El ID del cliente debe ser un UUID válido" })
+  @IsNotEmpty({ message: "El cliente es requerido" })
+  clienteId: string;
+
+  @IsUUID("4", { message: "El ID del abogado debe ser un UUID válido" })
+  @IsNotEmpty({ message: "El abogado es requerido" })
+  abogadoId: string;
+
+  @IsUUID("4")
+  @IsOptional()
+  areaDerechoId?: string;
+
+  @IsUUID("4")
+  @IsOptional()
+  tipoCasoId?: string;
+
+  @IsUUID("4")
+  @IsOptional()
+  citaOrigenId?: string;
+
+  @IsEnum(ESTADOS_CASO)
+  @IsOptional()
+  estado?: string;
+
+  @IsEnum(ETAPAS_PROCESALES)
+  @IsOptional()
+  etapaProcesal?: string;
+
+  @IsEnum(PRIORIDADES_CASO)
+  @IsOptional()
+  prioridad?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  nurej?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(255)
+  juzgado?: string;
+
+  @IsString()
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: "fechaInicio debe tener formato YYYY-MM-DD",
+  })
+  fechaInicio?: string;
+
+  @IsString()
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, {
+    message: "fechaProximoVencimiento debe tener formato YYYY-MM-DD",
+  })
+  fechaProximoVencimiento?: string;
+}
+
+export class UpdateCasoDto {
+  @IsString()
+  @IsOptional()
+  @MaxLength(255)
+  titulo?: string;
+
+  @IsString()
+  @IsOptional()
+  descripcion?: string;
+
+  @IsUUID("4")
+  @IsOptional()
+  abogadoId?: string;
+
+  @IsUUID("4")
+  @IsOptional()
+  areaDerechoId?: string;
+
+  @IsUUID("4")
+  @IsOptional()
+  tipoCasoId?: string;
+
+  @IsEnum(ESTADOS_CASO)
+  @IsOptional()
+  estado?: string;
+
+  @IsEnum(ETAPAS_PROCESALES)
+  @IsOptional()
+  etapaProcesal?: string;
+
+  @IsEnum(PRIORIDADES_CASO)
+  @IsOptional()
+  prioridad?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(100)
+  nurej?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(255)
+  juzgado?: string;
+
+  @IsString()
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  fechaProximoVencimiento?: string;
+}
+
+export class UpdateEstadoCasoDto {
+  @IsEnum(ESTADOS_CASO, { message: "Estado de caso inválido" })
+  @IsNotEmpty()
+  estado: string;
+
+  @IsEnum(ETAPAS_PROCESALES)
+  @IsOptional()
+  etapaProcesal?: string;
+
+  @IsString()
+  @IsOptional()
+  nota?: string;
+}
+
+export class CreateActuacionDto {
+  @IsString()
+  @IsNotEmpty()
+  tipo: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(255)
+  titulo: string;
+
+  @IsString()
+  @IsOptional()
+  descripcion?: string;
+}
+
+export class FilterCasosDto {
+  @IsOptional()
+  @IsEnum(ESTADOS_CASO)
+  estado?: string;
+
+  @IsOptional()
+  @IsEnum(PRIORIDADES_CASO)
+  prioridad?: string;
+
+  @IsOptional()
+  @IsUUID("4")
+  abogadoId?: string;
+
+  @IsOptional()
+  @IsUUID("4")
+  clienteId?: string;
+
+  @IsOptional()
+  @IsString()
+  busqueda?: string;
+}

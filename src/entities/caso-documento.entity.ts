@@ -1,0 +1,56 @@
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  ManyToOne,
+  JoinColumn,
+  CreateDateColumn,
+} from "typeorm";
+import { Caso } from "./caso.entity";
+import { Usuario } from "./usuario.entity";
+
+@Entity("caso_documentos")
+export class CasoDocumento {
+  @PrimaryGeneratedColumn("uuid")
+  id: string;
+
+  @Column({ type: "uuid", name: "caso_id" })
+  casoId: string;
+
+  @Column({ type: "varchar", length: 255, name: "nombre_archivo" })
+  nombreArchivo: string;
+
+  @Column({
+    type: "varchar",
+    length: 50,
+    name: "tipo_documento",
+    default: "otro",
+  })
+  tipoDocumento: string;
+
+  @Column({ type: "varchar", length: 120, name: "mime_type", nullable: true })
+  mimeType: string | null;
+
+  @Column({ type: "text", name: "ruta_archivo", nullable: true })
+  rutaArchivo: string | null;
+
+  @Column({ type: "text", name: "texto_extraido", nullable: true })
+  textoExtraido: string | null;
+
+  @Column({ type: "text", name: "texto_anonimizado", nullable: true })
+  textoAnonimizado: string | null;
+
+  @Column({ type: "uuid", name: "creado_por_usuario_id", nullable: true })
+  creadoPorUsuarioId: string | null;
+
+  @CreateDateColumn({ name: "created_at" })
+  createdAt: Date;
+
+  @ManyToOne(() => Caso, (caso) => caso.documentos, { onDelete: "CASCADE" })
+  @JoinColumn({ name: "caso_id" })
+  caso: Caso;
+
+  @ManyToOne(() => Usuario, { nullable: true })
+  @JoinColumn({ name: "creado_por_usuario_id" })
+  creadoPorUsuario: Usuario | null;
+}

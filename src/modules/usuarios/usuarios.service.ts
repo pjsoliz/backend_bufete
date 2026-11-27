@@ -40,7 +40,7 @@ export class UsuariosService {
     const usuario = this.usuarioRepository.create({
       ...dto,
       password: await hashPassword(dto.password),
-      rol: dto.rol || "asistente_legal",
+      rol: dto.rol || "abogado",
       activo: dto.activo ?? true,
     });
     return sinPassword(await this.usuarioRepository.save(usuario));

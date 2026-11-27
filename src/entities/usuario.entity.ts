@@ -24,8 +24,8 @@ export class Usuario {
   @Exclude() // No exponer el password en las respuestas
   password: string;
 
-  @Column({ type: "varchar", length: 20, default: "asistente_legal" })
-  rol: string; // 'admin' o 'asistente_legal'
+  @Column({ type: "varchar", length: 20, default: "abogado" })
+  rol: string; // 'admin' o 'abogado'
 
   @Column({ type: "boolean", default: true })
   activo: boolean;

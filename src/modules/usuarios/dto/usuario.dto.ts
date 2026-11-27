@@ -24,7 +24,7 @@ export class CreateUsuarioDto {
   @MinLength(6)
   password: string;
 
-  @IsEnum(["admin", "asistente_legal"])
+  @IsEnum(["admin", "abogado"])
   @IsOptional()
   rol?: string;
 
@@ -48,7 +48,7 @@ export class UpdateUsuarioDto {
   @MinLength(6)
   password?: string;
 
-  @IsEnum(["admin", "asistente_legal"])
+  @IsEnum(["admin", "abogado"])
   @IsOptional()
   rol?: string;
 

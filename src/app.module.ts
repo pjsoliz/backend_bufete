@@ -19,6 +19,7 @@ import { ReportesModule } from "./modules/reportes/reportes.module";
 import { TiposCasoModule } from "./modules/tipos-caso/tipos-caso.module";
 import { TiposCitaModule } from "./modules/tipos-cita/tipos-cita.module";
 import { UsuariosModule } from "./modules/usuarios/usuarios.module";
+import { CasosModule } from "./modules/casos/casos.module";
 
 // Guards
 import { JwtAuthGuard } from "./auth/guards/jwt-auth.guard";
@@ -52,6 +53,7 @@ import { RolesGuard } from "./auth/guards/roles.guard";
     TiposCasoModule,
     TiposCitaModule,
     ReportesModule,
+    CasosModule,
   ],
   providers: [
     // Guards globales
