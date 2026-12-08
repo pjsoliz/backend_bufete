@@ -108,6 +108,10 @@ export class UpdateCasoDto {
 
   @IsUUID("4")
   @IsOptional()
+  clienteId?: string;
+
+  @IsUUID("4")
+  @IsOptional()
   abogadoId?: string;
 
   @IsUUID("4")
