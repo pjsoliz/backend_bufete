@@ -4,6 +4,14 @@
 > Trabaja **una fase a la vez**, en commits pequeños, y no avances sin cumplir los criterios de aceptación de la fase.
 > Un resumen tuyo NO cuenta como evidencia: cada fase termina con la **salida real** de los comandos de verificación.
 
+## 0. Decisiones actualizadas (2026-12-16): prevalecen sobre el resto del documento
+
+- **Herramienta principal:** Claude Code (configuración en `C:\Users\Pedro\bufete\.claude\` y `CLAUDE.md` de cada repo). Donde dice «Antigravity», léase «Claude Code».
+- **Roles (reemplaza la Fase 1 y D1):** dos roles, `admin` (superadministrador: alta de abogados y catálogos, ve todo) y `abogado`. Se **mantienen** los `@Roles('admin')`. Cada abogado ve y edita **solo sus** clientes, casos y citas; el filtro se aplica en el backend.
+- **n8n:** se elimina por completo (módulo `integraciones`, guard, variables y documentación).
+- **Versión de la tesis:** `master` (backend) y `main` (frontend), etiqueta `tesis-v1.0`, desplegada en Railway/Vercel. No se toca; el trabajo nuevo va en ramas.
+- **Skills:** las de la sección 7 ya están creadas en `.claude/skills/` (`bufete-angular` se recreó porque la carpeta de `infra/skills` no existía).
+
 ## 1. Estado actual (a verificar en la Fase 0)
 
 - **Backend** `C:\Users\Pedro\bufete\backend_bufete`: NestJS 11, TypeORM, PostgreSQL 18 (Docker `bufete-postgres`), Node 24, rama `mejoras`. Un módulo por carpeta en `src/modules/<nombre>/` (module, controller, service, dto/).
