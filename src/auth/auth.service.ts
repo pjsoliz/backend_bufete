@@ -119,9 +119,10 @@ export class AuthService {
     this.logger.log(
       `Recuperación de contraseña solicitada por el usuario ${usuario.id}`,
     );
-    // TODO: enviar el enlace por correo. Hasta entonces, SOLO fuera de producción, se muestra
+    // TODO: enviar el enlace por correo. Hasta entonces, SOLO en development/test, se muestra
     // el enlace en el log para poder probar el flujo; en producción nunca se registra.
-    if (process.env.NODE_ENV !== "production") {
+    // Solo con NODE_ENV explícito en development/test: sin definir (o cualquier otro valor) el enlace no se registra.
+    if (process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test") {
       this.logger.log(
         `[SOLO DESARROLLO, no se registra en producción] enlace de recuperación del usuario ${usuario.id}: ` +
           `http://localhost:4200/auth/restablecer-contrasena?token=${token}`,

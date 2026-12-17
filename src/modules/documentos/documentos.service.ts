@@ -88,7 +88,7 @@ export class DocumentosService {
   }
 
   /** Un caso ajeno responde 404 para no revelar que existe. */
-  private async asegurarCaso(casoId: string, alcance: Alcance): Promise<void> {
+  async asegurarCaso(casoId: string, alcance: Alcance): Promise<void> {
     const existe = await this.casoRepository.exists({
       where: alcance ? { id: casoId, abogadoId: alcance } : { id: casoId },
     });

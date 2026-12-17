@@ -15,5 +15,6 @@ import { AnonimizacionService } from "./anonimizacion.service";
   ],
   controllers: [AnonimizacionController],
   providers: [AnonimizacionService],
+  exports: [AnonimizacionService],
 })
 export class AnonimizacionModule {}

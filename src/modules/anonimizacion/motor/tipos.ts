@@ -1,4 +1,7 @@
-/** Categorías de datos personales que detecta el motor (el seudónimo es `[CATEGORIA_n]`). */
+/**
+ * Categorías de datos personales que detecta el motor. El seudónimo es `[CATEGORIA_n]`; solo el de FECHA lleva
+ * además el año: `[FECHA_3 (2021)]`.
+ */
 export const CATEGORIAS = [
   "PERSONA",
   "MENOR",
@@ -12,9 +15,20 @@ export const CATEGORIAS = [
   "CAUSA",
   "MATRICULA",
   "CUENTA",
+  "JUZGADO",
+  "LUGAR",
+  "INSTITUCION",
+  "FECHA",
+  "MONTO",
 ] as const;
 
 export type Categoria = (typeof CATEGORIAS)[number];
+
+/** Fuente de la expresión de un seudónimo sin corchetes: `PERSONA_1`, `FECHA_3 (2021)`. Solo categorías conocidas. */
+export const FORMA_SEUDONIMO = `(?:${CATEGORIAS.join("|")})_\\d{1,9}(?: \\(\\d{4}\\))?`;
+
+/** Seudónimo con corchetes (`[PERSONA_1]`). Crear una copia con `new RegExp(PATRON_SEUDONIMO.source, "g")` si hace falta. */
+export const PATRON_SEUDONIMO = new RegExp(`\\[${FORMA_SEUDONIMO}\\]`, "g");
 
 /** Dato detectado: posiciones UTF-16 sobre el texto original (`fin` exclusivo). Nunca lleva el valor real. */
 export interface Entidad {
@@ -94,4 +108,20 @@ export interface Contexto {
 
 export function mapaVacio(): MapaSeudonimos {
   return { version: 1, contadores: {}, entradas: {}, noEsDato: [] };
+}
+
+/** Qué encontró el escáner de riesgo residual. */
+export type CategoriaResidual =
+  | "DIGITOS"
+  | "CORREO"
+  | "TELEFONO"
+  | "NOMBRE_PROBABLE"
+  | "NOMBRE_DICCIONARIO"
+  | "SEUDONIMO_DESCONOCIDO";
+
+/** Posición (UTF-16, `fin` exclusivo) sobre el texto anónimo. Nunca lleva el valor. */
+export interface HallazgoResidual {
+  categoria: CategoriaResidual;
+  inicio: number;
+  fin: number;
 }

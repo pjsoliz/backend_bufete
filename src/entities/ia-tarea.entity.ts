@@ -1,0 +1,57 @@
+import {
+  Entity,
+  PrimaryGeneratedColumn,
+  Column,
+  CreateDateColumn,
+  UpdateDateColumn,
+} from "typeorm";
+
+export type EstadoTareaIa = "en_cola" | "procesando" | "completada" | "fallida";
+
+/** Tarea asíncrona de un agente de IA. `resultado` se guarda anonimizado (seudónimos); nunca datos reales. */
+@Entity("ia_tareas")
+export class IaTarea {
+  @PrimaryGeneratedColumn("uuid")
+  id: string;
+
+  @Column({ type: "uuid", name: "caso_id" })
+  casoId: string;
+
+  @Column({ type: "varchar", length: 40 })
+  agente: string;
+
+  @Column({ type: "jsonb", name: "documento_ids", default: () => "'[]'" })
+  documentoIds: string[];
+
+  @Column({ type: "varchar", length: 20, default: "en_cola" })
+  estado: EstadoTareaIa;
+
+  @Column({ type: "varchar", length: 20, name: "prompt_version" })
+  promptVersion: string;
+
+  @Column({ type: "jsonb", nullable: true })
+  resultado: unknown;
+
+  @Column({ type: "varchar", length: 40, name: "error_codigo", nullable: true })
+  errorCodigo: string | null;
+
+  @Column({ type: "integer", default: 0 })
+  intentos: number;
+
+  /** Escenario de prueba del proveedor falso (cabecera `x-ia-escenario`); solo fuera de producción. */
+  @Column({ type: "varchar", length: 20, nullable: true })
+  escenario: string | null;
+
+  /** Seudónimos presentes en los textos enviados a la IA: solo esos se rehidratan al responder. */
+  @Column({ type: "text", array: true, name: "seudonimos_enviados", default: () => "'{}'" })
+  seudonimosEnviados: string[];
+
+  @Column({ type: "uuid", name: "creado_por_usuario_id", nullable: true })
+  creadoPorUsuarioId: string | null;
+
+  @CreateDateColumn({ name: "created_at" })
+  createdAt: Date;
+
+  @UpdateDateColumn({ name: "updated_at" })
+  updatedAt: Date;
+}

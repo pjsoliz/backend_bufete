@@ -102,3 +102,59 @@ export const TOPONIMOS = [
   "villa tunari",
   "cercado",
 ];
+
+/** Capitales de departamento y «Bolivia»: se mantienen visibles (poco identificantes y útiles para la competencia). */
+export const SEDES_VISIBLES = aConjunto(`
+  bolivia sucre trinidad cobija
+`).add("la paz").add("santa cruz").add("santa cruz de la sierra").add("cochabamba").add("oruro")
+  .add("potosi").add("tarija").add("el alto").add("estado plurinacional de bolivia");
+
+/**
+ * Municipios, provincias, barrios y zonas conocidos de La Paz, El Alto, Cochabamba y Santa Cruz
+ * (lista modesta, escrita a mano). Se reconocen solo con inicial mayúscula en el texto.
+ */
+export const LUGARES = [
+  // La Paz
+  "sopocachi bajo", "sopocachi", "miraflores", "calacoto", "obrajes", "alto obrajes", "achumani", "irpavi",
+  "cota cota", "mallasa", "chasquipampa", "ovejuyo", "pampahasi", "munaypata", "tembladerani", "llojeta",
+  "bajo llojeta", "alto llojeta", "san jorge", "san pedro", "san miguel", "achocalla", "palca", "mecapaca",
+  "la florida", "rio abajo", "villa fatima", "villa copacabana", "villa san antonio", "villa armonia",
+  "villa victoria", "villa el carmen",
+  // El Alto
+  "ciudad satelite", "villa adela", "rio seco", "senkata", "villa dolores", "villa bolivar", "villa ingenio",
+  "santiago segundo", "alto lima", "ballivian", "la ceja",
+  // Cochabamba
+  "cala cala", "queru queru", "sarco", "tupuraya", "muyurina", "jaihuayco", "alalay", "quillacollo", "sacaba",
+  "tiquipaya", "colcapirhua", "vinto", "sipe sipe", "punata", "cliza", "tarata", "capinota", "chapare",
+  "villa tunari", "chimore", "shinahota", "puerto villarroel", "cercado", "tiraque", "arani", "mizque",
+  "aiquile", "ayopaya", "tapacari", "valle alto", "valle bajo",
+  // Santa Cruz
+  "equipetrol", "urbari", "plan tres mil", "plan 3000", "los lotes", "pampa de la isla", "warnes", "cotoca",
+  "porongo", "montero", "yapacani", "san julian", "camiri", "portachuelo", "buena vista", "robore",
+  "puerto suarez", "puerto quijarro", "el torno", "satelite norte", "urubo", "la mutualista",
+  "san ignacio de velasco", "san jose de chiquitos",
+  // Provincias
+  "ingavi", "omasuyos", "aroma", "pacajes", "larecaja", "inquisivi", "caranavi", "sud yungas", "nor yungas",
+  "los andes", "manco kapac", "franz tamayo", "gualberto villarroel", "chiquitos", "ichilo", "guarayos",
+  "obispo santistevan", "nuflo de chavez", "vallegrande",
+].map((l) => l.normalize("NFD").replace(/[̀-ͯ]/g, ""));
+
+/** Descriptores de una denominación de juzgado, sala, tribunal o fiscalía (sin el nombre de la ciudad). */
+export const DESCRIPTORES_JUZGADO = aConjunto(`
+  publico publica familia familiar familias civil comercial penal laboral social ninez adolescencia instancia partido
+  mixto sentencia materia instruccion violencia mujer contra ejecucion anticorrupcion agroambiental trabajo seguridad
+  administrativo administrativa coactivo fiscal tributario departamental turno cautelar liquidador plena
+  especializado especializada conciliacion ciudad distrito departamento provincia judicial justicia supremo
+  plurinacional constitucional electoral municipal general anticorrupcion y e
+`);
+
+/** Ordinales escritos con letras. */
+export const ORDINALES = aConjunto(`
+  primero primera primer segundo segunda tercero tercera tercer cuarto cuarta quinto quinta sexto sexta septimo
+  septima octavo octava noveno novena decimo decima
+`);
+
+/** Palabras que pueden formar parte del nombre de una institución aunque sean términos jurídicos comunes. */
+export const PALABRAS_DEBILES_INSTITUCION = aConjunto(
+  "nacional social comercial bolivia boliviano boliviana municipal departamental regional",
+);

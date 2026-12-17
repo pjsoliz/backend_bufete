@@ -18,6 +18,13 @@ import {
   detectarTelefonos,
   marcarToponimos,
 } from "./detectores";
+import {
+  detectarFechas,
+  detectarInstituciones,
+  detectarJuzgados,
+  detectarLugares,
+  detectarMontos,
+} from "./detectores-ampliados";
 import { normalizarIndexado, normalizarValor, solapan } from "./normalizar";
 import {
   Candidato,
@@ -30,6 +37,7 @@ import {
 } from "./tipos";
 
 export { normalizarValor } from "./normalizar";
+export { escanearRiesgoResidual } from "./escaner";
 
 export function clonarMapa(mapa: MapaSeudonimos): MapaSeudonimos {
   return {
@@ -102,6 +110,13 @@ function unirSolapesParciales(ganadores: Candidato[], perdedores: Candidato[]): 
   return resultado;
 }
 
+/** Solo FECHA: conserva el año para no perder la cronología (` (2021)`); vacío si el dato no trae un año de 4 cifras. */
+function sufijoAnio(categoria: Categoria, clave: string): string {
+  if (categoria !== "FECHA") return "";
+  const anios = clave.match(/(?<!\d)\d{4}(?!\d)/g);
+  return anios ? ` (${anios[anios.length - 1]})` : "";
+}
+
 function seudonimoPara(
   mapa: MapaSeudonimos,
   categoria: Categoria,
@@ -111,7 +126,7 @@ function seudonimoPara(
   if (existente) return existente;
   const n = (mapa.contadores[categoria] ?? 0) + 1;
   mapa.contadores[categoria] = n;
-  const seudonimo = `[${categoria}_${n}]`;
+  const seudonimo = `[${categoria}_${n}${sufijoAnio(categoria, clave)}]`;
   mapa.entradas[clave] = seudonimo;
   return seudonimo;
 }
@@ -206,7 +221,7 @@ function ampliarForzadas(forzadas: Candidato[], automaticos: Candidato[]): Candi
 }
 
 /** Entre dos entidades: el texto literal parecido a un seudónimo («[PERSONA_1]») se marca con ⟦ ⟧ para no confundirlo. */
-const SEUDONIMO_LITERAL = /\[([A-Z_]+_\d+)\]/g;
+const SEUDONIMO_LITERAL = /\[([A-Z_]{1,20}_\d{1,9}(?: \(\d{4}\))?)\]/g;
 function neutralizarLiterales(tramo: string): string {
   return tramo.replace(SEUDONIMO_LITERAL, "⟦$1⟧");
 }
@@ -254,6 +269,11 @@ export function anonimizar(entrada: EntradaMotor): SalidaMotor {
     ...detectarMatriculas(ctx),
     ...detectarPlacas(ctx),
     ...detectarFechasNacimiento(ctx),
+    ...detectarFechas(ctx),
+    ...detectarMontos(ctx),
+    ...detectarJuzgados(ctx),
+    ...detectarInstituciones(ctx),
+    ...detectarLugares(ctx),
     ...detectarDirecciones(ctx),
     ...detectarMenores(ctx),
     ...detectarPersonasPorDisparador(ctx),

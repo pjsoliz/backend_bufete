@@ -15,6 +15,7 @@ import type { Response } from "express";
 import { memoryStorage } from "multer";
 import { CurrentUser, Roles } from "../../auth/decorators/auth.decorators";
 import { AuthUser } from "../../auth/auth.types";
+import { NoStoreInterceptor } from "../../common/interceptors/no-store.interceptor";
 import { alcanceDe } from "../../common/utils/alcance";
 import {
   DocumentoResumen,
@@ -25,6 +26,7 @@ import { DocumentosService, TAMANO_MAXIMO_BYTES } from "./documentos.service";
 
 @Controller("casos/:casoId/documentos")
 @Roles("admin", "abogado")
+@UseInterceptors(NoStoreInterceptor)
 export class DocumentosController {
   constructor(private readonly documentosService: DocumentosService) {}
 

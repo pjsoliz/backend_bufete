@@ -1,0 +1,65 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { EsquemaJson } from "./proveedores/llm-provider";
+
+/**
+ * Los agentes son configuración: un prompt de sistema versionado (`prompts/<agente>.v<N>.md`) y un esquema de
+ * salida (`prompts/<agente>.schema.json`). Cada tarea guarda la versión usada.
+ */
+export interface ConfigAgente {
+  /** Número de versión del prompt (archivo `<agente>.v<N>.md`). */
+  version: number;
+  maxTokens: number;
+  temperatura: number;
+  /** Máximo de documentos por tarea. */
+  maxDocumentos: number;
+}
+
+export const AGENTES = {
+  resumen: { version: 1, maxTokens: 1024, temperatura: 0, maxDocumentos: 10 },
+} as const satisfies Record<string, ConfigAgente>;
+
+export type NombreAgente = keyof typeof AGENTES;
+export const NOMBRES_AGENTES = Object.keys(AGENTES) as NombreAgente[];
+
+export function esAgente(valor: unknown): valor is NombreAgente {
+  return typeof valor === "string" && Object.prototype.hasOwnProperty.call(AGENTES, valor);
+}
+
+/** Etiqueta de versión que se guarda en la tarea (`v1`). */
+export function etiquetaVersion(agente: NombreAgente): string {
+  return `v${AGENTES[agente].version}`;
+}
+
+/** Carpeta `prompts/` en la raíz del backend: desde `src/` y desde `dist/` queda tres niveles arriba de este archivo. */
+export const CARPETA_PROMPTS = join(__dirname, "..", "..", "..", "prompts");
+
+export interface PromptCargado {
+  sistema: string;
+  esquema: EsquemaJson;
+}
+
+const cache = new Map<string, PromptCargado>();
+
+/** `v3` -> 3; null si la etiqueta no tiene esa forma. */
+export function numeroDeVersion(etiqueta: string): number | null {
+  const m = /^v(\d{1,4})$/.exec(etiqueta);
+  return m ? Number(m[1]) : null;
+}
+
+/**
+ * Lee (y guarda en memoria) el prompt de la VERSIÓN indicada (la que se guardó en la tarea) y el esquema del agente.
+ * Lanza si ya no existen los archivos: la tarea falla con `prompt_no_disponible`.
+ */
+export function cargarPrompt(agente: NombreAgente, version: number = AGENTES[agente].version): PromptCargado {
+  const llave = `${agente}.v${version}`;
+  const guardado = cache.get(llave);
+  if (guardado) return guardado;
+  const sistema = readFileSync(join(CARPETA_PROMPTS, `${agente}.v${version}.md`), "utf8").trim();
+  const esquema = JSON.parse(
+    readFileSync(join(CARPETA_PROMPTS, `${agente}.schema.json`), "utf8"),
+  ) as EsquemaJson;
+  const cargado = { sistema, esquema };
+  cache.set(llave, cargado);
+  return cargado;
+}

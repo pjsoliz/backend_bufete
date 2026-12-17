@@ -132,7 +132,7 @@ ejecutar(async (admin, creados) => {
   ok(d1.estado === 'borrador' && d1.version === 1 && d1.revisadoPor === null && d1.revisadoEn === null, 'estado borrador, versión 1, sin revisión');
   ok(typeof d1.textoAnonimo === 'string' && Array.isArray(d1.entidades) && d1.cobertura && typeof d1.cobertura === 'object', 'trae textoAnonimo, entidades y cobertura');
   ok(Object.keys(d1).sort().join() === 'cobertura,entidades,estado,revisadoEn,revisadoPor,textoAnonimo,version', 'la respuesta tiene exactamente los campos del contrato');
-  ok(d1.entidades.every((e) => Object.keys(e).sort().join() === 'categoria,fin,inicio,seudonimo' && /^\[[A-Z_]+_\d+\]$/.test(e.seudonimo)), 'cada entidad: inicio, fin, categoria, seudonimo («[CATEGORIA_n]»), sin el valor');
+  ok(d1.entidades.every((e) => Object.keys(e).sort().join() === 'categoria,fin,inicio,seudonimo' && /^\[[A-Z_]+_\d+(?: \(\d{4}\))?\]$/.test(e.seudonimo)), 'cada entidad: inicio, fin, categoria, seudonimo («[CATEGORIA_n]»), sin el valor');
   let sensibles = [...DATOS_BASE, PLACA];
   ok(sensibles.every((v) => !d1.textoAnonimo.includes(v)), 'el texto anónimo no contiene ningún dato sembrado detectable');
   ok(!claves(d1).some((k) => /mapa|valor|original/i.test(k)), 'ninguna clave de la respuesta apunta a un mapa o valor real');
@@ -407,7 +407,7 @@ ejecutar(async (admin, creados) => {
 
     // Corchetes literales del original.
     ok(g3.textoAnonimo.includes('⟦PERSONA_1⟧') && g3.textoAnonimo.includes('⟦CI_9⟧'), 'los «[PERSONA_1]» literales del original se neutralizan con ⟦ ⟧');
-    ok(g3.entidades.length > 0 && g3.entidades.every((e) => /^\[[A-Z_]+_\d+\]$/.test(e.seudonimo)) && g3.entidades.every((e) => g3.textoAnonimo.includes(e.seudonimo)), 'los seudónimos reales conservan los corchetes');
+    ok(g3.entidades.length > 0 && g3.entidades.every((e) => /^\[[A-Z_]+_\d+(?: \(\d{4}\))?\]$/.test(e.seudonimo)) && g3.entidades.every((e) => g3.textoAnonimo.includes(e.seudonimo)), 'los seudónimos reales conservan los corchetes');
     ok(g2 && g2.estado === 'borrador', 'B se generó en borrador');
 
     // Tope de tamaño: más de 1.000.000 de caracteres -> 413.

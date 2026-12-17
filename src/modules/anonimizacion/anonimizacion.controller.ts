@@ -7,9 +7,11 @@ import {
   ParseUUIDPipe,
   Post,
   Put,
+  UseInterceptors,
 } from "@nestjs/common";
 import { AuthUser } from "../../auth/auth.types";
 import { CurrentUser, Roles } from "../../auth/decorators/auth.decorators";
+import { NoStoreInterceptor } from "../../common/interceptors/no-store.interceptor";
 import { alcanceDe } from "../../common/utils/alcance";
 import { AnonimizacionService } from "./anonimizacion.service";
 import { AjustesDto, AnonimizacionDetalle } from "./dto/ajustes.dto";
@@ -17,6 +19,7 @@ import { RevisarDto } from "./dto/revisar.dto";
 
 @Controller("casos/:casoId/documentos/:documentoId/anonimizacion")
 @Roles("admin", "abogado")
+@UseInterceptors(NoStoreInterceptor)
 export class AnonimizacionController {
   constructor(private readonly servicio: AnonimizacionService) {}
 

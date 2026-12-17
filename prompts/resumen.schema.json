@@ -1,0 +1,32 @@
+{
+  "type": "object",
+  "required": ["hechos", "partes", "pretension", "fechasClave"],
+  "properties": {
+    "hechos": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 2000 } },
+    "partes": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "required": ["rol", "nombre"],
+        "properties": {
+          "rol": { "type": "string", "maxLength": 2000 },
+          "nombre": { "type": "string", "maxLength": 2000 }
+        }
+      }
+    },
+    "pretension": { "type": "string", "maxLength": 2000 },
+    "fechasClave": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "required": ["fecha", "descripcion"],
+        "properties": {
+          "fecha": { "type": "string", "maxLength": 2000 },
+          "descripcion": { "type": "string", "maxLength": 2000 }
+        }
+      }
+    }
+  }
+}

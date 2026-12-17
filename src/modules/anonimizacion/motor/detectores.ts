@@ -9,7 +9,7 @@ import { escaparRegExp, normalizarValor } from "./normalizar";
 import { Candidato, Categoria, Contexto, MapaSeudonimos } from "./tipos";
 
 /** Prioridad en empates de longitud: menor número gana. */
-const P = {
+export const P = {
   conocido: 0,
   ci: 1,
   nit: 2,
@@ -20,23 +20,28 @@ const P = {
   matricula: 7,
   placa: 8,
   fechaNac: 9,
-  direccion: 10,
-  menor: 11,
-  personaDisparador: 12,
-  personaMayusculas: 13,
-  personaCapitalizada: 14,
-  mapa: 15,
+  fecha: 10,
+  monto: 11,
+  juzgado: 12,
+  institucion: 13,
+  direccion: 14,
+  lugar: 15,
+  menor: 16,
+  personaDisparador: 17,
+  personaMayusculas: 18,
+  personaCapitalizada: 19,
+  mapa: 20,
 } as const;
 
-const IZQ = "(?<![\\p{L}\\p{N}])";
-const DER = "(?![\\p{L}\\p{N}])";
+export const IZQ = "(?<![\\p{L}\\p{N}])";
+export const DER = "(?![\\p{L}\\p{N}])";
 const NUM = "(?:n[°º.]?|nro\\.?|numero)";
 /** Separador entre palabras de un valor: acotado, para no encadenar cuantificadores ilimitados (ReDoS). */
-const ESP = "\\s{1,8}";
+export const ESP = "\\s{1,8}";
 const DEPTO =
   "(?:lp|cb|sc|or|pt|ch|tj|be|pd|la paz|cochabamba|santa cruz|oruro|potosi|chuquisaca|tarija|beni|pando)";
 
-function candidato(
+export function candidato(
   inicio: number,
   fin: number,
   categoria: Categoria,

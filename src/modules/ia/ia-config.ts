@@ -1,0 +1,57 @@
+import { ConfigService } from "@nestjs/config";
+
+export interface ConfigIa {
+  proveedor: string;
+  /** Tiempo máximo de UNA llamada al proveedor. */
+  tiempoMaxMs: number;
+  reintentos: number;
+  topeDiarioTokens: number;
+  topeDiarioTokensUsuario: number;
+  /** `x-ia-escenario` se acepta (y se respeta al procesar). */
+  escenariosPermitidos: boolean;
+}
+
+/** Tiempo máximo TOTAL de una tarea (todas las llamadas y esperas entre reintentos). */
+export const TOPE_TOTAL_TAREA_MS = 120_000;
+/** Margen tras el tope total antes de que el barrido reencole una tarea que quedó en `procesando`. */
+export const MARGEN_BARRIDO_MS = 60_000;
+/** Máximo de tareas en cola o procesando por usuario. */
+export const MAX_TAREAS_ACTIVAS_USUARIO = 3;
+/** Máximo de caracteres de texto anonimizado enviados en una tarea. */
+export const MAX_CARACTERES_TAREA = 200_000;
+/** Tamaño máximo de la respuesta del proveedor que se intenta interpretar como JSON. */
+export const MAX_CARACTERES_RESPUESTA = 200_000;
+
+export const ENTORNOS_DE_PRUEBA = ["development", "test"];
+
+function entero(valor: unknown, defecto: number): number {
+  if (valor === undefined || valor === null || valor === "") return defecto;
+  const n = Number(valor);
+  return Number.isInteger(n) && n >= 0 ? n : defecto;
+}
+
+/** Estimación de tokens de un texto (~4 caracteres por token). */
+export function estimarTokens(caracteres: number): number {
+  return Math.ceil(caracteres / 4);
+}
+
+/** Lee la configuración de IA de `.env` (validada al arrancar en `config/env.validation.ts`). */
+export function leerConfigIa(config: ConfigService): ConfigIa {
+  const proveedor = config.get<string>("IA_PROVEEDOR");
+  const nombre = proveedor && proveedor.trim() ? proveedor.trim() : "falso";
+  const entorno = config.get<string>("NODE_ENV");
+  const escenariosPermitidos =
+    (nombre === "falso" && entorno !== undefined && ENTORNOS_DE_PRUEBA.includes(entorno)) ||
+    String(config.get("IA_PERMITIR_ESCENARIOS")) === "true";
+  return {
+    proveedor: nombre,
+    tiempoMaxMs: Math.max(1, entero(config.get("IA_TIEMPO_MAX_MS"), 30_000)),
+    reintentos: entero(config.get("IA_REINTENTOS"), 2),
+    topeDiarioTokens: entero(config.get("IA_TOPE_DIARIO_TOKENS"), 200_000),
+    topeDiarioTokensUsuario: entero(config.get("IA_TOPE_DIARIO_TOKENS_USUARIO"), 50_000),
+    escenariosPermitidos,
+  };
+}
+
+/** Proveedores admitidos por ahora. */
+export const PROVEEDORES_ADMITIDOS = ["falso"];

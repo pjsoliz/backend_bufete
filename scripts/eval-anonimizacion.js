@@ -11,6 +11,7 @@
 const path = require('path');
 const { anonimizar } = require(path.resolve(__dirname, '..', 'dist', 'modules', 'anonimizacion', 'motor', 'motor'));
 const { anonimizarAislado, DocumentoDemasiadoComplejoError } = require(path.resolve(__dirname, '..', 'dist', 'modules', 'anonimizacion', 'motor', 'ejecutar-aislado'));
+const { escanearRiesgoResidual } = require(path.resolve(__dirname, '..', 'dist', 'modules', 'anonimizacion', 'motor', 'escaner'));
 const { mapaVacio, CATEGORIAS } = require(path.resolve(__dirname, '..', 'dist', 'modules', 'anonimizacion', 'motor', 'tipos'));
 
 const META_ESTRUCTURADOS = 98;
@@ -68,8 +69,10 @@ Abg. Carlos Andrés Villarroel Rojas
         ['9 años', 'MENOR'],
         ['2024-01234', 'CAUSA'],
         ['20241234567', 'CAUSA'],
+        ['JUZGADO PÚBLICO DE FAMILIA DE TURNO - LA PAZ', 'JUZGADO'],
+        ['20 de agosto de 2012', 'FECHA'],
       ],
-      noDatos: ['JUZGADO PÚBLICO DE FAMILIA', 'ESTADO PLURINACIONAL DE BOLIVIA', 'La Paz', 'Ley N° 603', 'Código de las Familias y del Proceso Familiar'],
+      noDatos: ['ESTADO PLURINACIONAL DE BOLIVIA', 'La Paz', 'Ley N° 603', 'artículo 205', 'Código de las Familias y del Proceso Familiar', 'SEÑOR JUEZ PÚBLICO DE FAMILIA'],
     },
     {
       nombre: 'Demanda de asistencia familiar',
@@ -107,8 +110,13 @@ Rosa Elena Mamani Quispe
         ['juan.perez.condori@example.org', 'CORREO'],
         ['1000234567890', 'CUENTA'],
         ['2024/0456', 'CAUSA'],
+        ['Bs. 6.500', 'MONTO'],
+        ['Bs. 2.800', 'MONTO'],
+        ['Bs. 2.500', 'MONTO'],
+        ['Banco Unión', 'INSTITUCION'],
+        ['15 de marzo de 2024', 'FECHA'],
       ],
-      noDatos: ['JUEZ PÚBLICO DE FAMILIA', 'Banco Unión', 'Código de las Familias', 'La Paz', 'Bs. 2.500'],
+      noDatos: ['JUEZ PÚBLICO DE FAMILIA', 'Código de las Familias', 'artículo 109', 'La Paz', 'desde enero de 2024'],
     },
     {
       nombre: 'Demanda de guarda y régimen de visitas',
@@ -137,8 +145,10 @@ Rosa Elena Mamani Quispe
         ['+591 2 2123456', 'TELEFONO'],
         ['71234567', 'TELEFONO'],
         ['barrio Sopocachi Bajo', 'DIRECCION'],
+        ['JUZGADO PÚBLICO DE FAMILIA Nº 3', 'JUZGADO'],
+        ['2 de abril de 2024', 'FECHA'],
       ],
-      noDatos: ['Santa Cruz de la Sierra', 'Defensoría de la Niñez y Adolescencia', 'JUZGADO PÚBLICO DE FAMILIA'],
+      noDatos: ['Santa Cruz de la Sierra', 'Defensoría de la Niñez y Adolescencia'],
     },
     {
       nombre: 'Acta de audiencia de conciliación',
@@ -169,6 +179,8 @@ Firman: Rosa Mamani, Juan Pérez y los abogados.
         ['Eulalia Cusi Yapita', 'PERSONA'],
         ['7 7123456', 'TELEFONO'],
         ['1234567 OR', 'CI'],
+        ['18 de abril de 2024', 'FECHA'],
+        ['Bs. 2.500', 'MONTO'],
       ],
       noDatos: ['ACTA DE AUDIENCIA DE CONCILIACIÓN', 'La Paz'],
     },
@@ -239,8 +251,103 @@ Cochabamba, 5 de junio de 2024.
         ['Gabriel Torrez Torrez', 'MENOR'],
         ['21/09/2016', 'FECHA_NAC'],
         ['69876543', 'TELEFONO'],
+        ['Banco Mercantil Santa Cruz', 'INSTITUCION'],
+        ['5 de junio de 2024', 'FECHA'],
       ],
-      noDatos: ['Banco Mercantil Santa Cruz', 'Cochabamba', 'MEMORIAL DE PARTICIÓN DE BIENES GANANCIALES'],
+      noDatos: ['Cochabamba', 'MEMORIAL DE PARTICIÓN DE BIENES GANANCIALES'],
+    },
+  ],
+};
+
+/* ---------------- Caso C: El Alto / Santa Cruz / Cochabamba (juzgados, lugares, instituciones, fechas y montos) ---------------- */
+const CASO_C = {
+  nombre: 'Caso C (juzgados, lugares, instituciones, fechas y montos)',
+  conocidos: ['Gladys Beatriz Apaza Lopez'],
+  documentos: [
+    {
+      nombre: 'Asistencia familiar en El Alto',
+      texto: `JUZGADO PÚBLICO DE FAMILIA 3° DE EL ALTO
+Expediente Nº 2025/0789
+
+Señora Gladys Beatriz Apaza Lopez, C.I. 6123456 LP, vecina de Villa Adela, ciudad de El Alto, expone:
+
+Que el demandado, don Hernán Quisbert Choque, trabaja en Constructora Andina S.R.L. y percibe un salario de Bs. 4.200 (Cuatro mil doscientos 00/100 bolivianos) por mes. Reside en la comunidad Achica Arriba, provincia Ingavi.
+
+Que la menor Daniela Quisbert Apaza, de 7 años, estudia en la Unidad Educativa Simón Bolívar, fue atendida el 3/11/2024 en el Hospital Materno Infantil y nació el 3 de julio de 2017.
+
+Se pide una asistencia de 150 dólares cada mes y de $us 1.200 por única vez, conforme al Código de las Familias y del Proceso Familiar (Ley 603, Art. 210).
+
+El Alto, 12 de marzo de 2025.
+`,
+      sembrados: [
+        ['JUZGADO PÚBLICO DE FAMILIA 3° DE EL ALTO', 'JUZGADO'],
+        ['2025/0789', 'CAUSA'],
+        ['Gladys Beatriz Apaza Lopez', 'PERSONA'],
+        ['6123456', 'CI'],
+        ['Villa Adela', 'LUGAR'],
+        ['Hernán Quisbert Choque', 'PERSONA'],
+        ['Constructora Andina S.R.L.', 'INSTITUCION'],
+        ['Bs. 4.200', 'MONTO'],
+        ['(Cuatro mil doscientos 00/100 bolivianos)', 'MONTO'],
+        ['comunidad Achica Arriba', 'LUGAR'],
+        ['provincia Ingavi', 'LUGAR'],
+        ['Daniela Quisbert Apaza', 'MENOR'],
+        ['7 años', 'MENOR'],
+        ['Unidad Educativa Simón Bolívar', 'INSTITUCION'],
+        ['3/11/2024', 'FECHA'],
+        ['Hospital Materno Infantil', 'INSTITUCION'],
+        ['3 de julio de 2017', 'FECHA_NAC'],
+        ['150 dólares', 'MONTO'],
+        ['$us 1.200', 'MONTO'],
+        ['12 de marzo de 2025', 'FECHA'],
+      ],
+      noDatos: ['ciudad de El Alto', 'Código de las Familias y del Proceso Familiar', 'Ley 603', 'Art. 210', 'El Alto, '],
+    },
+    {
+      nombre: 'Apelación en Santa Cruz',
+      texto: `SALA CIVIL SEGUNDA DEL TRIBUNAL DEPARTAMENTAL DE JUSTICIA DE SANTA CRUZ
+Ref.: Apelación - Causa Nº 2025-04567
+
+Franklin Egüez Suárez, C.I. 3987654 SC, domiciliado en el Plan Tres Mil, ciudad de Santa Cruz de la Sierra, apela la sentencia del 14 de febrero de 2025 que fijó una pensión de Bs 1500,50 mensuales. Trabaja en la Clínica Horizonte Azul y vive cerca de Equipetrol.
+
+Pide que se aplique el Código de las Familias (Art. 210) y la jurisprudencia del Tribunal Supremo de Justicia. Ofrece cancelar 2.000 bolivianos hasta el 03.04.2025 y el saldo según el artículo 109.
+`,
+      sembrados: [
+        ['SALA CIVIL SEGUNDA', 'JUZGADO'],
+        ['TRIBUNAL DEPARTAMENTAL DE JUSTICIA DE SANTA CRUZ', 'JUZGADO'],
+        ['2025-04567', 'CAUSA'],
+        ['Franklin Egüez Suárez', 'PERSONA'],
+        ['3987654', 'CI'],
+        ['Plan Tres Mil', 'LUGAR'],
+        ['14 de febrero de 2025', 'FECHA'],
+        ['Bs 1500,50', 'MONTO'],
+        ['Clínica Horizonte Azul', 'INSTITUCION'],
+        ['Equipetrol', 'LUGAR'],
+        ['2.000 bolivianos', 'MONTO'],
+        ['03.04.2025', 'FECHA'],
+      ],
+      noDatos: ['Santa Cruz de la Sierra', 'Código de las Familias', 'Art. 210', 'Tribunal Supremo de Justicia', 'artículo 109'],
+    },
+    {
+      nombre: 'Denuncia en la Fiscalía de Cochabamba',
+      texto: `FISCALÍA DE MATERIA Nº 5 DE COCHABAMBA
+
+Doña Ximena Rocío Llanos Terrazas, C.I. 7765432 CB, informa que su hermano trabaja para Importadora El Sol Ltda. y que su sobrino, el menor Adrián Llanos Terrazas, nacido el 9 de octubre de 2012, estudia en el Colegio San Calixto, ubicado en Queru Queru. La familia visita Tiquipaya los fines de semana y debe 1.500 bolivianos. El Tribunal Supremo de Justicia y el Ministerio Público de Bolivia fueron informados desde la ciudad de Tarija el 20/01/2025.
+`,
+      sembrados: [
+        ['FISCALÍA DE MATERIA Nº 5 DE COCHABAMBA', 'JUZGADO'],
+        ['Ximena Rocío Llanos Terrazas', 'PERSONA'],
+        ['7765432', 'CI'],
+        ['Importadora El Sol Ltda.', 'INSTITUCION'],
+        ['Adrián Llanos Terrazas', 'MENOR'],
+        ['9 de octubre de 2012', 'FECHA_NAC'],
+        ['Colegio San Calixto', 'INSTITUCION'],
+        ['Queru Queru', 'LUGAR'],
+        ['Tiquipaya', 'LUGAR'],
+        ['1.500 bolivianos', 'MONTO'],
+        ['20/01/2025', 'FECHA'],
+      ],
+      noDatos: ['Tribunal Supremo de Justicia', 'Ministerio Público de Bolivia', 'ciudad de Tarija'],
     },
   ],
 };
@@ -257,14 +364,18 @@ const fallosPorCategoria = {};
 const falsosPositivos = [];
 const fugas = [];
 const inconsistencias = [];
+const resultados = []; // para medir el escáner de riesgo residual
 
-for (const caso of [CASO_A, CASO_B]) {
+const CASOS = [CASO_A, CASO_B, CASO_C];
+for (const caso of CASOS) {
   console.log(`\n=== ${caso.nombre} ===`);
   let mapa = mapaVacio();
   const vistos = new Map(); // valor sembrado -> seudónimo (consistencia entre documentos)
   for (const doc of caso.documentos) {
+    const mapaAntes = mapa;
     const salida = anonimizar({ texto: doc.texto, nombresConocidos: caso.conocidos, mapa });
     mapa = salida.mapa;
+    resultados.push({ doc, caso, salida, mapaAntes });
     const tocados = new Set();
     for (const [valor, categoria] of doc.sembrados) {
       for (const [ini, fin] of ocurrencias(doc.texto, valor)) {
@@ -334,8 +445,100 @@ if (inconsistencias.length) {
   console.log('\nSeudónimos inconsistentes entre documentos del caso');
   for (const f of inconsistencias) console.log(`  - ${f}`);
 }
-/* ---------------- Casos ReDoS: palabra clave + 20 000 espacios + una letra ---------------- */
 const LIMITE_REDOS_MS = 200;
+/* ---------------- Escáner de riesgo residual ---------------- */
+// Tramos [a, b) del texto anónimo que corresponden a caracteres del original NO cubiertos por ninguna entidad.
+function tramosSinCubrir(entidades, ini, fin) {
+  const tramos = [];
+  const posAnonima = (o) => o + entidades.filter((e) => e.fin <= o).reduce((d, e) => d + e.seudonimo.length - (e.fin - e.inicio), 0);
+  let i = ini;
+  while (i < fin) {
+    const e = entidades.find((x) => x.inicio <= i && i < x.fin);
+    if (e) { i = e.fin; continue; }
+    let j = i;
+    while (j < fin && !entidades.some((x) => x.inicio <= j && j < x.fin)) j++;
+    tramos.push([posAnonima(i), posAnonima(i) + (j - i)]);
+    i = j;
+  }
+  return tramos;
+}
+const tocaAlgun = (hallazgos, tramos) => hallazgos.some((h) => tramos.some(([a, b]) => h.inicio < b && a < h.fin));
+
+console.log('\nEscáner de riesgo residual');
+const fugasReales = { total: 0, marcadas: 0 };
+const alarmasFalsas = [];
+let hallazgosTotales = 0;
+for (const { doc, salida } of resultados) {
+  const hallazgos = escanearRiesgoResidual(salida.textoAnonimo);
+  hallazgosTotales += hallazgos.length;
+  const tramosFuga = [];
+  for (const [valor] of doc.sembrados) {
+    for (const [ini, fin] of ocurrencias(doc.texto, valor)) {
+      const tramos = tramosSinCubrir(salida.entidades, ini, fin);
+      if (!tramos.length) continue;
+      fugasReales.total++;
+      if (tocaAlgun(hallazgos, tramos)) fugasReales.marcadas++;
+      tramosFuga.push(...tramos);
+    }
+  }
+  for (const h of hallazgos) {
+    if (!tocaAlgun([h], tramosFuga)) alarmasFalsas.push(`${doc.nombre}: ${h.categoria} «${salida.textoAnonimo.slice(h.inicio, h.fin)}»`);
+  }
+}
+console.log(`  Datos sembrados que el motor dejó (en parte) en claro: ${fugasReales.total}; el escáner marca ${fugasReales.marcadas}.`);
+console.log(`  Alarmas falsas sobre los ${resultados.length} textos anonimizados del eval: ${alarmasFalsas.length} (de ${hallazgosTotales} hallazgos).`);
+for (const a of alarmasFalsas) console.log('    - ' + a);
+
+// Fuga simulada: se «olvida» cada dato sembrado (quitar su entidad) y se mide si el escáner lo marca.
+const simulada = {};
+for (const { doc, caso, mapaAntes, salida } of resultados) {
+  const vistos = new Set();
+  for (const [valor, categoria] of doc.sembrados) {
+    const [ocurrencia] = ocurrencias(doc.texto, valor);
+    if (!ocurrencia || vistos.has(valor + '|' + categoria)) continue;
+    vistos.add(valor + '|' + categoria);
+    const [ini, fin] = ocurrencia;
+    const ent = salida.entidades.find((e) => e.inicio <= ini && e.fin >= fin && e.categoria === categoria);
+    if (!ent) continue;
+    const olvidada = anonimizar({ texto: doc.texto, nombresConocidos: caso.conocidos, mapa: mapaAntes, ajustes: { agregar: [], quitar: [{ inicio: ent.inicio, fin: ent.fin }] } });
+    const tramos = tramosSinCubrir(olvidada.entidades, ini, fin);
+    if (!tramos.length) continue;
+    const marcado = tocaAlgun(escanearRiesgoResidual(olvidada.textoAnonimo), tramos);
+    const r = (simulada[categoria] = simulada[categoria] || { fugas: 0, marcadas: 0 });
+    r.fugas++;
+    if (marcado) r.marcadas++;
+  }
+}
+console.log('\n  Fuga simulada (se quita la entidad de cada dato sembrado y se mira si el escáner lo marca)');
+console.log('  Categoría   | Fugas | Marcadas | Sensibilidad');
+let fugasSim = 0;
+let marcadasSim = 0;
+for (const cat of CATEGORIAS) {
+  const r = simulada[cat];
+  if (!r) continue;
+  fugasSim += r.fugas;
+  marcadasSim += r.marcadas;
+  console.log(`  ${cat.padEnd(11)} | ${String(r.fugas).padStart(5)} | ${String(r.marcadas).padStart(8)} | ${((r.marcadas / r.fugas) * 100).toFixed(1).padStart(8)} %`);
+}
+console.log(`  TOTAL       | ${String(fugasSim).padStart(5)} | ${String(marcadasSim).padStart(8)} | ${((marcadasSim / Math.max(1, fugasSim)) * 100).toFixed(1).padStart(8)} %`);
+
+// ReDoS del escáner: 20 000 espacios (y variantes) deben tardar menos de 200 ms.
+const lentosEscaner = [];
+for (const [nombre, texto] of [
+  ['20 000 espacios', ' '.repeat(20000)],
+  ['mayúscula + espacios', 'Rosa' + ' '.repeat(20000) + 'x'],
+  ['dígitos y separadores', '12 '.repeat(7000)],
+  ['arrobas', '@'.repeat(20000)],
+  ['corchetes', '[A_'.repeat(7000)],
+]) {
+  const t0 = process.hrtime.bigint();
+  escanearRiesgoResidual(texto);
+  const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+  console.log('  ' + (ms < LIMITE_REDOS_MS ? 'ok ' : 'LENTO') + ' escáner ' + nombre.padEnd(22) + ms.toFixed(1).padStart(8) + ' ms');
+  if (ms >= LIMITE_REDOS_MS) lentosEscaner.push(nombre);
+}
+
+/* ---------------- Casos ReDoS: palabra clave + 20 000 espacios + una letra ---------------- */
 const REDOS = ['C.I.', 'NIT', 'matrícula', 'teléfono', 'cédula de identidad', 'NUREJ', 'causa N°', 'nit es', 'nacido', 'domicilio real en', 'cuenta'];
 console.log('\nCasos ReDoS (clave + 20 000 espacios + una letra; límite ' + LIMITE_REDOS_MS + ' ms)');
 const lentos = [];
@@ -375,7 +578,7 @@ async function comprobarWorker() {
   return igual && corto;
 }
 
-const bien = pctEstr >= META_ESTRUCTURADOS && !fugas.length && !inconsistencias.length && !lentos.length;
+const bien = pctEstr >= META_ESTRUCTURADOS && !fugas.length && !inconsistencias.length && !lentos.length && !lentosEscaner.length;
 (async () => {
   const workerOk = await comprobarWorker();
   const todoBien = bien && workerOk;

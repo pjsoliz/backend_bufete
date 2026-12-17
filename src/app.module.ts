@@ -21,6 +21,8 @@ import { UsuariosModule } from "./modules/usuarios/usuarios.module";
 import { CasosModule } from "./modules/casos/casos.module";
 import { DocumentosModule } from "./modules/documentos/documentos.module";
 import { AnonimizacionModule } from "./modules/anonimizacion/anonimizacion.module";
+import { IaModule } from "./modules/ia/ia.module";
+import { NormasModule } from "./modules/normas/normas.module";
 
 // Guards
 import { JwtAuthGuard } from "./auth/guards/jwt-auth.guard";
@@ -56,6 +58,8 @@ import { RolesGuard } from "./auth/guards/roles.guard";
     CasosModule,
     DocumentosModule,
     AnonimizacionModule,
+    IaModule,
+    NormasModule,
   ],
   providers: [
     // Aplica @Exclude() de las entidades a todas las respuestas

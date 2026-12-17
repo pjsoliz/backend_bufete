@@ -16,6 +16,7 @@ import { Alcance } from "../../common/utils/alcance";
 import { Abogado } from "../../entities/abogado.entity";
 import { Anonimizacion } from "../../entities/anonimizacion.entity";
 import { Caso } from "../../entities/caso.entity";
+import { CasoDocumento } from "../../entities/caso-documento.entity";
 import { CasoSeudonimos } from "../../entities/caso-seudonimos.entity";
 import { Usuario } from "../../entities/usuario.entity";
 import { AuditoriaDocumentosService } from "../documentos/auditoria-documentos.service";
@@ -261,6 +262,95 @@ export class AnonimizacionService {
     });
     this.logger.log(`Documento ${documentoId} marcado como revisado por el usuario ${usuarioId}`);
     return this.leer(documentoId);
+  }
+
+  /**
+   * Recalcula, SIN escribir nada, el texto anónimo actual del documento: mismo motor aislado que `generar`, con el
+   * mapa actual del caso y los ajustes guardados. La guardia de envío lo compara con el texto revisado.
+   * Devuelve `null` si el documento no existe en el caso o no tiene texto extraído.
+   */
+  async calcularTextoActual(casoId: string, documentoId: string): Promise<string | null> {
+    const clave = this.clave();
+    const doc = await this.dataSource.manager.findOne(CasoDocumento, {
+      where: { id: documentoId, casoId },
+    });
+    if (!doc || doc.estadoTexto !== "extraido" || !doc.textoExtraido) return null;
+    this.comprobarTamano(doc.textoExtraido);
+    const previa = await this.dataSource.manager.findOne(Anonimizacion, { where: { documentoId } });
+    const fila = await this.dataSource.manager.findOne(CasoSeudonimos, { where: { casoId } });
+    const salida = await this.motor({
+      texto: doc.textoExtraido,
+      nombresConocidos: await this.nombresConocidos(this.dataSource.manager, casoId),
+      mapa: fila ? this.leerMapa(fila, clave) : mapaVacio(),
+      ajustes: previa?.ajustes ? (previa.ajustes as Ajustes) : { agregar: [], quitar: [] },
+    });
+    return salida.textoAnonimo;
+  }
+
+  /**
+   * Seudónimo -> valor real, solo para rehidratar en el servidor la respuesta al dueño del caso (o al admin).
+   * El mapa guarda los valores normalizados (minúsculas, sin tildes); donde el documento original tiene el
+   * texto del dato se usa ese (con su escritura real). Nunca se devuelve ni se registra el mapa.
+   */
+  async mapaInverso(casoId: string): Promise<Map<string, string>> {
+    const clave = this.clave();
+    const inverso = new Map<string, string>();
+    const fila = await this.dataSource.manager.findOne(CasoSeudonimos, { where: { casoId } });
+    const normalizado = new Map<string, string>();
+    if (fila) {
+      const mapa = this.leerMapa(fila, clave);
+      for (const [k, seudonimo] of Object.entries(mapa.entradas)) {
+        const valor = k.slice(k.indexOf("|") + 1);
+        const previo = normalizado.get(seudonimo);
+        if (previo === undefined || valor.length > previo.length) normalizado.set(seudonimo, valor);
+      }
+    }
+    const filas: { entidades: Anonimizacion["entidades"]; texto: string | null }[] =
+      await this.dataSource.query(
+        `SELECT a.entidades AS entidades, d.texto_extraido AS texto
+           FROM anonimizaciones a JOIN caso_documentos d ON d.id = a.documento_id
+          WHERE d.caso_id = $1`,
+        [casoId],
+      );
+    const originales = new Map<string, string[]>();
+    for (const f of filas) {
+      if (!f.texto) continue;
+      for (const e of f.entidades) {
+        const lista = originales.get(e.seudonimo) ?? [];
+        lista.push(f.texto.slice(e.inicio, e.fin));
+        originales.set(e.seudonimo, lista);
+      }
+    }
+    for (const [seudonimo, textos] of originales) {
+      const buscado = normalizado.get(seudonimo);
+      const exacto = buscado === undefined ? undefined : textos.find((t) => normalizarValor(t) === buscado);
+      const elegido = exacto ?? textos.reduce((a, b) => (b.length > a.length ? b : a));
+      inverso.set(seudonimo, elegido);
+    }
+    for (const [seudonimo, valor] of normalizado) {
+      if (!inverso.has(seudonimo)) inverso.set(seudonimo, valor);
+    }
+    return inverso;
+  }
+
+  /**
+   * Seudónimos válidos del caso: los del mapa cifrado y los de las entidades guardadas (incluye los que no se
+   * registran en el mapa, como la edad de un menor). La guardia de envío marca como riesgo cualquier otro.
+   */
+  async seudonimosDelCaso(casoId: string): Promise<Set<string>> {
+    const clave = this.clave();
+    const validos = new Set<string>();
+    const fila = await this.dataSource.manager.findOne(CasoSeudonimos, { where: { casoId } });
+    if (fila) {
+      for (const seudonimo of Object.values(this.leerMapa(fila, clave).entradas)) validos.add(seudonimo);
+    }
+    const filas: { entidades: Anonimizacion["entidades"] }[] = await this.dataSource.query(
+      `SELECT a.entidades AS entidades FROM anonimizaciones a JOIN caso_documentos d ON d.id = a.documento_id
+        WHERE d.caso_id = $1`,
+      [casoId],
+    );
+    for (const f of filas) for (const e of f.entidades) validos.add(e.seudonimo);
+    return validos;
   }
 
   /* ------------------------------------------------------------------ */

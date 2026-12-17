@@ -20,7 +20,7 @@ Reglas del espacio de trabajo, roles y política de modelos: `../CLAUDE.md`. Pla
 1. `npm run build`
 2. Con la base levantada y el backend corriendo (`npm run start:dev`):
    - `node scripts/smoke-test.js --compare`
-   - `node scripts/crud-check.js`, `crud-check-personas.js`, `crud-check-auth.js` y el `crud-check-<modulo>.js` del módulo tocado
+   - `node scripts/crud-check.js`, `crud-check-personas.js`, `crud-check-auth.js` y el `crud-check-<modulo>.js` del módulo tocado (IA: `crud-check-ia.js`; corpus legal: `crud-check-normas.js`)
 3. Si cambió la API: exportar OpenAPI y `node scripts/openapi-diff.js docs/openapi.baseline.json docs/openapi.nuevo.json`; regenerar baselines solo con aprobación.
 No hay Jest: las pruebas son estos scripts. Todo módulo nuevo trae su `scripts/crud-check-<modulo>.js`.
 
