@@ -20,6 +20,7 @@ import { Caso } from "../../entities/caso.entity";
 import { CasoActuacion } from "../../entities/caso-actuacion.entity";
 import { CasoDocumento } from "../../entities/caso-documento.entity";
 import { COLUMNAS_RESUMEN } from "../documentos/dto/documento.dto";
+import { cargarEstadosAnonimizacion } from "../documentos/estado-anonimizacion";
 import { Cliente } from "../../entities/cliente.entity";
 import { Abogado } from "../../entities/abogado.entity";
 import { Cita } from "../../entities/cita.entity";
@@ -208,6 +209,13 @@ export class CasosService {
       select: [...COLUMNAS_RESUMEN],
       order: { createdAt: "DESC" },
     });
+    const estados = await cargarEstadosAnonimizacion(
+      this.casoRepository.manager,
+      caso.documentos.map((d) => d.id),
+    );
+    for (const doc of caso.documentos) {
+      doc.estadoAnonimizacion = estados.get(doc.id) ?? "sin_anonimizar";
+    }
     return caso;
   }
 

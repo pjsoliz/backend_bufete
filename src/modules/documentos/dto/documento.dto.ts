@@ -21,6 +21,8 @@ export class UploadDocumentoDto {
   tipoDocumento?: TipoDocumento;
 }
 
+export type EstadoAnonimizacion = "sin_anonimizar" | "borrador" | "revisado";
+
 export type EstadoTexto = "pendiente" | "extraido" | "sin_texto" | "error";
 
 /** Lo único que la API expone de un documento fuera de `/texto`. */
@@ -35,6 +37,7 @@ export interface DocumentoResumen {
   caracteres: number | null;
   createdAt: Date;
   creadoPorUsuarioId: string | null;
+  estadoAnonimizacion: EstadoAnonimizacion;
 }
 
 export interface DocumentoTexto {
@@ -57,7 +60,11 @@ export const COLUMNAS_RESUMEN = [
   "creadoPorUsuarioId",
 ] as const satisfies readonly (keyof CasoDocumento)[];
 
-export function aResumen(doc: CasoDocumento): DocumentoResumen {
+export function aResumen(
+  doc: CasoDocumento,
+  estadoAnonimizacion: EstadoAnonimizacion = doc.estadoAnonimizacion ??
+    "sin_anonimizar",
+): DocumentoResumen {
   return {
     id: doc.id,
     casoId: doc.casoId,
@@ -69,5 +76,6 @@ export function aResumen(doc: CasoDocumento): DocumentoResumen {
     caracteres: doc.caracteres,
     createdAt: doc.createdAt,
     creadoPorUsuarioId: doc.creadoPorUsuarioId,
+    estadoAnonimizacion,
   };
 }

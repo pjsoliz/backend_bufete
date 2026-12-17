@@ -68,6 +68,9 @@ export class CasoDocumento {
   @CreateDateColumn({ name: "created_at" })
   createdAt: Date;
 
+  /** No es columna: se rellena al listar (ver `anonimizaciones`). */
+  estadoAnonimizacion?: "sin_anonimizar" | "borrador" | "revisado";
+
   @ManyToOne(() => Caso, (caso) => caso.documentos, { onDelete: "CASCADE" })
   @JoinColumn({ name: "caso_id" })
   caso: Caso;

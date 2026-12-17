@@ -19,6 +19,8 @@ import { carpetaDocumentos } from "../../common/utils/almacenamiento-documentos"
 import { Caso } from "../../entities/caso.entity";
 import { CasoActuacion } from "../../entities/caso-actuacion.entity";
 import { CasoDocumento } from "../../entities/caso-documento.entity";
+import { AuditoriaDocumentosService } from "./auditoria-documentos.service";
+import { cargarEstadosAnonimizacion } from "./estado-anonimizacion";
 import { extraerTextoAislado } from "./extractor-texto";
 import { validarDocxZip } from "./validar-zip";
 import {
@@ -67,6 +69,7 @@ export class DocumentosService {
     private readonly documentoRepository: Repository<CasoDocumento>,
     @InjectRepository(CasoActuacion)
     private readonly actuacionRepository: Repository<CasoActuacion>,
+    private readonly auditoria: AuditoriaDocumentosService,
   ) {}
 
   /** Carpeta de almacenamiento, fuera del repositorio por defecto. */
@@ -92,7 +95,8 @@ export class DocumentosService {
     if (!existe) throw new NotFoundException("Caso no encontrado");
   }
 
-  private async buscarDocumento(
+  /** Caso y documento deben existir y ser del alcance; si no, 404. Devuelve el documento completo (con texto). */
+  async buscarDocumento(
     casoId: string,
     documentoId: string,
     alcance: Alcance,
@@ -103,6 +107,19 @@ export class DocumentosService {
     });
     if (!doc) throw new NotFoundException("Documento no encontrado");
     return doc;
+  }
+
+  /** Igual que `buscarDocumento` pero sin leer el texto. */
+  async asegurarDocumento(
+    casoId: string,
+    documentoId: string,
+    alcance: Alcance,
+  ): Promise<void> {
+    await this.asegurarCaso(casoId, alcance);
+    const existe = await this.documentoRepository.exists({
+      where: { id: documentoId, casoId },
+    });
+    if (!existe) throw new NotFoundException("Documento no encontrado");
   }
 
   async subir(
@@ -174,6 +191,15 @@ export class DocumentosService {
         `No se pudo registrar la actuación del documento ${guardado.id} del caso ${casoId}`,
       );
     }
+    try {
+      await this.auditoria.registrar("subir", {
+        documentoId: guardado.id,
+        casoId,
+        usuarioId,
+      });
+    } catch {
+      this.logger.warn(`No se pudo auditar la subida del documento ${guardado.id}`);
+    }
     this.logger.log(
       `Documento ${guardado.id} subido al caso ${casoId} por el usuario ${usuarioId} (estado ${estado})`,
     );
@@ -187,7 +213,11 @@ export class DocumentosService {
       where: { casoId },
       order: { createdAt: "DESC" },
     });
-    return docs.map(aResumen);
+    const estados = await cargarEstadosAnonimizacion(
+      this.documentoRepository.manager,
+      docs.map((d) => d.id),
+    );
+    return docs.map((d) => aResumen(d, estados.get(d.id) ?? "sin_anonimizar"));
   }
 
   async texto(
@@ -197,6 +227,11 @@ export class DocumentosService {
     usuarioId: string,
   ): Promise<DocumentoTexto> {
     const doc = await this.buscarDocumento(casoId, documentoId, alcance);
+    await this.auditoria.registrar("ver_texto", {
+      documentoId: doc.id,
+      casoId,
+      usuarioId,
+    });
     this.logger.log(
       `Texto del documento ${doc.id} leído por el usuario ${usuarioId}`,
     );
@@ -221,6 +256,11 @@ export class DocumentosService {
     const info = await stat(ruta).catch(() => null);
     if (!info?.isFile()) throw new NotFoundException("Archivo no disponible");
 
+    await this.auditoria.registrar("descargar", {
+      documentoId: doc.id,
+      casoId,
+      usuarioId,
+    });
     this.logger.log(
       `Archivo del documento ${doc.id} descargado por el usuario ${usuarioId}`,
     );
@@ -262,6 +302,15 @@ export class DocumentosService {
         usuarioId,
       }),
     );
+    try {
+      await this.auditoria.registrar("eliminar", {
+        documentoId: doc.id,
+        casoId,
+        usuarioId,
+      });
+    } catch {
+      this.logger.warn(`No se pudo auditar el borrado del documento ${doc.id}`);
+    }
     this.logger.log(
       `Documento ${doc.id} eliminado del caso ${casoId} por el usuario ${usuarioId}`,
     );

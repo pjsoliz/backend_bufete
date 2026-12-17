@@ -1,0 +1,97 @@
+/** Categorías de datos personales que detecta el motor (el seudónimo es `[CATEGORIA_n]`). */
+export const CATEGORIAS = [
+  "PERSONA",
+  "MENOR",
+  "CI",
+  "NIT",
+  "TELEFONO",
+  "CORREO",
+  "DIRECCION",
+  "FECHA_NAC",
+  "PLACA",
+  "CAUSA",
+  "MATRICULA",
+  "CUENTA",
+] as const;
+
+export type Categoria = (typeof CATEGORIAS)[number];
+
+/** Dato detectado: posiciones UTF-16 sobre el texto original (`fin` exclusivo). Nunca lleva el valor real. */
+export interface Entidad {
+  inicio: number;
+  fin: number;
+  categoria: Categoria;
+  seudonimo: string;
+}
+
+/**
+ * Mapa de seudónimos de un caso (se guarda cifrado; nunca sale del servidor).
+ * `entradas`: clave `CATEGORIA|valor normalizado` -> seudónimo.
+ * `noEsDato`: claves `CATEGORIA|valor normalizado` que el abogado marcó como «no es dato personal».
+ */
+export interface MapaSeudonimos {
+  version: 1;
+  contadores: Record<string, number>;
+  entradas: Record<string, string>;
+  noEsDato: string[];
+}
+
+export interface AjusteAgregar {
+  inicio: number;
+  fin: number;
+  categoria: Categoria;
+}
+
+export interface AjusteQuitar {
+  inicio: number;
+  fin: number;
+}
+
+export interface Ajustes {
+  agregar: AjusteAgregar[];
+  quitar: AjusteQuitar[];
+}
+
+export interface EntradaMotor {
+  texto: string;
+  /** Nombres completos que el sistema ya conoce del caso (cliente, abogado). */
+  nombresConocidos: string[];
+  mapa: MapaSeudonimos;
+  ajustes?: Ajustes;
+}
+
+export interface SalidaMotor {
+  entidades: Entidad[];
+  textoAnonimo: string;
+  mapa: MapaSeudonimos;
+  cobertura: Record<string, number>;
+}
+
+/** Hallazgo antes de resolver solapamientos. */
+export interface Candidato {
+  inicio: number;
+  fin: number;
+  categoria: Categoria;
+  /** Clave del mapa; si falta se calcula como `CATEGORIA|valor normalizado`. */
+  clave?: string;
+  /** Menor número = más prioridad en un empate de longitud. */
+  prioridad: number;
+  /** Agregado manualmente por el abogado: gana siempre. */
+  forzada?: boolean;
+  /** No se registra en el mapa del caso (por ejemplo, la edad de un menor): lleva su propio número de seudónimo. */
+  sinMapa?: boolean;
+}
+
+/** Contexto compartido por los detectores. */
+export interface Contexto {
+  texto: string;
+  /** Texto normalizado con las mismas posiciones que `texto` (minúsculas, sin tildes). */
+  tn: string;
+  /** 1 donde hay un topónimo (Santa Cruz, La Paz...) que no debe leerse como nombre. */
+  bloqueado: Uint8Array;
+  nombresConocidos: string[];
+}
+
+export function mapaVacio(): MapaSeudonimos {
+  return { version: 1, contadores: {}, entradas: {}, noEsDato: [] };
+}

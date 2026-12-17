@@ -152,6 +152,56 @@ CREATE INDEX idx_clientes_abogado ON clientes(abogado_id);
 -- (003 añade a caso_documentos: tamano_bytes, hash_sha256, caracteres, estado_texto
 --  con CHECK pendiente|extraido|sin_texto|error, e índice único (caso_id, hash_sha256)).
 
+-- Anonimización y auditoría de documentos: ver migrations/004_anonimizacion.sql
+-- Mapa de seudónimos por caso: dato real <-> seudónimo. Siempre CIFRADO (AES-256-GCM, ANONIMIZACION_CLAVE).
+CREATE TABLE IF NOT EXISTS caso_seudonimos (
+    caso_id UUID PRIMARY KEY REFERENCES casos(id) ON DELETE CASCADE,
+    mapa_cifrado TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Versión anonimizada de cada documento. `entidades` y `ajustes` solo llevan posiciones, categoría y seudónimo.
+CREATE TABLE IF NOT EXISTS anonimizaciones (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    documento_id UUID NOT NULL UNIQUE REFERENCES caso_documentos(id) ON DELETE CASCADE,
+    texto_anonimo TEXT NOT NULL,
+    entidades JSONB NOT NULL DEFAULT '[]'::jsonb,
+    ajustes JSONB NOT NULL DEFAULT '{"agregar": [], "quitar": []}'::jsonb,
+    cobertura JSONB NOT NULL DEFAULT '{}'::jsonb,
+    estado VARCHAR(20) NOT NULL DEFAULT 'borrador',
+    version INTEGER NOT NULL DEFAULT 1,
+    version_mapa INTEGER NOT NULL DEFAULT 0,
+    revisado_por_usuario_id UUID REFERENCES usuarios(id) ON DELETE SET NULL,
+    revisado_en TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+ALTER TABLE anonimizaciones DROP CONSTRAINT IF EXISTS anonimizaciones_estado_check;
+ALTER TABLE anonimizaciones ADD CONSTRAINT anonimizaciones_estado_check
+    CHECK (estado IN ('borrador', 'revisado'));
+
+-- Auditoría de accesos a documentos: solo ids, acción y fecha (sin contenido ni nombres).
+-- documento_id y caso_id NO llevan clave foránea: el rastro sobrevive al borrado.
+CREATE TABLE IF NOT EXISTS auditoria_documentos (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    documento_id UUID,
+    caso_id UUID,
+    usuario_id UUID REFERENCES usuarios(id) ON DELETE SET NULL,
+    accion VARCHAR(20) NOT NULL,
+    version INTEGER,
+    fecha TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+ALTER TABLE auditoria_documentos DROP CONSTRAINT IF EXISTS auditoria_documentos_accion_check;
+ALTER TABLE auditoria_documentos ADD CONSTRAINT auditoria_documentos_accion_check
+    CHECK (accion IN ('subir', 'ver_texto', 'descargar', 'eliminar', 'anonimizar', 'ajustar', 'revisar', 'ver_anonimizacion'));
+
+CREATE INDEX IF NOT EXISTS idx_auditoria_documentos_documento ON auditoria_documentos(documento_id);
+CREATE INDEX IF NOT EXISTS idx_auditoria_documentos_caso ON auditoria_documentos(caso_id);
+
 -- ============================================
 -- ÍNDICES PARA MEJORAR RENDIMIENTO
 -- ============================================

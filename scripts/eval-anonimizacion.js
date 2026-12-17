@@ -1,0 +1,384 @@
+/**
+ * scripts/eval-anonimizacion.js
+ * Mide la cobertura del motor de anonimización con documentos FICTICIOS de derecho de familia
+ * (Bolivia) con datos sembrados y anotados. Llama al motor compilado (dist/), sin HTTP ni base.
+ * Requiere `npm run build`. Uso: node scripts/eval-anonimizacion.js
+ *
+ * Cobertura = apariciones sembradas cubiertas por una entidad de la categoría esperada / apariciones sembradas.
+ * Falso positivo = entidad que no toca ninguna aparición sembrada.
+ * Todos los nombres, números y correos de este archivo son inventados.
+ */
+const path = require('path');
+const { anonimizar } = require(path.resolve(__dirname, '..', 'dist', 'modules', 'anonimizacion', 'motor', 'motor'));
+const { anonimizarAislado, DocumentoDemasiadoComplejoError } = require(path.resolve(__dirname, '..', 'dist', 'modules', 'anonimizacion', 'motor', 'ejecutar-aislado'));
+const { mapaVacio, CATEGORIAS } = require(path.resolve(__dirname, '..', 'dist', 'modules', 'anonimizacion', 'motor', 'tipos'));
+
+const META_ESTRUCTURADOS = 98;
+const ESTRUCTURADOS = ['CI', 'TELEFONO', 'CORREO', 'NIT', 'PLACA'];
+
+/* ---------------- Caso A: Mamani / Pérez ---------------- */
+const CASO_A = {
+  nombre: 'Caso A (divorcio, asistencia familiar, guarda)',
+  conocidos: ['Rosa Elena Mamani Quispe', 'Carlos Andrés Villarroel Rojas'],
+  documentos: [
+    {
+      nombre: 'Demanda de divorcio contencioso',
+      texto: `ESTADO PLURINACIONAL DE BOLIVIA
+JUZGADO PÚBLICO DE FAMILIA DE TURNO - LA PAZ
+DEMANDA DE DIVORCIO CONTENCIOSO
+Causa N° 2024-01234
+NUREJ: 20241234567
+
+SEÑOR JUEZ PÚBLICO DE FAMILIA:
+
+Rosa Elena Mamani Quispe, mayor de edad, hábil por derecho, con C.I. 4567123 LP, de nacionalidad boliviana, con domicilio en Calle Los Pinos Nº 245, zona Sopocachi, de esta ciudad, teléfono 71234567, correo electrónico rosa.mamani@example.com, a usted con el debido respeto expongo:
+
+PRIMERO.- Que contraje matrimonio civil con el señor Juan Carlos Pérez Condori, con C.I. 5123456-1A LP, nacido el 12 de mayo de 1985, ante la Oficialía de Registro Civil de la ciudad de La Paz, el 20 de agosto de 2012.
+
+SEGUNDO.- Que de dicha unión procreamos a dos hijos: el menor Mateo Pérez Mamani, de 9 años de edad, y la menor Camila Pérez Mamani, nacida el 03/04/2018, quienes viven conmigo.
+
+TERCERO.- Que el demandado reside en Avenida Arce Nº 2020, zona Sopocachi; se le puede contactar al +591 76543210. Su NIT es 1023456019.
+
+CUARTO.- Que, conforme al Código de las Familias y del Proceso Familiar (Ley N° 603), artículo 205, corresponde declarar el divorcio por ruptura del vínculo conyugal.
+
+POR TANTO: pido se declare el divorcio y se disponga la guarda de los hijos a mi favor.
+
+OTROSÍ 1.- Se acompaña certificado de matrimonio.
+
+Rosa Elena Mamani Quispe
+C.I. 4567123 LP
+Abg. Carlos Andrés Villarroel Rojas
+`,
+      sembrados: [
+        ['Rosa Elena Mamani Quispe', 'PERSONA'],
+        ['Juan Carlos Pérez Condori', 'PERSONA'],
+        ['Carlos Andrés Villarroel Rojas', 'PERSONA'],
+        ['4567123', 'CI'],
+        ['5123456-1A LP', 'CI'],
+        ['Calle Los Pinos Nº 245, zona Sopocachi', 'DIRECCION'],
+        ['Avenida Arce Nº 2020, zona Sopocachi', 'DIRECCION'],
+        ['71234567', 'TELEFONO'],
+        ['+591 76543210', 'TELEFONO'],
+        ['rosa.mamani@example.com', 'CORREO'],
+        ['1023456019', 'NIT'],
+        ['12 de mayo de 1985', 'FECHA_NAC'],
+        ['03/04/2018', 'FECHA_NAC'],
+        ['Mateo Pérez Mamani', 'MENOR'],
+        ['Camila Pérez Mamani', 'MENOR'],
+        ['9 años', 'MENOR'],
+        ['2024-01234', 'CAUSA'],
+        ['20241234567', 'CAUSA'],
+      ],
+      noDatos: ['JUZGADO PÚBLICO DE FAMILIA', 'ESTADO PLURINACIONAL DE BOLIVIA', 'La Paz', 'Ley N° 603', 'Código de las Familias y del Proceso Familiar'],
+    },
+    {
+      nombre: 'Demanda de asistencia familiar',
+      texto: `SEÑOR JUEZ PÚBLICO DE FAMILIA DE TURNO DE LA CIUDAD DE LA PAZ
+Ref.: ASISTENCIA FAMILIAR - Expediente N° 2024/0456
+
+Rosa Elena Mamani Quispe, C.I. 4567123 LP, por mi propio derecho y en representación de mis hijos menores, ante su autoridad me presento y digo:
+
+Que el demandado, ciudadano JUAN CARLOS PEREZ CONDORI, es padre de los menores Mateo y Camila, y trabaja como chofer; su vehículo con placa 2345KLM está registrado a su nombre. Percibe un ingreso aproximado de Bs. 6.500 mensuales, y no cumple con la asistencia familiar desde enero de 2024.
+
+El niño Mateo Pérez, de 9 años, cursa el cuarto de primaria y la niña Camila, de 6 años, cursa el kínder. Sus gastos mensuales alcanzan a Bs. 2.800.
+
+El demandado puede ser notificado en su domicilio de Zona Villa Fátima, Calle 8 Nº 120, o en su trabajo, ubicado en la Av. Buenos Aires Nº 1500. También se lo puede ubicar al teléfono 68901234 o al correo juan.perez.condori@example.org.
+
+Se solicita que el pago se deposite en la cuenta bancaria Nº 1000234567890 del Banco Unión a nombre de la demandante.
+
+Por tanto: conforme al artículo 109 del Código de las Familias, pido se fije una asistencia familiar mensual de Bs. 2.500.
+
+La Paz, 15 de marzo de 2024.
+Rosa Elena Mamani Quispe
+`,
+      sembrados: [
+        ['Rosa Elena Mamani Quispe', 'PERSONA'],
+        ['4567123', 'CI'],
+        ['JUAN CARLOS PEREZ CONDORI', 'PERSONA'],
+        ['Mateo', 'MENOR'],
+        ['Camila', 'MENOR'],
+        ['2345KLM', 'PLACA'],
+        ['Mateo Pérez', 'MENOR'],
+        ['9 años', 'MENOR'],
+        ['6 años', 'MENOR'],
+        ['Zona Villa Fátima, Calle 8 Nº 120', 'DIRECCION'],
+        ['Av. Buenos Aires Nº 1500', 'DIRECCION'],
+        ['68901234', 'TELEFONO'],
+        ['juan.perez.condori@example.org', 'CORREO'],
+        ['1000234567890', 'CUENTA'],
+        ['2024/0456', 'CAUSA'],
+      ],
+      noDatos: ['JUEZ PÚBLICO DE FAMILIA', 'Banco Unión', 'Código de las Familias', 'La Paz', 'Bs. 2.500'],
+    },
+    {
+      nombre: 'Demanda de guarda y régimen de visitas',
+      texto: `JUZGADO PÚBLICO DE FAMILIA Nº 3
+Santa Cruz de la Sierra
+
+Doña Rosa Elena Mamani Quispe, con cédula de identidad 4567123 LP, interpone demanda de guarda contra el señor Juan Carlos Pérez Condori.
+
+Los hijos, Mateo y Camila, residen con la madre. El adolescente Diego Armando Pérez Mamani, de 15 años, hijo del primer matrimonio del demandado, visita periódicamente a sus hermanos.
+
+La Defensoría de la Niñez y Adolescencia informó que el padre mantiene un régimen de visitas los fines de semana. Para coordinar, la demandante dispone del número +591 2 2123456 y del celular 71234567. El demandado vive en el barrio Sopocachi Bajo, calle Pasaje Los Jazmines Nº 33.
+
+Se pide que la autoridad disponga la guarda a favor de la madre, de acuerdo con el interés superior de la niña y del niño.
+
+Santa Cruz, 2 de abril de 2024
+Rosa Elena Mamani Quispe
+`,
+      sembrados: [
+        ['Rosa Elena Mamani Quispe', 'PERSONA'],
+        ['4567123', 'CI'],
+        ['Juan Carlos Pérez Condori', 'PERSONA'],
+        ['Mateo', 'MENOR'],
+        ['Camila', 'MENOR'],
+        ['Diego Armando Pérez Mamani', 'MENOR'],
+        ['15 años', 'MENOR'],
+        ['+591 2 2123456', 'TELEFONO'],
+        ['71234567', 'TELEFONO'],
+        ['barrio Sopocachi Bajo', 'DIRECCION'],
+      ],
+      noDatos: ['Santa Cruz de la Sierra', 'Defensoría de la Niñez y Adolescencia', 'JUZGADO PÚBLICO DE FAMILIA'],
+    },
+    {
+      nombre: 'Acta de audiencia de conciliación',
+      texto: `ACTA DE AUDIENCIA DE CONCILIACIÓN
+
+En la ciudad de La Paz, a horas 10:00 del día 18 de abril de 2024, se instala la audiencia dentro del proceso NUREJ 20241234567, con la presencia de la demandante Rosa Mamani Quispe, asistida por su abogado Dr. Carlos Villarroel, y del demandado Juan Pérez Condori, quien comparece con su abogada, la Dra. Patricia Salazar Terrazas.
+
+Las partes acuerdan: a) la guarda de los hijos queda a cargo de la madre; b) el padre cancelará Bs. 2.500 mensuales; c) las visitas se realizarán los sábados.
+
+Se deja constancia de que el demandado señala como nuevo domicilio la calle Murillo Nº 78, zona San Pedro, y el correo notificaciones.perez@example.com.
+
+Declara como testigo Hilarión Calizaya Ayllón, C.I. 3456789 SC, quien manifiesta que la tía materna, Eulalia Cusi Yapita, cuida a los niños. Para contactarla se indicó el número 7 7123456 y su cédula 1234567 OR.
+
+Firman: Rosa Mamani, Juan Pérez y los abogados.
+`,
+      sembrados: [
+        ['20241234567', 'CAUSA'],
+        ['Rosa Mamani Quispe', 'PERSONA'],
+        ['Carlos Villarroel', 'PERSONA'],
+        ['Juan Pérez Condori', 'PERSONA'],
+        ['Patricia Salazar Terrazas', 'PERSONA'],
+        ['Rosa Mamani', 'PERSONA'],
+        ['Juan Pérez', 'PERSONA'],
+        ['calle Murillo Nº 78, zona San Pedro', 'DIRECCION'],
+        ['notificaciones.perez@example.com', 'CORREO'],
+        ['Hilarión Calizaya Ayllón', 'PERSONA'],
+        ['3456789 SC', 'CI'],
+        ['Eulalia Cusi Yapita', 'PERSONA'],
+        ['7 7123456', 'TELEFONO'],
+        ['1234567 OR', 'CI'],
+      ],
+      noDatos: ['ACTA DE AUDIENCIA DE CONCILIACIÓN', 'La Paz'],
+    },
+  ],
+};
+
+/* ---------------- Caso B: García / Torrez ---------------- */
+const CASO_B = {
+  nombre: 'Caso B (filiación, partición de bienes)',
+  conocidos: ['Marcelo Torrez Vargas', 'Silvia Ramos Ortiz'],
+  documentos: [
+    {
+      nombre: 'Demanda de reconocimiento de paternidad',
+      texto: `SEÑOR JUEZ PÚBLICO DE FAMILIA
+Cochabamba
+
+Marcelo Torrez Vargas, con C.I. 8765432 CB, domiciliado en Zona Cala Cala, Av. Villazón Nº 4500, con NIT 3045678012, celular 72345678, a usted respetuosamente digo:
+
+Que la señora Ana María Gutiérrez Flores, con C.I. 7001234 CB, tuvo una relación conmigo, de la cual nació el niño Sebastián, de 4 años de edad, quien aún no tiene mi apellido. Deseo reconocer la paternidad mediante la presente demanda de filiación.
+
+La señora Gutiérrez puede ser ubicada en el correo ana.gutierrez@example.com o al teléfono 4412345.
+
+Matrícula computarizada Nº 3.01.1.99.0012345 del inmueble donde reside el niño, registrado en Derechos Reales.
+
+Abg. Silvia Ramos Ortiz
+`,
+      sembrados: [
+        ['Marcelo Torrez Vargas', 'PERSONA'],
+        ['8765432', 'CI'],
+        ['Zona Cala Cala, Av. Villazón Nº 4500', 'DIRECCION'],
+        ['3045678012', 'NIT'],
+        ['72345678', 'TELEFONO'],
+        ['Ana María Gutiérrez Flores', 'PERSONA'],
+        ['7001234', 'CI'],
+        ['Sebastián', 'MENOR'],
+        ['4 años', 'MENOR'],
+        ['Gutiérrez', 'PERSONA'],
+        ['ana.gutierrez@example.com', 'CORREO'],
+        ['4412345', 'TELEFONO'],
+        ['3.01.1.99.0012345', 'MATRICULA'],
+        ['Silvia Ramos Ortiz', 'PERSONA'],
+      ],
+      noDatos: ['SEÑOR JUEZ PÚBLICO DE FAMILIA', 'Cochabamba', 'Derechos Reales'],
+    },
+    {
+      nombre: 'Memorial de partición de bienes gananciales',
+      texto: `MEMORIAL DE PARTICIÓN DE BIENES GANANCIALES
+CAUSA Nº 2023-98765
+
+MARCELO TORREZ VARGAS y la señora Daniela Torrez Pinto, esposa, acuerdan dividir los bienes del matrimonio:
+
+1. Un vehículo, placa 1987-ABC, para el esposo.
+2. La cuenta de ahorros 2000345678901234 del Banco Mercantil Santa Cruz, para la esposa.
+3. El inmueble con matrícula Nº 2.02.3.01.0054321, ubicado en Urbanización Los Pinos, Calle 3 Nº 15, para la esposa.
+
+Hijo en común: el menor Gabriel Torrez Torrez, nacido el 21/09/2016, quedará bajo la guarda de la madre. Teléfono de contacto de la esposa: 69876543.
+
+Cochabamba, 5 de junio de 2024.
+`,
+      sembrados: [
+        ['2023-98765', 'CAUSA'],
+        ['MARCELO TORREZ VARGAS', 'PERSONA'],
+        ['Daniela Torrez Pinto', 'PERSONA'],
+        ['1987-ABC', 'PLACA'],
+        ['2000345678901234', 'CUENTA'],
+        ['2.02.3.01.0054321', 'MATRICULA'],
+        ['Urbanización Los Pinos, Calle 3 Nº 15', 'DIRECCION'],
+        ['Gabriel Torrez Torrez', 'MENOR'],
+        ['21/09/2016', 'FECHA_NAC'],
+        ['69876543', 'TELEFONO'],
+      ],
+      noDatos: ['Banco Mercantil Santa Cruz', 'Cochabamba', 'MEMORIAL DE PARTICIÓN DE BIENES GANANCIALES'],
+    },
+  ],
+};
+
+const ocurrencias = (texto, valor) => {
+  const r = [];
+  for (let i = texto.indexOf(valor); i !== -1; i = texto.indexOf(valor, i + 1)) r.push([i, i + valor.length]);
+  return r;
+};
+
+const total = {};
+const cubierto = {};
+const fallosPorCategoria = {};
+const falsosPositivos = [];
+const fugas = [];
+const inconsistencias = [];
+
+for (const caso of [CASO_A, CASO_B]) {
+  console.log(`\n=== ${caso.nombre} ===`);
+  let mapa = mapaVacio();
+  const vistos = new Map(); // valor sembrado -> seudónimo (consistencia entre documentos)
+  for (const doc of caso.documentos) {
+    const salida = anonimizar({ texto: doc.texto, nombresConocidos: caso.conocidos, mapa });
+    mapa = salida.mapa;
+    const tocados = new Set();
+    for (const [valor, categoria] of doc.sembrados) {
+      for (const [ini, fin] of ocurrencias(doc.texto, valor)) {
+        total[categoria] = (total[categoria] || 0) + 1;
+        const ent = salida.entidades.find((e) => e.inicio <= ini && e.fin >= fin);
+        if (ent && ent.categoria === categoria) {
+          cubierto[categoria] = (cubierto[categoria] || 0) + 1;
+          const previo = vistos.get(`${categoria}|${valor}`);
+          if (!/^\d+ años$/.test(valor) && ent.inicio === ini && ent.fin === fin && previo && previo !== ent.seudonimo) inconsistencias.push(`${valor}: ${previo} vs ${ent.seudonimo}`);
+          if (ent.inicio === ini && ent.fin === fin) vistos.set(`${categoria}|${valor}`, ent.seudonimo);
+        } else {
+          (fallosPorCategoria[categoria] = fallosPorCategoria[categoria] || []).push(`${doc.nombre}: «${valor}» -> ${ent ? `${ent.categoria} (${doc.texto.slice(ent.inicio, ent.fin)})` : 'sin detectar'}`);
+        }
+        salida.entidades.forEach((e, i) => {
+          if (e.inicio < fin && ini < e.fin) tocados.add(i);
+        });
+        // El valor sembrado no debe sobrevivir en el texto anónimo (solo se comprueba si se detectó entero).
+      }
+    }
+    salida.entidades.forEach((e, i) => {
+      if (!tocados.has(i)) falsosPositivos.push(`${doc.nombre}: «${doc.texto.slice(e.inicio, e.fin)}» como ${e.categoria}`);
+    });
+    for (const [valor, categoria] of doc.sembrados) {
+      if (!ocurrencias(doc.texto, valor).length) console.log(`⚠️ el dato sembrado «${valor}» no está en «${doc.nombre}» (error del evaluador)`);
+      if (ESTRUCTURADOS.includes(categoria) && salida.textoAnonimo.includes(valor)) fugas.push(`${doc.nombre}: «${valor}» sigue en el texto anónimo`);
+    }
+    for (const protegido of doc.noDatos || []) {
+      if (!salida.textoAnonimo.includes(protegido)) falsosPositivos.push(`${doc.nombre}: se alteró el término jurídico «${protegido}»`);
+    }
+    console.log(`- ${doc.nombre}: ${salida.entidades.length} entidades detectadas`);
+  }
+}
+
+console.log('\nCobertura por categoría (encontrados / sembrados)');
+console.log('Categoría   | Encontrados | Sembrados | Cobertura');
+console.log('------------|-------------|-----------|----------');
+let sumaEstr = 0;
+let totEstr = 0;
+for (const cat of CATEGORIAS) {
+  if (!total[cat]) continue;
+  const c = cubierto[cat] || 0;
+  const pct = ((c / total[cat]) * 100).toFixed(1);
+  console.log(`${cat.padEnd(11)} | ${String(c).padStart(11)} | ${String(total[cat]).padStart(9)} | ${pct.padStart(7)} %`);
+  if (ESTRUCTURADOS.includes(cat)) {
+    sumaEstr += c;
+    totEstr += total[cat];
+  }
+}
+const totalTodos = Object.values(total).reduce((a, b) => a + b, 0);
+const cubTodos = Object.values(cubierto).reduce((a, b) => a + b, 0);
+const pctEstr = totEstr ? (sumaEstr / totEstr) * 100 : 0;
+console.log(`TOTAL       | ${String(cubTodos).padStart(11)} | ${String(totalTodos).padStart(9)} | ${((cubTodos / totalTodos) * 100).toFixed(1).padStart(7)} %`);
+console.log(`\nDatos estructurados (${ESTRUCTURADOS.join(', ')}): ${pctEstr.toFixed(1)} % (meta ≥ ${META_ESTRUCTURADOS} %)`);
+
+const fallos = Object.entries(fallosPorCategoria);
+if (fallos.length) {
+  console.log('\nNo detectados o mal clasificados');
+  for (const [cat, lista] of fallos) for (const f of lista) console.log(`  [${cat}] ${f}`);
+}
+console.log(`\nFalsos positivos: ${falsosPositivos.length}`);
+for (const f of falsosPositivos) console.log(`  - ${f}`);
+if (fugas.length) {
+  console.log('\nFugas de datos estructurados');
+  for (const f of fugas) console.log(`  - ${f}`);
+}
+if (inconsistencias.length) {
+  console.log('\nSeudónimos inconsistentes entre documentos del caso');
+  for (const f of inconsistencias) console.log(`  - ${f}`);
+}
+/* ---------------- Casos ReDoS: palabra clave + 20 000 espacios + una letra ---------------- */
+const LIMITE_REDOS_MS = 200;
+const REDOS = ['C.I.', 'NIT', 'matrícula', 'teléfono', 'cédula de identidad', 'NUREJ', 'causa N°', 'nit es', 'nacido', 'domicilio real en', 'cuenta'];
+console.log('\nCasos ReDoS (clave + 20 000 espacios + una letra; límite ' + LIMITE_REDOS_MS + ' ms)');
+const lentos = [];
+for (const clave of REDOS) {
+  const texto = clave + ' '.repeat(20000) + 'x';
+  const t0 = process.hrtime.bigint();
+  anonimizar({ texto, nombresConocidos: [], mapa: mapaVacio() });
+  const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+  console.log('  ' + (ms < LIMITE_REDOS_MS ? 'ok ' : 'LENTO') + ' ' + clave.padEnd(20) + ms.toFixed(1).padStart(8) + ' ms');
+  if (ms >= LIMITE_REDOS_MS) lentos.push(clave);
+}
+// Variante con tramos repetidos: muchas claves seguidas de espacios largos.
+{
+  const texto = ('NIT' + ' '.repeat(2000) + 'x ').repeat(50) + ('C.I.' + ' '.repeat(2000) + 'x ').repeat(50);
+  const t0 = process.hrtime.bigint();
+  anonimizar({ texto, nombresConocidos: [], mapa: mapaVacio() });
+  const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+  console.log('  ' + (ms < LIMITE_REDOS_MS ? 'ok ' : 'LENTO') + ' ' + 'claves repetidas'.padEnd(20) + ms.toFixed(1).padStart(8) + ' ms');
+  if (ms >= LIMITE_REDOS_MS) lentos.push('claves repetidas');
+}
+
+console.log('\nLa revisión humana sigue siendo obligatoria: esta medición no sustituye al abogado.');
+/* ---------------- Worker aislado: mismo resultado y corte por tiempo ---------------- */
+async function comprobarWorker() {
+  const texto = 'El señor Orestes Valverde Cuéllar, C.I. 4455667 LP, teléfono 71119999.';
+  const directo = anonimizar({ texto, nombresConocidos: [], mapa: mapaVacio() });
+  const aislado = await anonimizarAislado({ texto, nombresConocidos: [], mapa: mapaVacio() });
+  const igual = aislado.textoAnonimo === directo.textoAnonimo && JSON.stringify(aislado.entidades) === JSON.stringify(directo.entidades);
+  console.log('\nWorker aislado: ' + (igual ? 'ok ' : 'FALLA') + ' mismo resultado que el motor directo');
+  let corto = false;
+  try {
+    await anonimizarAislado({ texto: 'Señor Juan Pérez Mamani. '.repeat(40000), nombresConocidos: [], mapa: mapaVacio() }, 1);
+  } catch (e) {
+    corto = e instanceof DocumentoDemasiadoComplejoError;
+  }
+  console.log('Worker aislado: ' + (corto ? 'ok ' : 'FALLA') + ' el tiempo agotado (1 ms) rechaza con DocumentoDemasiadoComplejoError');
+  return igual && corto;
+}
+
+const bien = pctEstr >= META_ESTRUCTURADOS && !fugas.length && !inconsistencias.length && !lentos.length;
+(async () => {
+  const workerOk = await comprobarWorker();
+  const todoBien = bien && workerOk;
+  console.log(todoBien ? '\n🎉 Meta de datos estructurados alcanzada' : '\n❌ No se alcanzó la meta de datos estructurados (o hay fugas, inconsistencias o casos ReDoS lentos)');
+  process.exit(todoBien ? 0 : 1);
+})();

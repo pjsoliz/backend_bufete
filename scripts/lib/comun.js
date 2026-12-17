@@ -130,14 +130,22 @@ async function ejecutar(prueba) {
     process.exit(1);
   }
   const creados = { clientes: [], abogados: [], usuarios: [] };
+  let salida = null;
   try {
     await prueba(admin, creados);
   } catch (e) {
-    console.error('Error fatal:', e.message);
-    fallos++;
+    if (e && e.codigoSalida) {
+      // Salida controlada (por ejemplo, falta configuración del servidor): se limpia y se sale con ese código.
+      console.error(`❌ ${e.message}`);
+      salida = e.codigoSalida;
+    } else {
+      console.error('Error fatal:', e.message);
+      fallos++;
+    }
   } finally {
     await limpiar(admin, creados);
   }
+  if (salida) process.exit(salida);
   console.log(fallos ? `\n❌ ${fallos} comprobaciones fallaron` : '\n🎉 Todas las comprobaciones pasaron');
   process.exit(fallos ? 1 : 0);
 }

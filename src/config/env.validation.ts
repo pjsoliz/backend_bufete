@@ -1,4 +1,5 @@
 import { isAbsolute } from "node:path";
+import { leerClave } from "../modules/anonimizacion/cifrado";
 
 const OBLIGATORIAS = [
   "DB_HOST",
@@ -29,6 +30,13 @@ export function validateEnv(
         "En producción DOCUMENTOS_DIR es obligatorio y debe ser una ruta absoluta (carpeta fuera del repositorio para los documentos de los casos).",
       );
     }
+  }
+
+  // Fuera de producción la clave es opcional: sin ella solo fallan (503) las rutas de anonimización.
+  if (config.NODE_ENV === "production" && !leerClave(config.ANONIMIZACION_CLAVE)) {
+    throw new Error(
+      "En producción ANONIMIZACION_CLAVE es obligatoria: base64 de 32 bytes (ver .env.example). Si se pierde, los mapas de seudónimos no se pueden descifrar.",
+    );
   }
 
   const puerto = Number(config.DB_PORT);

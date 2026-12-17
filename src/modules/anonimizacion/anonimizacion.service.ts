@@ -1,0 +1,586 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  NotFoundException,
+  PayloadTooLargeException,
+  ServiceUnavailableException,
+  UnprocessableEntityException,
+} from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { InjectRepository } from "@nestjs/typeorm";
+import { DataSource, EntityManager, Repository } from "typeorm";
+import { Alcance } from "../../common/utils/alcance";
+import { Abogado } from "../../entities/abogado.entity";
+import { Anonimizacion } from "../../entities/anonimizacion.entity";
+import { Caso } from "../../entities/caso.entity";
+import { CasoSeudonimos } from "../../entities/caso-seudonimos.entity";
+import { Usuario } from "../../entities/usuario.entity";
+import { AuditoriaDocumentosService } from "../documentos/auditoria-documentos.service";
+import { DocumentosService } from "../documentos/documentos.service";
+import {
+  AjustesDto,
+  AnonimizacionDetalle,
+  MAX_AJUSTES_POR_PETICION,
+} from "./dto/ajustes.dto";
+import { cifrar, descifrar, leerClave } from "./cifrado";
+import { clonarMapa, normalizarValor } from "./motor/motor";
+import { DocumentoDemasiadoComplejoError, anonimizarAislado } from "./motor/ejecutar-aislado";
+import { solapan } from "./motor/normalizar";
+import { RevisarDto } from "./dto/revisar.dto";
+import {
+  AjusteQuitar,
+  Ajustes,
+  EntradaMotor,
+  MapaSeudonimos,
+  SalidaMotor,
+  mapaVacio,
+} from "./motor/tipos";
+
+/** Tope de ajustes acumulados por documento. */
+const MAX_AJUSTES_ACUMULADOS = 2000;
+/** Largo máximo de un dato agregado a mano. */
+const MAX_LARGO_DATO = 500;
+/** PERSONA y MENOR agregados a mano: máximo de palabras y de caracteres. */
+const MAX_PALABRAS_NOMBRE = 6;
+const MAX_LARGO_NOMBRE = 80;
+/** Tope de valores «no es dato» guardados en el mapa de un caso. */
+const MAX_NO_ES_DATO = 5000;
+/** Tope de caracteres de un documento que se anonimiza. */
+export const MAX_CARACTERES_ANONIMIZAR = 1_000_000;
+/** Intentos de guardar un cálculo hecho fuera de la transacción; el último calcula bajo el bloqueo. */
+const MAX_INTENTOS = 3;
+
+const MENSAJE_COMPLEJO =
+  "El documento es demasiado complejo para anonimizarlo automáticamente";
+
+/** Lo que se leyó del caso antes de calcular. */
+interface Lectura {
+  /** Versión del mapa del caso al leer (1 si aún no existía la fila). */
+  versionMapa: number;
+  mapa: MapaSeudonimos;
+  previa: Anonimizacion | null;
+  nombres: string[];
+}
+
+interface Resultado {
+  ajustes: Ajustes;
+  salida: SalidaMotor;
+}
+
+/** El mapa ganó entradas o cambió «no es dato»: los otros documentos del caso quedan desactualizados. */
+function mapaGano(antes: MapaSeudonimos, despues: MapaSeudonimos): boolean {
+  const propia = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+  if (Object.keys(despues.entradas).some((k) => !propia(antes.entradas, k))) return true;
+  const a = new Set(antes.noEsDato);
+  const d = new Set(despues.noEsDato);
+  return a.size !== d.size || [...d].some((x) => !a.has(x));
+}
+
+type Ids = { documentoId: string; casoId: string; usuarioId: string };
+
+@Injectable()
+export class AnonimizacionService {
+  private readonly logger = new Logger(AnonimizacionService.name);
+
+  constructor(
+    private readonly config: ConfigService,
+    private readonly dataSource: DataSource,
+    private readonly documentos: DocumentosService,
+    private readonly auditoria: AuditoriaDocumentosService,
+    @InjectRepository(Anonimizacion)
+    private readonly anonimizacionRepository: Repository<Anonimizacion>,
+    @InjectRepository(Abogado)
+    private readonly abogadoRepository: Repository<Abogado>,
+    @InjectRepository(Usuario)
+    private readonly usuarioRepository: Repository<Usuario>,
+  ) {}
+
+  /** Sin clave configurada las rutas de anonimización responden 503 y el resto del backend sigue funcionando. */
+  private clave(): Buffer {
+    const bruto = this.config.get<string>("ANONIMIZACION_CLAVE");
+    if (!bruto || !bruto.trim()) {
+      throw new ServiceUnavailableException("Falta configurar ANONIMIZACION_CLAVE");
+    }
+    const clave = leerClave(bruto);
+    if (!clave) {
+      throw new ServiceUnavailableException(
+        "ANONIMIZACION_CLAVE no es válida (debe ser base64 de 32 bytes)",
+      );
+    }
+    return clave;
+  }
+
+  async generar(
+    casoId: string,
+    documentoId: string,
+    alcance: Alcance,
+    usuarioId: string,
+  ): Promise<AnonimizacionDetalle> {
+    const clave = this.clave();
+    const doc = await this.documentos.buscarDocumento(casoId, documentoId, alcance);
+    if (doc.estadoTexto !== "extraido" || !doc.textoExtraido) {
+      throw new ConflictException("El documento no tiene texto extraído");
+    }
+    const texto = doc.textoExtraido;
+    this.comprobarTamano(texto);
+
+    await this.recalcular({
+      casoId,
+      documentoId,
+      usuarioId,
+      clave,
+      accion: "anonimizar",
+      calcular: async (l) => {
+        const ajustes: Ajustes = l.previa?.ajustes
+          ? (l.previa.ajustes as Ajustes)
+          : { agregar: [], quitar: [] };
+        const salida = await this.motor({
+          texto,
+          nombresConocidos: l.nombres,
+          mapa: l.mapa,
+          ajustes,
+        });
+        return { ajustes, salida };
+      },
+    });
+    this.logger.log(`Documento ${documentoId} anonimizado por el usuario ${usuarioId}`);
+    return this.leer(documentoId);
+  }
+
+  async obtener(
+    casoId: string,
+    documentoId: string,
+    alcance: Alcance,
+    usuarioId: string,
+  ): Promise<AnonimizacionDetalle> {
+    this.clave();
+    await this.documentos.asegurarDocumento(casoId, documentoId, alcance);
+    const detalle = await this.leer(documentoId);
+    await this.auditoria.registrar("ver_anonimizacion", { documentoId, casoId, usuarioId });
+    return detalle;
+  }
+
+  async ajustar(
+    casoId: string,
+    documentoId: string,
+    dto: AjustesDto,
+    alcance: Alcance,
+    usuarioId: string,
+  ): Promise<AnonimizacionDetalle> {
+    const clave = this.clave();
+    const agregar = dto.agregar ?? [];
+    const quitar = dto.quitar ?? [];
+    if (agregar.length + quitar.length === 0) {
+      throw new BadRequestException("No hay ajustes que aplicar");
+    }
+    if (agregar.length + quitar.length > MAX_AJUSTES_POR_PETICION) {
+      throw new BadRequestException(
+        `Máximo ${MAX_AJUSTES_POR_PETICION} ajustes por petición`,
+      );
+    }
+    const doc = await this.documentos.buscarDocumento(casoId, documentoId, alcance);
+    if (!(await this.anonimizacionRepository.exists({ where: { documentoId } }))) {
+      throw new NotFoundException("La anonimización aún no se generó");
+    }
+    const texto = doc.textoExtraido ?? "";
+    this.comprobarTamano(texto);
+    for (const r of [...agregar, ...quitar]) {
+      if (!Number.isInteger(r.inicio) || !Number.isInteger(r.fin) || r.inicio >= r.fin || r.fin > texto.length) {
+        throw new BadRequestException("Hay un rango fuera del texto del documento");
+      }
+    }
+    for (const a of agregar) this.validarAgregado(texto, a);
+
+    await this.recalcular({
+      casoId,
+      documentoId,
+      usuarioId,
+      clave,
+      accion: "ajustar",
+      calcular: async (l) => {
+        if (!l.previa) throw new NotFoundException("La anonimización aún no se generó");
+        const plan = this.planificarAjustes(texto, l.previa, l.mapa, agregar, quitar);
+        const entrada = (): EntradaMotor => ({
+          texto,
+          nombresConocidos: l.nombres,
+          mapa: { ...plan.mapa, noEsDato: [...plan.noEsDato] },
+          ajustes: plan.ajustes,
+        });
+        let salida = await this.motor(entrada());
+        // Si, tras deshacer un agregado, el mapa del caso o la detección automática vuelven a marcar
+        // exactamente ese rango, se oculta solo en este documento (sin tocar «no es dato» del caso).
+        let ocultado = false;
+        for (const q of plan.deshechos) {
+          const sigue = salida.entidades.some((e) => e.inicio === q.inicio && e.fin === q.fin);
+          if (sigue && !plan.ajustes.quitar.some((x) => x.inicio === q.inicio && x.fin === q.fin)) {
+            plan.ajustes.quitar.push({ inicio: q.inicio, fin: q.fin });
+            ocultado = true;
+          }
+        }
+        if (ocultado) salida = await this.motor(entrada());
+        return { ajustes: plan.ajustes, salida };
+      },
+    });
+    this.logger.log(`Ajustes del documento ${documentoId} aplicados por el usuario ${usuarioId}`);
+    return this.leer(documentoId);
+  }
+
+  async revisar(
+    casoId: string,
+    documentoId: string,
+    dto: RevisarDto,
+    alcance: Alcance,
+    usuarioId: string,
+  ): Promise<AnonimizacionDetalle> {
+    const clave = this.clave();
+    await this.documentos.asegurarDocumento(casoId, documentoId, alcance);
+    await this.dataSource.transaction(async (em) => {
+      // Se serializa con ajustes y regeneraciones del mismo caso.
+      await this.bloquearMapa(em, casoId, clave);
+      const fila = await em.findOne(Anonimizacion, { where: { documentoId } });
+      if (!fila) throw new NotFoundException("La anonimización aún no se generó");
+      if (dto.version !== undefined && dto.version !== fila.version) {
+        throw new ConflictException(
+          "El documento cambió desde que lo abriste; revísalo de nuevo",
+        );
+      }
+      await em.update(Anonimizacion, fila.id, {
+        estado: "revisado",
+        revisadoPorUsuarioId: usuarioId,
+        revisadoEn: new Date(),
+      });
+      await this.auditoria.registrar(
+        "revisar",
+        { documentoId, casoId, usuarioId },
+        em,
+        fila.version,
+      );
+    });
+    this.logger.log(`Documento ${documentoId} marcado como revisado por el usuario ${usuarioId}`);
+    return this.leer(documentoId);
+  }
+
+  /* ------------------------------------------------------------------ */
+
+  private comprobarTamano(texto: string): void {
+    if (texto.length > MAX_CARACTERES_ANONIMIZAR) {
+      throw new PayloadTooLargeException(
+        `El documento supera el máximo de ${MAX_CARACTERES_ANONIMIZAR.toLocaleString("es-BO")} caracteres para anonimizarlo`,
+      );
+    }
+  }
+
+  /** Reglas de un dato agregado a mano (400 con mensaje claro si no se cumplen). */
+  private validarAgregado(
+    texto: string,
+    a: { inicio: number; fin: number; categoria: string },
+  ): void {
+    const parte = texto.slice(a.inicio, a.fin);
+    const alfanumericos = parte.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
+    if (alfanumericos < 2) {
+      throw new BadRequestException(
+        "Un dato agregado debe tener al menos 2 caracteres alfanuméricos",
+      );
+    }
+    if (a.fin - a.inicio > MAX_LARGO_DATO) {
+      throw new BadRequestException(
+        `Un dato agregado admite como máximo ${MAX_LARGO_DATO} caracteres`,
+      );
+    }
+    if (a.categoria === "PERSONA" || a.categoria === "MENOR") {
+      const palabras = parte.trim().split(/\s+/).filter(Boolean).length;
+      if (palabras > MAX_PALABRAS_NOMBRE || a.fin - a.inicio > MAX_LARGO_NOMBRE) {
+        throw new BadRequestException(
+          `Un nombre agregado (PERSONA o MENOR) admite como máximo ${MAX_PALABRAS_NOMBRE} palabras y ${MAX_LARGO_NOMBRE} caracteres`,
+        );
+      }
+    }
+  }
+
+  /**
+   * Aplica los ajustes de la petición sobre los guardados (función pura salvo los errores 400).
+   * `quitar` solo acepta el rango exacto de una entidad actual o de un agregado.
+   */
+  private planificarAjustes(
+    texto: string,
+    previa: Anonimizacion,
+    mapa: MapaSeudonimos,
+    agregar: { inicio: number; fin: number; categoria: string }[],
+    quitar: { inicio: number; fin: number }[],
+  ): {
+    ajustes: Ajustes;
+    mapa: MapaSeudonimos;
+    noEsDato: Set<string>;
+    deshechos: AjusteQuitar[];
+  } {
+    const noEsDato = new Set(mapa.noEsDato);
+    const previos = previa.ajustes as Ajustes;
+    const agregadosIniciales = previos.agregar;
+    let agregados = [...previos.agregar];
+    let quitados = [...previos.quitar];
+    const deshechos: AjusteQuitar[] = [];
+    const claveDe = (categoria: string, inicio: number, fin: number): string =>
+      `${categoria}|${normalizarValor(texto.slice(inicio, fin))}`;
+    const mismo = (x: { inicio: number; fin: number }, y: { inicio: number; fin: number }) =>
+      x.inicio === y.inicio && x.fin === y.fin;
+
+    const unicos = quitar.filter((q, i) => quitar.findIndex((x) => mismo(x, q)) === i);
+    for (const q of unicos) {
+      if (agregadosIniciales.some((a) => mismo(a, q))) {
+        // Un agregado se deshace sin más: no se marca como «no es dato» del caso.
+        agregados = agregados.filter((a) => !mismo(a, q));
+        deshechos.push({ inicio: q.inicio, fin: q.fin });
+        continue;
+      }
+      const entidad = previa.entidades.find((e) => mismo(e, q));
+      if (!entidad) {
+        throw new BadRequestException(
+          "Solo se puede quitar un dato detectado o agregado: el rango debe coincidir exactamente con él",
+        );
+      }
+      noEsDato.add(claveDe(entidad.categoria, entidad.inicio, entidad.fin));
+      agregados = agregados.filter((a) => !solapan(a, entidad));
+      if (!quitados.some((x) => mismo(x, q))) quitados.push({ inicio: q.inicio, fin: q.fin });
+    }
+    for (const a of agregar) {
+      quitados = quitados.filter((q) => !solapan(q, a));
+      // Restablecer: solo se retira la entrada de esa categoría y ese valor.
+      noEsDato.delete(claveDe(a.categoria, a.inicio, a.fin));
+      agregados = agregados.filter((x) => !mismo(x, a));
+      agregados.push({
+        inicio: a.inicio,
+        fin: a.fin,
+        categoria: a.categoria as Ajustes["agregar"][number]["categoria"],
+      });
+    }
+    if (agregados.length > MAX_AJUSTES_ACUMULADOS || quitados.length > MAX_AJUSTES_ACUMULADOS) {
+      throw new BadRequestException("Demasiados ajustes acumulados en este documento");
+    }
+    if (noEsDato.size > MAX_NO_ES_DATO) {
+      throw new BadRequestException("Demasiados valores marcados como «no es dato» en este caso");
+    }
+    return { ajustes: { agregar: agregados, quitar: quitados }, mapa, noEsDato, deshechos };
+  }
+
+  /** Ejecuta el motor aislado; si se agota el tiempo o la memoria responde 422 y no se guarda nada. */
+  private async motor(entrada: EntradaMotor): Promise<SalidaMotor> {
+    try {
+      return await anonimizarAislado(entrada);
+    } catch (error) {
+      if (error instanceof DocumentoDemasiadoComplejoError) {
+        this.logger.warn("Anonimización abortada: tiempo o memoria agotados");
+        throw new UnprocessableEntityException(MENSAJE_COMPLEJO);
+      }
+      this.logger.error("Falló el motor de anonimización");
+      throw new InternalServerErrorException("No se pudo anonimizar el documento");
+    }
+  }
+
+  /**
+   * Calcula FUERA de la transacción y guarda dentro de ella:
+   * 1) lee mapa y anonimización sin bloqueo, 2) calcula en el worker, 3) abre la transacción con
+   * `FOR UPDATE`, 4) si el mapa o el documento cambiaron vuelve a empezar, 5) guarda.
+   * En el último intento calcula dentro de la transacción (con el bloqueo tomado) para no fallar.
+   */
+  private async recalcular(p: {
+    casoId: string;
+    documentoId: string;
+    usuarioId: string;
+    clave: Buffer;
+    accion: "anonimizar" | "ajustar";
+    calcular: (lectura: Lectura) => Promise<Resultado>;
+  }): Promise<void> {
+    const { casoId, documentoId, usuarioId, clave } = p;
+    for (let intento = 1; intento <= MAX_INTENTOS; intento++) {
+      let previo: { lectura: Lectura; resultado: Resultado } | null = null;
+      if (intento < MAX_INTENTOS) {
+        const filaLibre = await this.dataSource.manager.findOne(CasoSeudonimos, {
+          where: { casoId },
+        });
+        const previaLibre = await this.dataSource.manager.findOne(Anonimizacion, {
+          where: { documentoId },
+        });
+        const lectura: Lectura = {
+          versionMapa: filaLibre?.version ?? 1,
+          mapa: filaLibre ? this.leerMapa(filaLibre, clave) : mapaVacio(),
+          previa: previaLibre,
+          nombres: await this.nombresConocidos(this.dataSource.manager, casoId),
+        };
+        previo = { lectura, resultado: await p.calcular(lectura) };
+      }
+      const guardado = await this.dataSource.transaction(async (em) => {
+        const fila = await this.bloquearMapa(em, casoId, clave);
+        const previa = await em.findOne(Anonimizacion, { where: { documentoId } });
+        let lectura: Lectura;
+        let resultado: Resultado;
+        if (previo) {
+          const cambio =
+            fila.version !== previo.lectura.versionMapa ||
+            (previa?.version ?? 0) !== (previo.lectura.previa?.version ?? 0);
+          if (cambio) return false;
+          ({ lectura, resultado } = previo);
+        } else {
+          lectura = {
+            versionMapa: fila.version,
+            mapa: this.leerMapa(fila, clave),
+            previa,
+            nombres: await this.nombresConocidos(em, casoId),
+          };
+          resultado = await p.calcular(lectura);
+        }
+        await this.guardarMapa(em, fila, resultado.salida.mapa, clave);
+        await this.guardarAnonimizacion(em, previa, documentoId, {
+          textoAnonimo: resultado.salida.textoAnonimo,
+          entidades: resultado.salida.entidades,
+          ajustes: resultado.ajustes,
+          cobertura: resultado.salida.cobertura,
+          versionMapa: fila.version + 1,
+        });
+        if (mapaGano(lectura.mapa, resultado.salida.mapa)) {
+          await this.desactualizarRevisados(em, casoId, documentoId);
+        }
+        await this.auditoria.registrar(p.accion, { documentoId, casoId, usuarioId }, em);
+        return true;
+      });
+      if (guardado) return;
+    }
+    throw new ConflictException(
+      "Otro cambio simultáneo en el caso impidió guardar; inténtalo de nuevo",
+    );
+  }
+
+  /** Los demás documentos revisados del caso ya no reflejan el mapa: vuelven a borrador y su versión sube. */
+  private async desactualizarRevisados(
+    em: EntityManager,
+    casoId: string,
+    documentoId: string,
+  ): Promise<void> {
+    await em
+      .createQueryBuilder()
+      .update(Anonimizacion)
+      .set({
+        estado: "borrador",
+        revisadoPorUsuarioId: null,
+        revisadoEn: null,
+        version: () => "version + 1",
+      })
+      .where(
+        "estado = :estado AND documento_id <> :documentoId AND documento_id IN (SELECT id FROM caso_documentos WHERE caso_id = :casoId)",
+        { estado: "revisado", documentoId, casoId },
+      )
+      .execute();
+  }
+
+  private async leer(documentoId: string): Promise<AnonimizacionDetalle> {
+    const fila = await this.anonimizacionRepository.findOne({ where: { documentoId } });
+    if (!fila) throw new NotFoundException("La anonimización aún no se generó");
+    return {
+      estado: fila.estado,
+      version: fila.version,
+      textoAnonimo: fila.textoAnonimo,
+      entidades: fila.entidades,
+      cobertura: fila.cobertura,
+      revisadoPor: fila.revisadoPorUsuarioId
+        ? await this.nombreDe(fila.revisadoPorUsuarioId)
+        : null,
+      revisadoEn: fila.revisadoEn,
+    };
+  }
+
+  /** Nombre legible: el del abogado vinculado o, si no hay, el del usuario (o su correo). */
+  private async nombreDe(usuarioId: string): Promise<string | null> {
+    const abogado = await this.abogadoRepository.findOne({ where: { usuarioId } });
+    if (abogado?.nombre) return abogado.nombre;
+    const usuario = await this.usuarioRepository.findOne({ where: { id: usuarioId } });
+    return usuario ? usuario.nombreCompleto || usuario.email : null;
+  }
+
+  /** Nombres completos que el sistema ya conoce del caso: su cliente y su abogado. */
+  private async nombresConocidos(em: EntityManager, casoId: string): Promise<string[]> {
+    const caso = await em.findOne(Caso, {
+      where: { id: casoId },
+      relations: { cliente: true, abogado: true },
+    });
+    return [caso?.cliente?.nombreCompleto, caso?.abogado?.nombre].filter(
+      (n): n is string => typeof n === "string" && n.trim().length > 0,
+    );
+  }
+
+  /** Crea la fila del mapa si no existe y la bloquea (SELECT ... FOR UPDATE) hasta el fin de la transacción. */
+  private async bloquearMapa(
+    em: EntityManager,
+    casoId: string,
+    clave: Buffer,
+  ): Promise<CasoSeudonimos> {
+    await em
+      .createQueryBuilder()
+      .insert()
+      .into(CasoSeudonimos)
+      .values({ casoId, mapaCifrado: cifrar(JSON.stringify(mapaVacio()), clave, casoId) })
+      .orIgnore()
+      .execute();
+    const fila = await em.findOne(CasoSeudonimos, {
+      where: { casoId },
+      lock: { mode: "pessimistic_write" },
+    });
+    if (!fila) throw new InternalServerErrorException("No se pudo abrir el mapa del caso");
+    return fila;
+  }
+
+  private leerMapa(fila: CasoSeudonimos, clave: Buffer): MapaSeudonimos {
+    try {
+      const mapa = JSON.parse(descifrar(fila.mapaCifrado, clave, fila.casoId)) as MapaSeudonimos;
+      return {
+        version: 1,
+        contadores: mapa.contadores ?? {},
+        entradas: mapa.entradas ?? {},
+        noEsDato: mapa.noEsDato ?? [],
+      };
+    } catch {
+      this.logger.error(`No se pudo descifrar el mapa del caso ${fila.casoId}`);
+      throw new InternalServerErrorException(
+        "No se pudo leer el mapa de seudónimos del caso (¿cambió ANONIMIZACION_CLAVE?)",
+      );
+    }
+  }
+
+  private async guardarMapa(
+    em: EntityManager,
+    fila: CasoSeudonimos,
+    mapa: MapaSeudonimos,
+    clave: Buffer,
+  ): Promise<void> {
+    await em.update(CasoSeudonimos, { casoId: fila.casoId }, {
+      mapaCifrado: cifrar(JSON.stringify(mapa), clave, fila.casoId),
+      version: fila.version + 1,
+    });
+  }
+
+  private async guardarAnonimizacion(
+    em: EntityManager,
+    previa: Anonimizacion | null,
+    documentoId: string,
+    datos: Pick<
+      Anonimizacion,
+      "textoAnonimo" | "entidades" | "ajustes" | "cobertura" | "versionMapa"
+    >,
+  ): Promise<void> {
+    const comunes = {
+      ...datos,
+      estado: "borrador" as const,
+      revisadoPorUsuarioId: null,
+      revisadoEn: null,
+    };
+    if (previa) {
+      await em.update(Anonimizacion, previa.id, {
+        ...comunes,
+        version: previa.version + 1,
+      });
+    } else {
+      await em.insert(Anonimizacion, { documentoId, ...comunes, version: 1 });
+    }
+  }
+}
