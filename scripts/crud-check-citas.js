@@ -103,4 +103,25 @@ ejecutar(async (admin, creados) => {
   if (citaB) {
     esperar(await request('PUT', `/citas/${citaB}`, { abogadoId: a.id }, admin), 400, 'el admin pasa la cita a A sin reasignar el cliente');
   }
+
+  console.log('\n--- reasignar el cliente ---');
+  const ruta = `/clientes/${clienteId}`;
+  r = await request('POST', '/citas', { ...nueva, hora: '11:00' }, a.token);
+  esperar(r, 201, 'A agenda otra cita a la misma hora que la de B');
+  const pendiente = `/citas/${r.data && r.data.id}`;
+  esperar(await request('PUT', ruta, { abogadoId: b.id }, admin), 409, 'reasignar con choque de horario');
+  r = await request('GET', ruta, null, admin);
+  ok(r.data.abogadoId === a.id, 'tras el choque el cliente sigue con A');
+  r = await request('GET', pendiente, null, admin);
+  ok(r.data.abogadoId === a.id, 'y la cita también');
+
+  esperar(await request('PUT', pendiente, { hora: '14:00' }, a.token), 200, 'A reprograma la cita');
+  esperar(await request('PUT', ruta, { abogadoId: b.id }, admin), 200, 'el admin reasigna el cliente a B');
+  r = await request('GET', pendiente, null, b.token);
+  ok(r.status === 200 && r.data.abogadoId === b.id, 'la cita pendiente pasa a B');
+  r = await request('GET', base, null, a.token);
+  ok(r.status === 200 && r.data.abogadoId === a.id, 'la cita cancelada se queda con A');
+  esperar(await request('GET', base, null, b.token), 404, 'B no ve el historial de A');
+  esperar(await request('PATCH', `${base}/estado`, { estado: 'pendiente' }, a.token), 400, 'A intenta reactivar una cita de un cliente que ya no es suyo');
+  esperar(await request('PUT', ruta, { abogadoId: null }, admin), 400, 'no se puede dejar sin responsable con citas pendientes');
 });

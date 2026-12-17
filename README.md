@@ -331,7 +331,7 @@ npm run test           # Ejecutar tests
 
 ## Propiedad de datos
 
-Cada `abogado` ve y modifica solo sus clientes, citas y casos; el `admin` ve todo y es el único que borra clientes y casos. El abogado de un caso o una cita es siempre el responsable del cliente: un cliente sin responsable lo recibe con su primer caso o cita, y para pasarlo a otro abogado primero se reasigna el cliente. La cuenta se vincula con su ficha en `abogados.usuario_id` (pantalla de usuarios).
+Cada `abogado` ve y modifica solo sus clientes, citas y casos; el `admin` ve todo y es el único que borra clientes y casos. El abogado de un caso o una cita es siempre el responsable del cliente: un cliente sin responsable lo recibe con su primer caso o cita, y para pasarlo a otro abogado primero se reasigna el cliente; al hacerlo, los casos abiertos y las citas pendientes o confirmadas pasan al nuevo abogado y el historial cerrado se queda con el anterior. La cuenta se vincula con su ficha en `abogados.usuario_id` (pantalla de usuarios).
 
 Bases existentes: aplicar `migrations/001_casos.sql` y `migrations/002_propiedad_abogado.sql`. En una base nueva, `database.sql` y después `001`.
 

@@ -7,9 +7,14 @@ import { InjectRepository } from "@nestjs/typeorm";
 import { FindOptionsWhere, Like, Repository } from "typeorm";
 import { Alcance } from "../../common/utils/alcance";
 import { soloDefinidos } from "../../common/utils/solo-definidos";
+import { asegurarAbogadoActivo } from "../../common/utils/asegurar-abogado-activo";
 import { Abogado } from "../../entities/abogado.entity";
 import { Cliente } from "../../entities/cliente.entity";
 import { CreateClienteDto, UpdateClienteDto } from "./dto/cliente.dto";
+import {
+  asegurarSinPendientes,
+  reasignarPendientes,
+} from "./reasignar-pendientes";
 
 @Injectable()
 export class ClientesService {
@@ -69,20 +74,31 @@ export class ClientesService {
     dto: UpdateClienteDto,
     alcance: Alcance,
   ): Promise<Cliente> {
-    await this.findOne(id, alcance);
+    const actual = await this.findOne(id, alcance);
+    let nuevoAbogadoId: string | null = null;
     if (dto.abogadoId !== undefined) {
       if (alcance && dto.abogadoId !== alcance) {
         throw new BadRequestException(
           "Solo el administrador puede reasignar un cliente",
         );
       }
-      if (!alcance && dto.abogadoId) {
-        await this.asegurarAbogado(dto.abogadoId);
+      if (dto.abogadoId && dto.abogadoId !== actual.abogadoId) {
+        await asegurarAbogadoActivo(this.abogadoRepository, dto.abogadoId);
+        nuevoAbogadoId = dto.abogadoId;
       }
     }
+    const quitaResponsable = dto.abogadoId === null && !!actual.abogadoId;
     const cambios = soloDefinidos(dto);
     if (Object.keys(cambios).length > 0) {
-      await this.clienteRepository.update(id, cambios);
+      await this.clienteRepository.manager.transaction(async (manager) => {
+        if (quitaResponsable) {
+          await asegurarSinPendientes(manager, id);
+        }
+        await manager.update(Cliente, id, cambios);
+        if (nuevoAbogadoId) {
+          await reasignarPendientes(manager, id, nuevoAbogadoId);
+        }
+      });
     }
     return this.findOne(id, alcance);
   }

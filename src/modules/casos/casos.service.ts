@@ -9,6 +9,7 @@ import { asegurarAbogadoActivo } from "../../common/utils/asegurar-abogado-activ
 import {
   asegurarMismoResponsable,
   asignarSiSinResponsable,
+  CASOS_CERRADOS,
 } from "../../common/utils/cliente-responsable";
 import { Alcance } from "../../common/utils/alcance";
 import { soloDefinidos } from "../../common/utils/solo-definidos";
@@ -185,6 +186,9 @@ export class CasosService {
     if (dto.abogadoId && dto.abogadoId !== caso.abogadoId) {
       await asegurarAbogadoActivo(this.abogadoRepository, dto.abogadoId);
     }
+    if (dto.estado) {
+      await this.validarReapertura(caso, dto.estado, abogadoId);
+    }
     // update() y no save(): con las relaciones cargadas, save() ignora el cambio de ids
     const cambios = soloDefinidos(dto);
     if (Object.keys(cambios).length > 0) {
@@ -219,6 +223,7 @@ export class CasosService {
   ): Promise<Caso> {
     const caso = await this.findOne(id, alcance);
     const estadoAnterior = caso.estado;
+    await this.validarReapertura(caso, dto.estado, caso.abogadoId);
     caso.estado = dto.estado;
     if (dto.etapaProcesal) {
       caso.etapaProcesal = dto.etapaProcesal;
@@ -259,6 +264,23 @@ export class CasosService {
     const caso = await this.findOne(id, undefined);
     await this.casoRepository.remove(caso);
     return { message: "Caso eliminado exitosamente" };
+  }
+
+  /** Solo el abogado responsable del cliente puede tener abierto un caso suyo. */
+  private async validarReapertura(
+    caso: Caso,
+    estado: string,
+    abogadoId: string,
+  ): Promise<void> {
+    const reabre =
+      CASOS_CERRADOS.includes(caso.estado) && !CASOS_CERRADOS.includes(estado);
+    if (!reabre) return;
+    asegurarMismoResponsable(caso.cliente, abogadoId);
+    await asignarSiSinResponsable(
+      this.clienteRepository,
+      caso.clienteId,
+      abogadoId,
+    );
   }
 
   private async buscarCliente(id: string, alcance: Alcance): Promise<Cliente> {

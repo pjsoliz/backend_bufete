@@ -58,11 +58,21 @@ ejecutar(async (admin, creados) => {
 
   esperar(await request('PUT', base, { abogadoId: b.id }, admin), 400, 'el admin pasa el caso a B sin reasignar el cliente');
   esperar(await request('POST', '/casos', { ...nuevo, abogadoId: b.id }, admin), 400, 'el admin abre un caso de B con un cliente de A');
+  r = await request('POST', '/casos', { titulo: 'ZZ-CHECK caso cerrado', clienteId }, a.token);
+  const cerradoId = r.data && r.data.id;
+  ok(!!cerradoId, 'A abre un segundo caso');
+  esperar(await request('PATCH', `/casos/${cerradoId}/estado`, { estado: 'cerrado' }, a.token), 200, 'A lo cierra');
+
   esperar(await request('PUT', `/clientes/${clienteId}`, { abogadoId: b.id }, admin), 200, 'el admin reasigna el cliente a B');
-  r = await request('PUT', base, { abogadoId: b.id }, admin);
-  ok(r.status === 200 && r.data.abogadoId === b.id && r.data.abogado.id === b.id, 'el admin reasigna el caso a B');
+  r = await request('GET', base, null, b.token);
+  ok(r.status === 200 && r.data.abogadoId === b.id, 'el caso abierto pasa a B');
+  r = await request('GET', `/casos/${cerradoId}`, null, a.token);
+  ok(r.status === 200 && r.data.abogadoId === a.id, 'el caso cerrado se queda con A');
+  esperar(await request('GET', `/casos/${cerradoId}`, null, b.token), 404, 'B no ve el historial cerrado de A');
+  esperar(await request('PATCH', `/casos/${cerradoId}/estado`, { estado: 'en_proceso' }, a.token), 400, 'A intenta reabrir un caso de un cliente que ya no es suyo');
+  esperar(await request('PUT', `/casos/${cerradoId}`, { estado: 'en_proceso' }, a.token), 400, 'tampoco puede reabrirlo editándolo');
+  esperar(await request('PUT', `/clientes/${clienteId}`, { abogadoId: null }, admin), 400, 'no se puede dejar sin responsable con casos abiertos');
   esperar(await request('GET', base, null, a.token), 404, 'tras reasignar, A ya no lo ve');
-  esperar(await request('DELETE', base, null, admin), 200, 'el admin borra el caso');
 
   console.log('\n--- cliente sin responsable ---');
   r = await request('POST', '/clientes', { nombreCompleto: 'ZZ-CHECK sin responsable' }, admin);
@@ -76,6 +86,9 @@ ejecutar(async (admin, creados) => {
     r = await request('GET', `/clientes/${libreId}`, null, a.token);
     ok(r.status === 200 && r.data.abogadoId === a.id, 'el cliente queda a cargo de A');
   }
+
+  // Al final: el código de caso sale de un conteo y repetiría uno si se borra antes de otra alta
+  esperar(await request('DELETE', base, null, admin), 200, 'el admin borra el caso');
 
   console.log('\n--- usuario abogado sin perfil ---');
   const suelto = await crearUsuarioAbogado(admin, 'suelto');

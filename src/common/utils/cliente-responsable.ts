@@ -2,6 +2,12 @@ import { BadRequestException } from "@nestjs/common";
 import { IsNull, Repository } from "typeorm";
 import { Cliente } from "../../entities/cliente.entity";
 
+/** Estados en los que un caso es historial. */
+export const CASOS_CERRADOS = ["cerrado", "archivado"];
+
+/** Estados en los que una cita todavía está por atender. */
+export const CITAS_POR_ATENDER = ["pendiente", "confirmada"];
+
 /** Un caso o una cita siempre son del abogado responsable del cliente. */
 export function asegurarMismoResponsable(
   cliente: Cliente,

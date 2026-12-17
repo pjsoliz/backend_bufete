@@ -10,6 +10,7 @@ import { asegurarAbogadoActivo } from "../../common/utils/asegurar-abogado-activ
 import {
   asegurarMismoResponsable,
   asignarSiSinResponsable,
+  CITAS_POR_ATENDER,
 } from "../../common/utils/cliente-responsable";
 import { Alcance } from "../../common/utils/alcance";
 import { soloDefinidos } from "../../common/utils/solo-definidos";
@@ -253,6 +254,25 @@ export class CitasService {
     usuarioId?: string,
   ): Promise<Cita> {
     const cita = await this.findOne(id, alcance);
+
+    const reactiva =
+      !CITAS_POR_ATENDER.includes(cita.estado) &&
+      CITAS_POR_ATENDER.includes(updateEstadoDto.estado);
+    if (reactiva) {
+      // Solo el responsable del cliente, y sin pisar otra cita de su agenda
+      asegurarMismoResponsable(cita.cliente, cita.abogadoId);
+      await this.disponibilidadService.validateCitaDisponibilidad(
+        cita.abogadoId,
+        cita.fecha,
+        cita.hora,
+        id,
+      );
+      await asignarSiSinResponsable(
+        this.clienteRepository,
+        cita.clienteId,
+        cita.abogadoId,
+      );
+    }
 
     cita.estado = updateEstadoDto.estado;
 
