@@ -87,8 +87,16 @@ ejecutar(async (admin, creados) => {
     ok(r.status === 200 && r.data.abogadoId === a.id, 'el cliente queda a cargo de A');
   }
 
-  // Al final: el código de caso sale de un conteo y repetiría uno si se borra antes de otra alta
-  esperar(await request('DELETE', base, null, admin), 200, 'el admin borra el caso');
+  console.log('\n--- código de caso tras borrar ---');
+  r = await request('GET', `/casos/${cerradoId}`, null, admin);
+  const codigoMayor = r.data && r.data.codigoCaso;
+  esperar(await request('DELETE', base, null, admin), 200, 'el admin borra el primer caso');
+  r = await request('POST', '/casos', { titulo: 'ZZ-CHECK caso tras borrar', clienteId, abogadoId: b.id }, admin);
+  esperar(r, 201, 'crear otro caso después de borrar uno no choca con un código existente');
+  const numero = (codigo) => Number(String(codigo || '').split('-').pop());
+  ok(r.status === 201 && numero(r.data.codigoCaso) > numero(codigoMayor), `el código nuevo (${r.data && r.data.codigoCaso}) sigue al mayor (${codigoMayor})`);
+  r = await request('POST', '/casos', { titulo: 'ZZ-CHECK caso seguido', clienteId, abogadoId: b.id }, admin);
+  esperar(r, 201, 'y el siguiente también');
 
   console.log('\n--- usuario abogado sin perfil ---');
   const suelto = await crearUsuarioAbogado(admin, 'suelto');

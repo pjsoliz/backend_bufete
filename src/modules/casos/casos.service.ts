@@ -1,10 +1,12 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { Repository } from "typeorm";
+import { QueryFailedError, Repository } from "typeorm";
+import { getFechaHoraBolivia } from "../citas/citas.constants";
 import { asegurarAbogadoActivo } from "../../common/utils/asegurar-abogado-activo";
 import {
   asegurarMismoResponsable,
@@ -41,11 +43,54 @@ export class CasosService {
     private readonly citaRepository: Repository<Cita>,
   ) {}
 
+  /**
+   * Siguiente código CASO-AAAA-NNNN del año en curso (Bolivia), a partir del mayor
+   * correlativo existente. Contar filas fallaba al borrar casos (código repetido).
+   */
   private async generarCodigoCaso(): Promise<string> {
-    const year = new Date().getFullYear();
-    const count = await this.casoRepository.count();
-    const correlativo = String(count + 1).padStart(4, "0");
-    return `CASO-${year}-${correlativo}`;
+    const anio = getFechaHoraBolivia().hoyStr.slice(0, 4);
+    const prefijo = `CASO-${anio}-`;
+    const fila = await this.casoRepository
+      .createQueryBuilder("caso")
+      .select(
+        "MAX(CAST(SUBSTRING(caso.codigoCaso FROM :patron) AS INTEGER))",
+        "maximo",
+      )
+      .where("caso.codigoCaso LIKE :prefijo", { prefijo: `${prefijo}%` })
+      .setParameter("patron", "^CASO-[0-9]{4}-([0-9]+)$")
+      .getRawOne<{ maximo: number | string | null }>();
+    const siguiente = Number(fila?.maximo ?? 0) + 1;
+    return `${prefijo}${String(siguiente).padStart(4, "0")}`;
+  }
+
+  /** Guarda el caso con un código nuevo; reintenta si otro alta simultánea tomó el mismo. */
+  private async guardarConCodigoUnico(
+    datos: Omit<Partial<Caso>, "codigoCaso">,
+  ): Promise<Caso> {
+    const INTENTOS = 3;
+    for (let intento = 1; ; intento++) {
+      const codigoCaso = await this.generarCodigoCaso();
+      try {
+        return await this.casoRepository.save(
+          this.casoRepository.create({ ...datos, codigoCaso }),
+        );
+      } catch (error) {
+        const driver = (
+          error instanceof QueryFailedError ? error.driverError : undefined
+        ) as { code?: string; constraint?: string; detail?: string } | undefined;
+        const codigoRepetido =
+          driver?.code === "23505" &&
+          `${driver.constraint ?? ""} ${driver.detail ?? ""}`
+            .toLowerCase()
+            .includes("codigo_caso");
+        if (!codigoRepetido) throw error;
+        if (intento >= INTENTOS) {
+          throw new ConflictException(
+            "No se pudo asignar un código al caso. Intenta de nuevo.",
+          );
+        }
+      }
+    }
   }
 
   async create(
@@ -64,11 +109,9 @@ export class CasosService {
 
     await asegurarAbogadoActivo(this.abogadoRepository, abogadoId);
 
-    const codigoCaso = await this.generarCodigoCaso();
-    const hoy = new Date().toISOString().split("T")[0];
+    const hoy = getFechaHoraBolivia().hoyStr;
 
-    const caso = this.casoRepository.create({
-      codigoCaso,
+    const guardado = await this.guardarConCodigoUnico({
       titulo: dto.titulo.trim(),
       descripcion: dto.descripcion?.trim() ?? null,
       clienteId: dto.clienteId,
@@ -85,8 +128,8 @@ export class CasosService {
       fechaProximoVencimiento: dto.fechaProximoVencimiento ?? null,
       creadoPorUsuarioId: usuarioId ?? null,
     });
+    const codigoCaso = guardado.codigoCaso;
 
-    const guardado = await this.casoRepository.save(caso);
     await asignarSiSinResponsable(
       this.clienteRepository,
       dto.clienteId,

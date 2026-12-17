@@ -72,6 +72,9 @@ ejecutar(async (admin, creados) => {
   ok(r.status === 200 && r.data.estado === 'pendiente', 'A ve su cita intacta');
   r = await request('PUT', base, { descripcion: 'ZZ-CHECK editada' }, a.token);
   ok(r.status === 200 && r.data.descripcion === 'ZZ-CHECK editada', 'A edita su cita');
+  ok(r.data && r.data.fecha === nueva.fecha, `editar no cambia la fecha (${r.data && r.data.fecha} = ${nueva.fecha})`);
+  r = await request('PUT', base, { fecha: nueva.fecha, hora: nueva.hora }, a.token);
+  ok(r.status === 200 && r.data.fecha === nueva.fecha, 'reenviar la misma fecha la conserva tal cual (YYYY-MM-DD)');
   esperar(await request('PUT', base, { abogadoId: b.id }, a.token), 400, 'A intenta pasar la cita a B');
   r = await request('GET', `/citas/abogado/${a.id}`, null, a.token);
   ok(incluye(r, citaId), 'A la ve en sus citas por abogado');
