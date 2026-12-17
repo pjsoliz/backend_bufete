@@ -10,6 +10,8 @@ import { soloDefinidos } from "../../common/utils/solo-definidos";
 import { asegurarAbogadoActivo } from "../../common/utils/asegurar-abogado-activo";
 import { Abogado } from "../../entities/abogado.entity";
 import { Cliente } from "../../entities/cliente.entity";
+import { Caso } from "../../entities/caso.entity";
+import { borrarArchivosDeCasos } from "../../common/utils/almacenamiento-documentos";
 import { CreateClienteDto, UpdateClienteDto } from "./dto/cliente.dto";
 import {
   asegurarSinPendientes,
@@ -105,7 +107,12 @@ export class ClientesService {
 
   async remove(id: string): Promise<{ message: string }> {
     const cliente = await this.findOne(id, undefined);
+    const casos = await this.clienteRepository.manager.find(Caso, {
+      where: { clienteId: id },
+      select: { id: true },
+    });
     await this.clienteRepository.remove(cliente);
+    await borrarArchivosDeCasos(casos.map((caso) => caso.id));
     return { message: "Cliente eliminado exitosamente" };
   }
 

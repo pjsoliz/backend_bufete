@@ -46,3 +46,6 @@ lerna-debug.log*
 *~
 
 *.tsbuildinfo
+
+# Archivos de clientes (nunca en Git)
+almacenamiento/

@@ -19,6 +19,7 @@ import { TiposCasoModule } from "./modules/tipos-caso/tipos-caso.module";
 import { TiposCitaModule } from "./modules/tipos-cita/tipos-cita.module";
 import { UsuariosModule } from "./modules/usuarios/usuarios.module";
 import { CasosModule } from "./modules/casos/casos.module";
+import { DocumentosModule } from "./modules/documentos/documentos.module";
 
 // Guards
 import { JwtAuthGuard } from "./auth/guards/jwt-auth.guard";
@@ -52,6 +53,7 @@ import { RolesGuard } from "./auth/guards/roles.guard";
     TiposCitaModule,
     ReportesModule,
     CasosModule,
+    DocumentosModule,
   ],
   providers: [
     // Aplica @Exclude() de las entidades a todas las respuestas

@@ -148,6 +148,10 @@ ALTER TABLE abogados ADD COLUMN usuario_id UUID UNIQUE REFERENCES usuarios(id) O
 ALTER TABLE clientes ADD COLUMN abogado_id UUID REFERENCES abogados(id) ON DELETE SET NULL;
 CREATE INDEX idx_clientes_abogado ON clientes(abogado_id);
 
+-- Casos y documentos del caso: ver migrations/001_casos.sql y migrations/003_documentos.sql
+-- (003 añade a caso_documentos: tamano_bytes, hash_sha256, caracteres, estado_texto
+--  con CHECK pendiente|extraido|sin_texto|error, e índice único (caso_id, hash_sha256)).
+
 -- ============================================
 -- ÍNDICES PARA MEJORAR RENDIMIENTO
 -- ============================================

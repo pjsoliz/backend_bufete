@@ -39,6 +39,37 @@ function request(method, endpoint, body, token) {
   });
 }
 
+/**
+ * Petición multipart/form-data (subida de archivos) con fetch, FormData y Blob nativos.
+ * archivo: { nombre, tipo, contenido (Buffer) } se envía en el campo `archivo`.
+ */
+async function subirArchivo(endpoint, archivo, campos, token) {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(campos || {})) form.append(k, v);
+  if (archivo) form.append('archivo', new Blob([archivo.contenido], { type: archivo.tipo }), archivo.nombre);
+  const res = await fetch(BASE_URL + endpoint, {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: form,
+  });
+  const raw = await res.text();
+  let data = null;
+  try {
+    data = raw ? JSON.parse(raw) : null;
+  } catch {
+    data = raw;
+  }
+  return { status: res.status, data };
+}
+
+/** GET de un archivo binario: devuelve status, cabeceras y el contenido como Buffer. */
+async function descargar(endpoint, token) {
+  const res = await fetch(BASE_URL + endpoint, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  return { status: res.status, headers: res.headers, buffer: Buffer.from(await res.arrayBuffer()) };
+}
+
 let fallos = 0;
 function ok(condicion, mensaje) {
   console.log(`${condicion ? '✅' : '❌'} ${mensaje}`);
@@ -113,6 +144,8 @@ async function ejecutar(prueba) {
 
 module.exports = {
   request,
+  subirArchivo,
+  descargar,
   ok,
   esperar,
   incluye,

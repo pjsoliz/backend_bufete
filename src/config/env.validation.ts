@@ -1,3 +1,5 @@
+import { isAbsolute } from "node:path";
+
 const OBLIGATORIAS = [
   "DB_HOST",
   "DB_PORT",
@@ -18,6 +20,15 @@ export function validateEnv(
     throw new Error(
       `Faltan variables de entorno obligatorias: ${faltantes.join(", ")}. Revisa tu archivo .env (ver .env.example).`,
     );
+  }
+
+  if (config.NODE_ENV === "production") {
+    const dir = config.DOCUMENTOS_DIR;
+    if (typeof dir !== "string" || dir === "" || !isAbsolute(dir)) {
+      throw new Error(
+        "En producción DOCUMENTOS_DIR es obligatorio y debe ser una ruta absoluta (carpeta fuera del repositorio para los documentos de los casos).",
+      );
+    }
   }
 
   const puerto = Number(config.DB_PORT);

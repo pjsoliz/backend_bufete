@@ -8,6 +8,7 @@ import { InjectRepository } from "@nestjs/typeorm";
 import { QueryFailedError, Repository } from "typeorm";
 import { getFechaHoraBolivia } from "../citas/citas.constants";
 import { asegurarAbogadoActivo } from "../../common/utils/asegurar-abogado-activo";
+import { borrarArchivosDeCasos } from "../../common/utils/almacenamiento-documentos";
 import {
   asegurarMismoResponsable,
   asignarSiSinResponsable,
@@ -17,6 +18,8 @@ import { Alcance } from "../../common/utils/alcance";
 import { soloDefinidos } from "../../common/utils/solo-definidos";
 import { Caso } from "../../entities/caso.entity";
 import { CasoActuacion } from "../../entities/caso-actuacion.entity";
+import { CasoDocumento } from "../../entities/caso-documento.entity";
+import { COLUMNAS_RESUMEN } from "../documentos/dto/documento.dto";
 import { Cliente } from "../../entities/cliente.entity";
 import { Abogado } from "../../entities/abogado.entity";
 import { Cita } from "../../entities/cita.entity";
@@ -194,15 +197,17 @@ export class CasosService {
         "abogado",
         "areaDerecho",
         "tipoCaso",
-        "documentos",
         "actuaciones",
       ],
-      order: {
-        actuaciones: { createdAt: "DESC" },
-        documentos: { createdAt: "DESC" },
-      },
+      order: { actuaciones: { createdAt: "DESC" } },
     });
     if (!caso) throw new NotFoundException(`Caso con ID ${id} no encontrado`);
+    // Solo los campos de resumen: el texto extraído y la ruta nunca se leen aquí.
+    caso.documentos = await this.casoRepository.manager.find(CasoDocumento, {
+      where: { casoId: caso.id },
+      select: [...COLUMNAS_RESUMEN],
+      order: { createdAt: "DESC" },
+    });
     return caso;
   }
 
@@ -306,6 +311,7 @@ export class CasosService {
   async remove(id: string): Promise<{ message: string }> {
     const caso = await this.findOne(id, undefined);
     await this.casoRepository.remove(caso);
+    await borrarArchivosDeCasos([id]);
     return { message: "Caso eliminado exitosamente" };
   }
 

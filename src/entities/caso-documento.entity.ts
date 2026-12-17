@@ -6,6 +6,7 @@ import {
   JoinColumn,
   CreateDateColumn,
 } from "typeorm";
+import { Exclude } from "class-transformer";
 import { Caso } from "./caso.entity";
 import { Usuario } from "./usuario.entity";
 
@@ -31,14 +32,35 @@ export class CasoDocumento {
   @Column({ type: "varchar", length: 120, name: "mime_type", nullable: true })
   mimeType: string | null;
 
+  @Exclude()
   @Column({ type: "text", name: "ruta_archivo", nullable: true })
   rutaArchivo: string | null;
 
+  @Exclude()
   @Column({ type: "text", name: "texto_extraido", nullable: true })
   textoExtraido: string | null;
 
+  @Exclude()
   @Column({ type: "text", name: "texto_anonimizado", nullable: true })
   textoAnonimizado: string | null;
+
+  @Column({ type: "integer", name: "tamano_bytes", nullable: true })
+  tamanoBytes: number | null;
+
+  @Exclude()
+  @Column({ type: "varchar", length: 64, name: "hash_sha256", nullable: true })
+  hashSha256: string | null;
+
+  @Column({ type: "integer", nullable: true })
+  caracteres: number | null;
+
+  @Column({
+    type: "varchar",
+    length: 20,
+    name: "estado_texto",
+    default: "pendiente",
+  })
+  estadoTexto: string;
 
   @Column({ type: "uuid", name: "creado_por_usuario_id", nullable: true })
   creadoPorUsuarioId: string | null;
