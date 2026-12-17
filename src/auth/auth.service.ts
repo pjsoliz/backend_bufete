@@ -105,9 +105,7 @@ export class AuthService {
 
     // Por seguridad no se revela si el email existe.
     if (!usuario) {
-      this.logger.warn(
-        `Intento de recuperación con email no registrado: ${email}`,
-      );
+      this.logger.warn("Intento de recuperación con un email no registrado");
       return;
     }
 
@@ -118,12 +116,15 @@ export class AuthService {
       resetPasswordExpires: expira,
     });
 
-    // TODO: enviar el enlace por correo. Mientras tanto, solo en desarrollo, se muestra en el log;
-    // en producción el token nunca se registra.
+    this.logger.log(
+      `Recuperación de contraseña solicitada por el usuario ${usuario.id}`,
+    );
+    // TODO: enviar el enlace por correo. Hasta entonces, SOLO fuera de producción, se muestra
+    // el enlace en el log para poder probar el flujo; en producción nunca se registra.
     if (process.env.NODE_ENV !== "production") {
       this.logger.log(
-        `Recuperación de contraseña para ${email} | Token: ${token} | Expira: ${expira.toLocaleString()} | ` +
-          `Link: http://localhost:4200/auth/restablecer-contrasena?token=${token}`,
+        `[SOLO DESARROLLO, no se registra en producción] enlace de recuperación del usuario ${usuario.id}: ` +
+          `http://localhost:4200/auth/restablecer-contrasena?token=${token}`,
       );
     }
   }
@@ -148,6 +149,6 @@ export class AuthService {
       resetPasswordToken: null,
       resetPasswordExpires: null,
     });
-    this.logger.log(`Contraseña restablecida para: ${usuario.email}`);
+    this.logger.log(`Contraseña restablecida para el usuario ${usuario.id}`);
   }
 }
