@@ -131,7 +131,7 @@ ejecutar(async (admin, creados) => {
   console.log('\n--- Respuesta de la anonimización ---');
   ok(d1.estado === 'borrador' && d1.version === 1 && d1.revisadoPor === null && d1.revisadoEn === null, 'estado borrador, versión 1, sin revisión');
   ok(typeof d1.textoAnonimo === 'string' && Array.isArray(d1.entidades) && d1.cobertura && typeof d1.cobertura === 'object', 'trae textoAnonimo, entidades y cobertura');
-  ok(Object.keys(d1).sort().join() === 'cobertura,entidades,estado,revisadoEn,revisadoPor,textoAnonimo,version', 'la respuesta tiene exactamente los campos del contrato');
+  ok(Object.keys(d1).sort().join() === 'cobertura,entidades,estado,revisadoEn,revisadoPor,riesgos,textoAnonimo,version', 'la respuesta tiene exactamente los campos del contrato');
   ok(d1.entidades.every((e) => Object.keys(e).sort().join() === 'categoria,fin,inicio,seudonimo' && /^\[[A-Z_]+_\d+(?: \(\d{4}\))?\]$/.test(e.seudonimo)), 'cada entidad: inicio, fin, categoria, seudonimo («[CATEGORIA_n]»), sin el valor');
   let sensibles = [...DATOS_BASE, PLACA];
   ok(sensibles.every((v) => !d1.textoAnonimo.includes(v)), 'el texto anónimo no contiene ningún dato sembrado detectable');
@@ -420,6 +420,52 @@ ejecutar(async (admin, creados) => {
     }
     await request('DELETE', '/casos/' + casoD, null, admin);
     sql("DELETE FROM auditoria_documentos WHERE caso_id='" + casoD + "'");
+  }
+
+  console.log('\n--- Etiquetas de formulario y riesgos visibles ---');
+  {
+    r = await request('POST', '/casos', { titulo: 'ZZ-CHECK caso etiquetas', clienteId }, a.token);
+    esperar(r, 201, 'A crea un caso para las etiquetas');
+    const casoE = r.data && r.data.id;
+    if (!casoE) return;
+    const base = `/casos/${casoE}/documentos`;
+    const an = (id) => `${base}/${id}/anonimizacion`;
+    const TEXTO_F = 'KIT DE 4 CAMARAS 5MP + CAMARA WIFI 5MP + INSTALACION\nCliente:   Sonia     Fecha: 6/10/2026\nDirección:\nEstimado cliente, a continuación le presentamos la cotización.\n';
+    const TEXTO_LIMPIO = 'Texto de prueba sin datos personales. Se solicita la revisión del trámite.\n';
+    const TEXTO_RIESGO = 'Informe preparado por Hermenegildo Tapiquén para el trámite.\n';
+    const subir = async (nombre, texto) => {
+      const rr = await subirArchivo(base, { nombre, tipo: 'text/plain', contenido: Buffer.from(texto, 'utf8') }, {}, a.token);
+      esperar(rr, 201, 'A sube ' + nombre);
+      return rr.data && rr.data.id;
+    };
+    const dF = await subir('formulario.txt', TEXTO_F);
+    const dL = await subir('limpio.txt', TEXTO_LIMPIO);
+    const dR = await subir('riesgo.txt', TEXTO_RIESGO);
+    if (dF && dL && dR) {
+      r = await request('POST', an(dF), null, a.token);
+      esperar(r, 201, 'A anonimiza el formulario');
+      ok(r.data && !r.data.textoAnonimo.includes('Sonia'), '«Cliente: Sonia» queda anonimizado');
+      ok(r.data && /Cliente:\s+\[PERSONA_\d+\]\s+Fecha:/.test(r.data.textoAnonimo), 'se conserva la etiqueta y «Fecha:» queda fuera del nombre');
+      ok(r.data && r.data.textoAnonimo.includes('KIT DE 4 CAMARAS 5MP + CAMARA WIFI 5MP'), 'el título en mayúsculas no se altera');
+      ok(r.data && Array.isArray(r.data.riesgos) && r.data.riesgos.length === 0, 'riesgos aparece y está vacío cuando no hay nada');
+      r = await request('GET', an(dF), null, a.token);
+      ok(r.data && Array.isArray(r.data.riesgos) && r.data.riesgos.length === 0, 'GET devuelve riesgos vacío');
+
+      r = await request('POST', an(dL), null, a.token);
+      ok(r.data && Array.isArray(r.data.riesgos) && r.data.riesgos.length === 0, 'un texto sin datos tiene riesgos vacío');
+
+      r = await request('POST', an(dR), null, a.token);
+      esperar(r, 201, 'A anonimiza un texto con un nombre que el motor no detecta');
+      const riesgos = r.data && r.data.riesgos;
+      ok(Array.isArray(riesgos) && riesgos.length > 0, 'riesgos señala el dato que quedó en claro');
+      if (Array.isArray(riesgos) && riesgos.length > 0) {
+        ok(riesgos.every((x) => Object.keys(x).sort().join() === 'categoria,fin,inicio' && Number.isInteger(x.inicio) && x.fin > x.inicio && x.fin <= r.data.textoAnonimo.length), 'cada riesgo trae solo categoria, inicio y fin dentro del texto anonimizado');
+        ok(riesgos.some((x) => r.data.textoAnonimo.slice(x.inicio, x.fin).includes('Tapiq')), 'las posiciones apuntan al texto anonimizado');
+        ok(!contiene(riesgos, 'Tapiq'), 'riesgos no contiene el valor');
+      }
+    }
+    await request('DELETE', '/casos/' + casoE, null, admin);
+    sql("DELETE FROM auditoria_documentos WHERE caso_id='" + casoE + "'");
   }
 
   // Limpieza de seguridad por si alguna comprobación anterior falló.

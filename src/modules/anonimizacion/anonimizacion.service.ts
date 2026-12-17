@@ -26,9 +26,10 @@ import {
   AjustesDto,
   AnonimizacionDetalle,
   MAX_AJUSTES_POR_PETICION,
+  RiesgoResidual,
 } from "./dto/ajustes.dto";
 import { cifrar, descifrar, leerClave } from "./cifrado";
-import { clonarMapa, normalizarValor } from "./motor/motor";
+import { clonarMapa, escanearRiesgoResidual, normalizarValor } from "./motor/motor";
 import { DocumentoDemasiadoComplejoError, anonimizarAislado } from "./motor/ejecutar-aislado";
 import { solapan } from "./motor/normalizar";
 import { RevisarDto } from "./dto/revisar.dto";
@@ -171,7 +172,7 @@ export class AnonimizacionService implements OnModuleInit {
       },
     });
     this.logger.log(`Documento ${documentoId} anonimizado por el usuario ${usuarioId}`);
-    return this.leer(documentoId);
+    return this.leer(casoId, documentoId);
   }
 
   async obtener(
@@ -182,7 +183,7 @@ export class AnonimizacionService implements OnModuleInit {
   ): Promise<AnonimizacionDetalle> {
     this.clave();
     await this.documentos.asegurarDocumento(casoId, documentoId, alcance);
-    const detalle = await this.leer(documentoId);
+    const detalle = await this.leer(casoId, documentoId);
     await this.auditoria.registrar("ver_anonimizacion", { documentoId, casoId, usuarioId });
     return detalle;
   }
@@ -250,7 +251,7 @@ export class AnonimizacionService implements OnModuleInit {
       },
     });
     this.logger.log(`Ajustes del documento ${documentoId} aplicados por el usuario ${usuarioId}`);
-    return this.leer(documentoId);
+    return this.leer(casoId, documentoId);
   }
 
   async revisar(
@@ -285,7 +286,7 @@ export class AnonimizacionService implements OnModuleInit {
       );
     });
     this.logger.log(`Documento ${documentoId} marcado como revisado por el usuario ${usuarioId}`);
-    return this.leer(documentoId);
+    return this.leer(casoId, documentoId);
   }
 
   /**
@@ -590,7 +591,7 @@ export class AnonimizacionService implements OnModuleInit {
       .execute();
   }
 
-  private async leer(documentoId: string): Promise<AnonimizacionDetalle> {
+  private async leer(casoId: string, documentoId: string): Promise<AnonimizacionDetalle> {
     const fila = await this.anonimizacionRepository.findOne({ where: { documentoId } });
     if (!fila) throw new NotFoundException("La anonimización aún no se generó");
     return {
@@ -603,7 +604,21 @@ export class AnonimizacionService implements OnModuleInit {
         ? await this.nombreDe(fila.revisadoPorUsuarioId)
         : null,
       revisadoEn: fila.revisadoEn,
+      riesgos: await this.riesgosDelTexto(casoId, fila.textoAnonimo),
     };
+  }
+
+  /**
+   * Riesgo residual de un texto anonimizado del caso. Es la ÚNICA función que decide qué es un riesgo: la usan la
+   * guardia de envío a la IA y el campo `riesgos` de la revisión, con los mismos seudónimos válidos del caso.
+   */
+  async riesgosDelTexto(casoId: string, textoAnonimo: string): Promise<RiesgoResidual[]> {
+    const validos = await this.seudonimosDelCaso(casoId);
+    return escanearRiesgoResidual(textoAnonimo, validos).map((h) => ({
+      categoria: h.categoria,
+      inicio: h.inicio,
+      fin: h.fin,
+    }));
   }
 
   /** Nombre legible: el del abogado vinculado o, si no hay, el del usuario (o su correo). */

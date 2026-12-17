@@ -37,7 +37,7 @@ Consistencia: el mismo dato (normalizado: minúsculas, sin tildes ni espacios do
 | Método | Ruta | Qué hace |
 |---|---|---|
 | POST | `/` | Genera o regenera. 409 si el documento no tiene texto extraído. |
-| GET | `/` | `{ estado, version, textoAnonimo, entidades, cobertura, revisadoPor, revisadoEn }` |
+| GET | `/` | `{ estado, version, textoAnonimo, entidades, cobertura, revisadoPor, revisadoEn, riesgos }` |
 | PUT | `/ajustes` | `{ agregar: [{inicio, fin, categoria}], quitar: [{inicio, fin}] }`. Recalcula y vuelve a `borrador`. Lo agregado entra al mapa del caso y se aplica también en los otros documentos al regenerarlos. |
 | POST | `/revisar` | Cuerpo opcional `{ version?: number }`. Si viene y no coincide con la versión actual, 409. Marca `revisado` con usuario y fecha. Cualquier cambio posterior lo devuelve a `borrador`. |
 
@@ -81,3 +81,9 @@ Estado: implementada en `src/modules/anonimizacion/` (motor puro en `motor/`), m
 
 ## Escáner de riesgo residual (Fase 5)
 `escanearRiesgoResidual(textoAnonimo): { categoria, inicio, fin }[]` (exportada en `motor/motor.ts`; función pura, solo posiciones UTF-16 del texto anónimo, nunca el valor). Categorías: `DIGITOS` (5+ dígitos o grupos de dígitos separados por espacio, «/», «.» o «-»), `CORREO` (`@`), `TELEFONO` (`+591` o 8 dígitos que empiezan por 6 o 7), `NOMBRE_PROBABLE` (2 o más palabras seguidas con inicial mayúscula que no son términos jurídicos) y `NOMBRE_DICCIONARIO` (nombre o apellido de las listas). Ignora los seudónimos, los literales `⟦ ⟧`, los términos jurídicos y las capitales. Expresiones acotadas: 20 000 espacios tardan menos de 200 ms. Es una red de seguridad (alimentará la guardia de envío), no sustituye la revisión: no detecta placas, montos ni fechas escritas con palabras.
+
+## Riesgos visibles y etiquetas de formulario
+- **Campo `riesgos`** (aditivo, en POST, GET, PUT `ajustes` y `revisar`): `riesgos: { categoria: string, inicio: number, fin: number }[]`. Es el resultado del escáner de riesgo residual sobre `textoAnonimo`; `inicio`/`fin` son índices UTF-16 (`fin` exclusivo) **en el texto anonimizado**, nunca el valor. `categoria`: `CORREO`, `TELEFONO`, `DIGITOS`, `NOMBRE_PROBABLE`, `NOMBRE_DICCIONARIO` o `SEUDONIMO_DESCONOCIDO`. Arreglo vacío si no hay nada.
+- **Misma función que la guardia:** `AnonimizacionService.riesgosDelTexto(casoId, textoAnonimo)` (escáner + seudónimos válidos del caso) la usan tanto este campo como la guardia de envío a la IA (422 `riesgo_residual`). Lo que se ve en pantalla coincide con lo que bloquea.
+- **Detector por etiqueta** (`detectarPersonasPorEtiqueta`): tras «Cliente:», «Nombre:», «Nombre completo:», «Señor(a):», «Sr.:», «Sra.:», «Atención:», «A nombre de:», «Solicitante:», «Demandante:», «Demandado(a):», «Beneficiario:», y tras «Sr./Sra./Señor/Señora/Don/Doña», se anonimiza como PERSONA un nombre de 1 a 5 palabras con mayúscula inicial. Admite hasta 20 espacios o tabulaciones tras la etiqueta (acotado, sin ReDoS), termina antes de otra etiqueta en la misma línea («Fecha:») y respeta términos jurídicos y cargos («Señor Juez», «Sr. Director»).
+- **Escáner:** una palabra toda en MAYÚSCULAS ya no forma pares «NOMBRE_PROBABLE» por sí sola (títulos como «CAMARA WIFI»); si es un nombre o apellido del diccionario se sigue marcando como `NOMBRE_DICCIONARIO`.

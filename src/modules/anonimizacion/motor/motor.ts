@@ -14,6 +14,7 @@ import {
   detectarPersonasCapitalizadas,
   detectarPersonasEnMayusculas,
   detectarPersonasPorDisparador,
+  detectarPersonasPorEtiqueta,
   detectarPlacas,
   detectarTelefonos,
   marcarToponimos,
@@ -278,6 +279,7 @@ export function anonimizar(entrada: EntradaMotor): SalidaMotor {
     ...detectarDirecciones(ctx),
     ...detectarMenores(ctx),
     ...detectarPersonasPorDisparador(ctx),
+    ...detectarPersonasPorEtiqueta(ctx),
     ...detectarPersonasEnMayusculas(ctx),
     ...detectarPersonasCapitalizadas(ctx),
   ].filter(permitido);

@@ -61,4 +61,13 @@ export interface AnonimizacionDetalle {
   cobertura: Record<string, number>;
   revisadoPor: string | null;
   revisadoEn: Date | null;
+  /** Riesgo residual del texto anonimizado: posiciones en `textoAnonimo`, sin el valor. Vacío si no hay nada. */
+  riesgos: RiesgoResidual[];
+}
+
+/** Un riesgo residual: categoría y posición UTF-16 (`fin` exclusivo) en el texto anonimizado. Nunca el valor. */
+export interface RiesgoResidual {
+  categoria: string;
+  inicio: number;
+  fin: number;
 }

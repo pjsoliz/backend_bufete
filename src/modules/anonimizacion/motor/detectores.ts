@@ -357,6 +357,65 @@ export function detectarPersonasPorDisparador(ctx: Contexto): Candidato[] {
   return salida;
 }
 
+/* Etiquetas de formulario («Cliente: Sonia») y tratamientos con un solo nombre («Sr. Pérez», «Doña Sonia»). */
+const ETIQUETAS_FORMULARIO =
+  "cliente|nombre(?:[ \\t]{1,3}completo)?|senor(?:\\(a\\)|a)?|sr\\.|sra\\.|atencion|a[ \\t]{1,3}nombre[ \\t]{1,3}de|solicitante|demandante|demandad(?:o\\(a\\)|[oa])|beneficiari[oa]";
+const TRATAMIENTOS = "senor|senora|sr\\.?|sra\\.?|don|dona";
+/** Cargos o palabras que siguen a una etiqueta o tratamiento sin ser un nombre propio. */
+const NO_NOMBRE_ETIQUETA = new Set(
+  "director directora gerente presidente presidenta secretario secretaria representante estimado estimada cliente fiscal jefe jefa vocal agente".split(
+    " ",
+  ),
+);
+const HUECO = /[ \t]{0,20}/y;
+const HUECO_NOMBRE = /[ \t]{1,8}/y;
+const SIGUE_ETIQUETA = /[ \t]{0,3}:/y;
+
+/** Lee de 1 a 5 palabras con inicial mayúscula; se detiene antes de otra etiqueta («Fecha:») en la misma línea. */
+function leerNombreEtiquetado(ctx: Contexto, desde: number): number | null {
+  let fin = -1;
+  let palabras = 0;
+  let pos = desde;
+  while (palabras < 5) {
+    const palabra = leerPalabra(ctx, pos);
+    if (!palabra) break;
+    const finPalabra = pos + palabra.length;
+    SIGUE_ETIQUETA.lastIndex = finPalabra;
+    if (SIGUE_ETIQUETA.test(ctx.texto)) break;
+    if (palabras === 0 && NO_NOMBRE_ETIQUETA.has(ctx.tn.slice(pos, finPalabra))) break;
+    palabras++;
+    fin = finPalabra;
+    HUECO_NOMBRE.lastIndex = fin;
+    const esp = HUECO_NOMBRE.exec(ctx.texto);
+    if (!esp) break;
+    pos = fin + esp[0].length;
+    CONECTOR.lastIndex = pos;
+    const con = CONECTOR.exec(ctx.tn);
+    if (con && leerPalabra(ctx, pos + con[0].length)) pos += con[0].length;
+  }
+  return palabras > 0 ? fin : null;
+}
+
+/** «Cliente: Sonia», «Nombre completo: Rosa Quispe», «Sr. Pérez», «Doña Sonia»: se anonimiza como PERSONA. */
+export function detectarPersonasPorEtiqueta(ctx: Contexto): Candidato[] {
+  const salida: Candidato[] = [];
+  const patrones = [
+    new RegExp(`${IZQ}(?:${ETIQUETAS_FORMULARIO})[ \\t]{0,3}:`, "gu"),
+    new RegExp(`${IZQ}(?:${TRATAMIENTOS})(?![\\p{L}\\p{N}])[ \\t]{0,3}:?`, "gu"),
+  ];
+  for (const re of patrones) {
+    for (const m of ctx.tn.matchAll(re)) {
+      const despues = m.index + m[0].length;
+      HUECO.lastIndex = despues;
+      const hueco = HUECO.exec(ctx.texto);
+      const pos = despues + (hueco ? hueco[0].length : 0);
+      const fin = leerNombreEtiquetado(ctx, pos);
+      if (fin !== null) salida.push(candidato(pos, fin, "PERSONA", P.personaDisparador));
+    }
+  }
+  return salida;
+}
+
 export function detectarPersonasEnMayusculas(ctx: Contexto): Candidato[] {
   const salida: Candidato[] = [];
   const corrida = /\p{Lu}{2,}(?:[ \t]+\p{Lu}{2,})*/gu;

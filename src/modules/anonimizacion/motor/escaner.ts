@@ -94,7 +94,7 @@ export function escanearRiesgoResidual(
   }
 
   // Palabras con mayúscula inicial: pares consecutivos fuera de los términos jurídicos y nombres del diccionario.
-  const palabras: { inicio: number; fin: number; norm: string; valida: boolean }[] = [];
+  const palabras: { inicio: number; fin: number; norm: string; valida: boolean; par: boolean }[] = [];
   for (const m of textoAnonimo.matchAll(PALABRA)) {
     const fin = m.index + m[0].length;
     const norm = tn.slice(m.index, fin);
@@ -106,7 +106,10 @@ export function escanearRiesgoResidual(
         break;
       }
     }
-    palabras.push({ inicio: m.index, fin, norm, valida: !excluida && visible });
+    // Una palabra en MAYÚSCULAS no forma pares por sí sola (títulos como «CAMARA WIFI»); si es un nombre o apellido
+    // del diccionario sigue marcándose como NOMBRE_DICCIONARIO.
+    const todoMayusculas = m[0] === m[0].toUpperCase();
+    palabras.push({ inicio: m.index, fin, norm, valida: !excluida && visible, par: !excluida && visible && !todoMayusculas });
   }
   const probables: { inicio: number; fin: number }[] = [];
   let tramo: { inicio: number; fin: number }[] = [];
@@ -121,7 +124,7 @@ export function escanearRiesgoResidual(
   };
   for (let i = 0; i < palabras.length; i++) {
     const p = palabras[i];
-    if (!p.valida) {
+    if (!p.par) {
       cerrar();
       continue;
     }

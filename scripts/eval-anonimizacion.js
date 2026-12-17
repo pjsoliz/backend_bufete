@@ -353,6 +353,43 @@ Doña Ximena Rocío Llanos Terrazas, C.I. 7765432 CB, informa que su hermano tra
   ],
 };
 
+/* ---------------- Caso D: formulario con etiquetas («Cliente: Sonia») ---------------- */
+const CASO_D = {
+  nombre: 'Caso D (cotización con etiquetas de formulario)',
+  conocidos: [],
+  documentos: [
+    {
+      nombre: 'Cotización de cámaras con etiquetas',
+      texto: `KIT DE 4 CAMARAS 5MP + CAMARA WIFI 5MP + INSTALACION
+Cliente:   Sonia     Fecha: 6/10/2026
+Dirección:
+Nombre completo: Wilma Ticona\tFecha: 7/10/2026
+Atención:\tOrestes
+A nombre de: Berta Choque Lima
+Solicitante: Elvira
+Beneficiario: [PERSONA_1]
+Estimado cliente, a continuación le presentamos la cotización.
+Señor Juez, Señor Director y Sra. Yolanda firman la cotización. Doña Ernestina confirmó.
+Demandado: Tomás Aruquipa Mita
+Cliente:
+`,
+      sembrados: [
+        ['Sonia', 'PERSONA'],
+        ['Wilma Ticona', 'PERSONA'],
+        ['Orestes', 'PERSONA'],
+        ['Berta Choque Lima', 'PERSONA'],
+        ['Elvira', 'PERSONA'],
+        ['Yolanda', 'PERSONA'],
+        ['Ernestina', 'PERSONA'],
+        ['Tomás Aruquipa Mita', 'PERSONA'],
+        ['6/10/2026', 'FECHA'],
+        ['7/10/2026', 'FECHA'],
+      ],
+      noDatos: ['KIT DE 4 CAMARAS', 'Estimado cliente', 'Señor Juez', 'Señor Director', 'Fecha:', 'Dirección:'],
+    },
+  ],
+};
+
 const ocurrencias = (texto, valor) => {
   const r = [];
   for (let i = texto.indexOf(valor); i !== -1; i = texto.indexOf(valor, i + 1)) r.push([i, i + valor.length]);
@@ -367,7 +404,7 @@ const fugas = [];
 const inconsistencias = [];
 const resultados = []; // para medir el escáner de riesgo residual
 
-const CASOS = [CASO_A, CASO_B, CASO_C];
+const CASOS = [CASO_A, CASO_B, CASO_C, CASO_D];
 for (const caso of CASOS) {
   console.log(`\n=== ${caso.nombre} ===`);
   let mapa = mapaVacio();
@@ -540,7 +577,7 @@ for (const [nombre, texto] of [
 }
 
 /* ---------------- Casos ReDoS: palabra clave + 20 000 espacios + una letra ---------------- */
-const REDOS = ['C.I.', 'NIT', 'matrícula', 'teléfono', 'cédula de identidad', 'NUREJ', 'causa N°', 'causa', 'causa 1234/', 'nit es', 'nacido', 'domicilio real en', 'cuenta'];
+const REDOS = ['Cliente:', 'Nombre completo:', 'Sr.', 'Señor', 'Doña', 'A nombre de:', 'C.I.', 'NIT', 'matrícula', 'teléfono', 'cédula de identidad', 'NUREJ', 'causa N°', 'causa', 'causa 1234/', 'nit es', 'nacido', 'domicilio real en', 'cuenta'];
 console.log('\nCasos ReDoS (clave + 20 000 espacios + una letra; límite ' + LIMITE_REDOS_MS + ' ms)');
 const lentos = [];
 for (const clave of REDOS) {

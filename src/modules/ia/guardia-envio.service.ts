@@ -3,7 +3,6 @@ import { InjectRepository } from "@nestjs/typeorm";
 import { Repository } from "typeorm";
 import { Anonimizacion } from "../../entities/anonimizacion.entity";
 import { AnonimizacionService } from "../anonimizacion/anonimizacion.service";
-import { escanearRiesgoResidual } from "../anonimizacion/motor/motor";
 
 export type CodigoGuardia =
   | "documento_no_revisado"
@@ -66,15 +65,14 @@ export class GuardiaEnvioService {
     if (actual === null || actual !== fila.textoAnonimo) {
       throw new GuardiaBloqueoError("documento_desactualizado", documentoId);
     }
-    // El escáner recibe los seudónimos válidos del caso: uno con buena forma que no esté en el mapa es un riesgo.
-    const validos = await this.anonimizacion.seudonimosDelCaso(casoId);
-    const hallazgos = escanearRiesgoResidual(fila.textoAnonimo, validos);
+    // Misma función que el campo `riesgos` de la revisión: lo que se ve en pantalla es lo que bloquea.
+    const hallazgos = await this.anonimizacion.riesgosDelTexto(casoId, fila.textoAnonimo);
     if (hallazgos.length > 0) {
       this.logger.warn(`Guardia: ${hallazgos.length} riesgo(s) residual(es) en el documento ${documentoId}`);
       throw new GuardiaBloqueoError(
         "riesgo_residual",
         documentoId,
-        hallazgos.map((h) => ({ categoria: h.categoria, inicio: h.inicio, fin: h.fin })),
+        hallazgos,
       );
     }
     return fila.textoAnonimo;
