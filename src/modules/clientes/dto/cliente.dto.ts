@@ -4,6 +4,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUUID,
   MaxLength,
 } from "class-validator";
 
@@ -32,6 +33,11 @@ export class CreateClienteDto {
   @IsOptional()
   @MaxLength(100)
   userIdPlataforma?: string;
+
+  /** Solo lo usa el admin; para un abogado se toma del token. */
+  @IsUUID("4")
+  @IsOptional()
+  abogadoId?: string;
 }
 
 export class UpdateClienteDto {
@@ -57,4 +63,9 @@ export class UpdateClienteDto {
   @IsOptional()
   @MaxLength(100)
   userIdPlataforma?: string;
+
+  /** Reasignar el abogado responsable (solo admin). */
+  @IsUUID("4")
+  @IsOptional()
+  abogadoId?: string;
 }

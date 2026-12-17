@@ -1,0 +1,106 @@
+/**
+ * scripts/crud-check-citas.js
+ * Verifica citas y reportes: CRUD, roles y aislamiento entre dos abogados.
+ * Crea registros temporales "ZZ-CHECK ..." y los elimina al terminar.
+ * Requiere catálogos cargados (scripts/seed-dev.js) y el backend corriendo.
+ * Uso: node scripts/crud-check-citas.js
+ */
+const { request, ok, esperar, incluye, crearAbogado, ejecutar } = require('./lib/comun');
+
+/** Primer día hábil a partir de dentro de una semana (YYYY-MM-DD). */
+function diaHabil() {
+  const d = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  while (d.getUTCDay() === 0 || d.getUTCDay() === 6) d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().split('T')[0];
+}
+
+async function primero(ruta, token) {
+  const r = await request('GET', ruta, null, token);
+  if (!Array.isArray(r.data) || r.data.length === 0) throw new Error(`Sin datos en ${ruta}: ejecute el seed`);
+  return r.data[0];
+}
+
+ejecutar(async (admin, creados) => {
+  const a = await crearAbogado(admin, 'a', creados);
+  const b = await crearAbogado(admin, 'b', creados);
+  const tipoCaso = await primero('/tipos-caso', admin);
+  const tipoCita = await primero('/tipos-cita', admin);
+  const oficina = await primero('/oficinas', admin);
+
+  let r = await request('POST', '/clientes', { nombreCompleto: 'ZZ-CHECK cliente citas' }, a.token);
+  const clienteId = r.data && r.data.id;
+  if (!clienteId) throw new Error(`No se pudo crear el cliente (${r.status})`);
+  creados.clientes.push(clienteId);
+
+  console.log('\n--- /citas: altas ---');
+  const nueva = {
+    clienteId,
+    areaDerechoId: tipoCaso.areaDerechoId,
+    tipoCasoId: tipoCaso.id,
+    tipoCitaId: tipoCita.id,
+    oficinaId: oficina.id,
+    fecha: diaHabil(),
+    hora: '09:00',
+  };
+  esperar(await request('POST', '/citas', nueva, b.token), 404, 'B agenda con el cliente de A');
+  esperar(await request('POST', '/citas', nueva, admin), 400, 'el admin agenda sin indicar abogado');
+  r = await request('POST', '/citas', { ...nueva, abogadoId: b.id }, a.token);
+  esperar(r, 201, 'A crea una cita');
+  const citaId = r.data && r.data.id;
+  if (!citaId) return;
+  ok(r.data.abogadoId === a.id, 'la cita queda a nombre de A aunque el cuerpo diga B');
+  ok(!JSON.stringify(r.data).includes('"password"'), 'la respuesta no incluye contraseñas');
+
+  console.log('\n--- /citas: aislamiento ---');
+  const base = `/citas/${citaId}`;
+  r = await request('GET', '/citas', null, b.token);
+  ok(r.status === 200 && !incluye(r, citaId), 'B no ve la cita en la lista');
+  r = await request('GET', `/citas?abogadoId=${a.id}`, null, b.token);
+  ok(r.status === 200 && !incluye(r, citaId), 'filtrar por el abogado A no le sirve a B');
+  esperar(await request('GET', `/citas/abogado/${a.id}`, null, b.token), 404, 'B pide las citas del abogado A');
+  esperar(await request('GET', `/citas/cliente/${clienteId}`, null, b.token), 404, 'B pide las citas del cliente de A');
+  esperar(await request('GET', base, null, b.token), 404, 'B abre la cita de A');
+  esperar(await request('PUT', base, { descripcion: 'ZZ robada' }, b.token), 404, 'B edita la cita de A');
+  esperar(await request('PATCH', `${base}/estado`, { estado: 'cancelada' }, b.token), 404, 'B cambia el estado');
+  esperar(await request('DELETE', base, null, b.token), 404, 'B cancela la cita de A');
+  r = await request('GET', `/abogados/${a.id}`, null, b.token);
+  ok(r.status === 200 && r.data.citas.length === 0, 'el detalle del abogado A no le muestra sus citas a B');
+  esperar(await request('GET', base), 401, 'sin token');
+
+  console.log('\n--- /citas: el propio abogado ---');
+  r = await request('GET', base, null, a.token);
+  ok(r.status === 200 && r.data.estado === 'pendiente', 'A ve su cita intacta');
+  r = await request('PUT', base, { descripcion: 'ZZ-CHECK editada' }, a.token);
+  ok(r.status === 200 && r.data.descripcion === 'ZZ-CHECK editada', 'A edita su cita');
+  esperar(await request('PUT', base, { abogadoId: b.id }, a.token), 400, 'A intenta pasar la cita a B');
+  r = await request('GET', `/citas/abogado/${a.id}`, null, a.token);
+  ok(incluye(r, citaId), 'A la ve en sus citas por abogado');
+  esperar(await request('PATCH', `${base}/estado`, { estado: 'confirmada' }, a.token), 200, 'A confirma');
+
+  console.log('\n--- /reportes ---');
+  const [anio, mes] = nueva.fecha.split('-').map(Number);
+  const estadisticas = `/reportes/estadisticas-mes?mes=${mes}&anio=${anio}`;
+  r = await request('GET', estadisticas, null, a.token);
+  ok(r.status === 200 && r.data.totalCitas === 1, 'A solo cuenta su cita');
+  r = await request('GET', estadisticas, null, b.token);
+  ok(r.status === 200 && r.data.totalCitas === 0, 'B no cuenta las citas de A');
+  esperar(await request('GET', '/reportes/abogados-mas-solicitados', null, a.token), 403, 'ranking de abogados solo para admin');
+
+  r = await request('DELETE', base, null, a.token);
+  esperar(r, 200, 'A cancela su cita');
+
+  console.log('\n--- responsable del cliente ---');
+  esperar(await request('POST', '/citas', { ...nueva, hora: '10:00', abogadoId: b.id }, admin), 400, 'el admin agenda a B con un cliente de A');
+  r = await request('POST', '/clientes', { nombreCompleto: 'ZZ-CHECK sin responsable' }, admin);
+  const libreId = r.data && r.data.id;
+  if (!libreId) throw new Error(`No se pudo crear el cliente sin responsable (${r.status})`);
+  creados.clientes.push(libreId);
+  r = await request('POST', '/citas', { ...nueva, clienteId: libreId, hora: '11:00', abogadoId: b.id }, admin);
+  esperar(r, 201, 'el admin agenda a B con un cliente sin responsable');
+  const citaB = r.data && r.data.id;
+  r = await request('GET', `/clientes/${libreId}`, null, b.token);
+  ok(r.status === 200 && r.data.abogadoId === b.id, 'el cliente queda a cargo de B');
+  if (citaB) {
+    esperar(await request('PUT', `/citas/${citaB}`, { abogadoId: a.id }, admin), 400, 'el admin pasa la cita a A sin reasignar el cliente');
+  }
+});

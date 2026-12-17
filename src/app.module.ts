@@ -1,7 +1,7 @@
-import { Module } from "@nestjs/common";
+import { ClassSerializerInterceptor, Module } from "@nestjs/common";
 import { ConfigModule, ConfigService } from "@nestjs/config";
 import { TypeOrmModule } from "@nestjs/typeorm";
-import { APP_GUARD } from "@nestjs/core";
+import { APP_GUARD, APP_INTERCEPTOR, Reflector } from "@nestjs/core";
 
 // Config
 import { getDatabaseConfig } from "./config/database.config";
@@ -54,6 +54,13 @@ import { RolesGuard } from "./auth/guards/roles.guard";
     CasosModule,
   ],
   providers: [
+    // Aplica @Exclude() de las entidades a todas las respuestas
+    {
+      provide: APP_INTERCEPTOR,
+      useFactory: (reflector: Reflector) =>
+        new ClassSerializerInterceptor(reflector),
+      inject: [Reflector],
+    },
     // Guards globales
     {
       provide: APP_GUARD,

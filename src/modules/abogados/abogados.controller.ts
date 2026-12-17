@@ -8,7 +8,8 @@ import {
   Put,
   Query,
 } from "@nestjs/common";
-import { Roles } from "../../auth/decorators/auth.decorators";
+import { AuthUser } from "../../auth/auth.types";
+import { CurrentUser, Roles } from "../../auth/decorators/auth.decorators";
 import { parseOptionalBoolean } from "../../common/utils/parse-optional-boolean";
 import { Abogado } from "../../entities/abogado.entity";
 import { AbogadosService } from "./abogados.service";
@@ -33,8 +34,11 @@ export class AbogadosController {
   }
 
   @Get(":id")
-  findOne(@Param("id") id: string): Promise<Abogado> {
-    return this.abogadosService.findOne(id);
+  findOne(
+    @Param("id") id: string,
+    @CurrentUser() user: AuthUser,
+  ): Promise<Abogado> {
+    return this.abogadosService.findOneVisible(id, user);
   }
 
   @Put(":id")

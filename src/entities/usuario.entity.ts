@@ -39,9 +39,11 @@ export class Usuario {
     name: "reset_password_token",
     nullable: true,
   })
+  @Exclude()
   resetPasswordToken: string | null;
 
   @Column({ type: "timestamp", name: "reset_password_expires", nullable: true })
+  @Exclude()
   resetPasswordExpires: Date | null;
 
   @CreateDateColumn({ name: "created_at" })

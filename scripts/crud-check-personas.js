@@ -88,7 +88,9 @@ async function probarClientes(adminToken, abogadoToken) {
     ok(r.status === 200 && r.data && r.data.nombreCompleto === 'ZZ-CHECK cliente editado', `PUT como abogado -> 200 y cambia el nombre (obtenido ${r.status})`);
   } finally {
     r = await request('DELETE', `${base}/${id}`, null, abogadoToken);
-    ok(r.status === 200, `DELETE como abogado -> 200 (obtenido ${r.status})`);
+    ok(r.status === 403, `DELETE como abogado -> 403 (obtenido ${r.status})`);
+    r = await request('DELETE', `${base}/${id}`, null, adminToken);
+    ok(r.status === 200, `DELETE como admin -> 200 (obtenido ${r.status})`);
     r = await request('GET', `${base}/${id}`, null, adminToken);
     ok(r.status === 404 && mensajeDe(r) === `Cliente con ID ${id} no encontrado`, `GET tras borrar -> 404 con su mensaje (obtenido ${r.status})`);
   }
@@ -212,6 +214,11 @@ async function main() {
   const userId = r.data && r.data.id;
   ok(r.status === 201 && !!userId, `crear usuario abogado temporal -> 201 (obtenido ${r.status})`);
 
+  // Sin perfil vinculado, un usuario abogado no puede operar con clientes
+  const perfil = await request('POST', '/abogados', { nombre: 'ZZ-CHECK perfil', usuarioId: userId }, adminToken);
+  const perfilId = perfil.data && perfil.data.id;
+  ok(perfil.status === 201 && !!perfilId, `crear perfil de abogado vinculado -> 201 (obtenido ${perfil.status})`);
+
   try {
     const abogadoToken = userId ? await login({ email, password }) : null;
     ok(!!abogadoToken, 'login del abogado temporal');
@@ -221,6 +228,7 @@ async function main() {
       await probarUsuarios(adminToken, abogadoToken);
     }
   } finally {
+    if (perfilId) await request('DELETE', `/abogados/${perfilId}`, null, adminToken);
     if (userId) await request('DELETE', `/usuarios/${userId}`, null, adminToken);
   }
 

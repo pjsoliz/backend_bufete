@@ -2,6 +2,7 @@ import {
   IsEnum,
   IsNotEmpty,
   IsOptional,
+  ValidateIf,
   IsString,
   IsUUID,
   Matches,
@@ -43,9 +44,10 @@ export class CreateCasoDto {
   @IsNotEmpty({ message: "El cliente es requerido" })
   clienteId: string;
 
+  /** Obligatorio para el admin; para un abogado se toma del token. */
   @IsUUID("4", { message: "El ID del abogado debe ser un UUID válido" })
-  @IsNotEmpty({ message: "El abogado es requerido" })
-  abogadoId: string;
+  @IsOptional()
+  abogadoId?: string;
 
   @IsUUID("4")
   @IsOptional()
@@ -107,11 +109,11 @@ export class UpdateCasoDto {
   descripcion?: string;
 
   @IsUUID("4")
-  @IsOptional()
+  @ValidateIf((_objeto, valor) => valor !== undefined)
   clienteId?: string;
 
   @IsUUID("4")
-  @IsOptional()
+  @ValidateIf((_objeto, valor) => valor !== undefined)
   abogadoId?: string;
 
   @IsUUID("4")

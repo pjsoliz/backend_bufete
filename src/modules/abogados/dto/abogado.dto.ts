@@ -15,6 +15,11 @@ export class CreateAbogadoDto {
   @MaxLength(255)
   nombre: string;
 
+  /** Cuenta del panel (rol abogado) que entra como este abogado; null la desvincula. */
+  @IsUUID("4")
+  @IsOptional()
+  usuarioId?: string | null;
+
   @IsString()
   @IsOptional()
   @MaxLength(50)
@@ -57,6 +62,10 @@ export class CreateAbogadoDto {
 }
 
 export class UpdateAbogadoDto {
+  @IsUUID("4")
+  @IsOptional()
+  usuarioId?: string | null;
+
   @IsString()
   @IsOptional()
   @MaxLength(255)

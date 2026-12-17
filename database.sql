@@ -92,7 +92,7 @@ CREATE TABLE usuarios (
     nombre_completo VARCHAR(255) NOT NULL,
     email VARCHAR(255) UNIQUE NOT NULL,
     password VARCHAR(255) NOT NULL,
-    rol VARCHAR(20) DEFAULT 'asistente_legal',
+    rol VARCHAR(20) DEFAULT 'abogado' CONSTRAINT usuarios_rol_check CHECK (rol IN ('admin', 'abogado')),
     activo BOOLEAN DEFAULT TRUE,
     ultimo_acceso TIMESTAMP,
     reset_password_token VARCHAR(255),
@@ -142,6 +142,11 @@ CREATE TABLE notificaciones (
     enviado_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Propiedad de datos por abogado (ver migrations/002_propiedad_abogado.sql)
+ALTER TABLE abogados ADD COLUMN usuario_id UUID UNIQUE REFERENCES usuarios(id) ON DELETE SET NULL;
+ALTER TABLE clientes ADD COLUMN abogado_id UUID REFERENCES abogados(id) ON DELETE SET NULL;
+CREATE INDEX idx_clientes_abogado ON clientes(abogado_id);
 
 -- ============================================
 -- ÍNDICES PARA MEJORAR RENDIMIENTO
@@ -206,8 +211,8 @@ INSERT INTO abogados (nombre, especialidad, email, telefono, oficina_id, platafo
 -- ============================================
 
 COMMENT ON TABLE citas IS 'Tabla principal que almacena todas las citas del bufete';
-COMMENT ON TABLE usuarios IS 'Usuarios del panel administrativo (NO incluye abogados)';
-COMMENT ON TABLE abogados IS 'Abogados del bufete (NO tienen acceso al panel)';
+COMMENT ON TABLE usuarios IS 'Usuarios del panel: admin y abogado';
+COMMENT ON TABLE abogados IS 'Abogados del bufete (usuario_id: cuenta con la que entran al panel)';
 COMMENT ON TABLE clientes IS 'Clientes que solicitan citas';
 COMMENT ON TABLE notificaciones IS 'Registro de notificaciones enviadas';
 

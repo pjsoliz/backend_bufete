@@ -11,4 +11,6 @@ export interface AuthUser {
   email: string;
   nombreCompleto: string;
   rol: string;
+  /** Abogado vinculado a la cuenta (null para el admin o si aún no se vinculó). */
+  abogadoId: string | null;
 }

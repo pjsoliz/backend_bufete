@@ -4,6 +4,7 @@ import {
   IsString,
   IsEnum,
   IsOptional,
+  ValidateIf,
   Matches,
 } from "class-validator";
 import { ESTADOS_CITA, URGENCIAS, ORIGENES_CITA } from "../citas.constants";
@@ -13,9 +14,10 @@ export class CreateCitaDto {
   @IsNotEmpty({ message: "El cliente es requerido" })
   clienteId: string;
 
+  /** Obligatorio para el admin; para un abogado se toma del token. */
   @IsUUID("4", { message: "El ID del abogado debe ser un UUID válido" })
-  @IsNotEmpty({ message: "El abogado es requerido" })
-  abogadoId: string;
+  @IsOptional()
+  abogadoId?: string;
 
   @IsUUID("4", { message: "El ID del área de derecho debe ser un UUID válido" })
   @IsNotEmpty({ message: "El área de derecho es requerida" })
@@ -76,7 +78,7 @@ export class CreateCitaDto {
 
 export class UpdateCitaDto {
   @IsUUID("4")
-  @IsOptional()
+  @ValidateIf((_objeto, valor) => valor !== undefined)
   abogadoId?: string;
 
   @IsUUID("4")

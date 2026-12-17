@@ -33,6 +33,10 @@ export class Cliente {
   })
   userIdPlataforma: string;
 
+  /** Abogado responsable: solo él (y el admin) ven al cliente. */
+  @Column({ type: "uuid", name: "abogado_id", nullable: true })
+  abogadoId: string | null;
+
   @CreateDateColumn({ name: "created_at" })
   createdAt: Date;
 

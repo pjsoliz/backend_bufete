@@ -1,0 +1,122 @@
+/**
+ * Utilidades compartidas por los crud-check de aislamiento: peticiones, comprobaciones
+ * y dos abogados temporales (usuario + perfil vinculado).
+ */
+const http = require('http');
+
+const BASE_URL = process.env.API_BASE_URL || 'http://localhost:3000/api';
+const ADMIN = {
+  email: process.env.SMOKE_EMAIL || 'admin@bufete.com',
+  password: process.env.SMOKE_PASSWORD || 'admin123',
+};
+
+function request(method, endpoint, body, token) {
+  return new Promise((resolve, reject) => {
+    const url = new URL(BASE_URL + endpoint);
+    const payload = body ? JSON.stringify(body) : null;
+    const headers = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    if (payload) headers['Content-Length'] = Buffer.byteLength(payload);
+    const req = http.request(
+      { hostname: url.hostname, port: url.port, path: url.pathname + url.search, method, headers },
+      (res) => {
+        let raw = '';
+        res.on('data', (c) => (raw += c));
+        res.on('end', () => {
+          let data = null;
+          try {
+            data = raw ? JSON.parse(raw) : null;
+          } catch {
+            data = raw;
+          }
+          resolve({ status: res.statusCode, data });
+        });
+      },
+    );
+    req.on('error', reject);
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
+let fallos = 0;
+function ok(condicion, mensaje) {
+  console.log(`${condicion ? '✅' : '❌'} ${mensaje}`);
+  if (!condicion) fallos++;
+}
+
+function esperar(r, status, mensaje) {
+  ok(r.status === status, `${mensaje} -> ${status} (obtenido ${r.status})`);
+}
+
+const incluye = (r, id) => Array.isArray(r.data) && r.data.some((x) => x.id === id);
+
+async function login(credenciales) {
+  const r = await request('POST', '/auth/login', credenciales);
+  return r.data && r.data.access_token;
+}
+
+async function crearUsuarioAbogado(adminToken, etiqueta) {
+  const email = `zz.check.${etiqueta}.${Date.now()}@example.com`;
+  const password = 'Check12345';
+  const r = await request(
+    'POST',
+    '/usuarios',
+    { nombreCompleto: `ZZ-CHECK usuario ${etiqueta}`, email, password, rol: 'abogado' },
+    adminToken,
+  );
+  if (r.status !== 201) throw new Error(`No se pudo crear el usuario ${etiqueta} (${r.status})`);
+  return { usuarioId: r.data.id, email, token: await login({ email, password }) };
+}
+
+/** Usuario abogado con su perfil vinculado. Se anota en `creados` para borrarlo al final. */
+async function crearAbogado(adminToken, etiqueta, creados) {
+  const usuario = await crearUsuarioAbogado(adminToken, etiqueta);
+  creados.usuarios.push(usuario.usuarioId);
+  const r = await request(
+    'POST',
+    '/abogados',
+    { nombre: `ZZ-CHECK abogado ${etiqueta}`, email: usuario.email, usuarioId: usuario.usuarioId },
+    adminToken,
+  );
+  if (r.status !== 201) throw new Error(`No se pudo crear el abogado ${etiqueta} (${r.status})`);
+  creados.abogados.push(r.data.id);
+  return { ...usuario, id: r.data.id };
+}
+
+/** El orden importa: borrar un cliente arrastra sus citas y casos, que impiden borrar al abogado. */
+async function limpiar(adminToken, creados) {
+  for (const id of creados.clientes) await request('DELETE', `/clientes/${id}`, null, adminToken);
+  for (const id of creados.abogados) await request('DELETE', `/abogados/${id}`, null, adminToken);
+  for (const id of creados.usuarios) await request('DELETE', `/usuarios/${id}`, null, adminToken);
+}
+
+/** Envuelve el script: inicia sesión como admin, limpia al terminar y fija el código de salida. */
+async function ejecutar(prueba) {
+  const admin = await login(ADMIN);
+  if (!admin) {
+    console.error('❌ No se pudo iniciar sesión como admin');
+    process.exit(1);
+  }
+  const creados = { clientes: [], abogados: [], usuarios: [] };
+  try {
+    await prueba(admin, creados);
+  } catch (e) {
+    console.error('Error fatal:', e.message);
+    fallos++;
+  } finally {
+    await limpiar(admin, creados);
+  }
+  console.log(fallos ? `\n❌ ${fallos} comprobaciones fallaron` : '\n🎉 Todas las comprobaciones pasaron');
+  process.exit(fallos ? 1 : 0);
+}
+
+module.exports = {
+  request,
+  ok,
+  esperar,
+  incluye,
+  crearAbogado,
+  crearUsuarioAbogado,
+  ejecutar,
+};

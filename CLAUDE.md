@@ -10,6 +10,7 @@ Reglas del espacio de trabajo, roles y política de modelos: `../CLAUDE.md`. Pla
 - `src/common/utils/`: utilidades compartidas.
 
 ## Convenciones
+- Alcance por abogado: `alcanceDe(user)` (`src/common/utils/alcance.ts`) en el controlador; el servicio lo recibe como parámetro y responde 404 a lo ajeno. La cuenta se vincula con `abogados.usuario_id`.
 - Controladores delgados; lógica y filtros de propiedad en el servicio. DTOs con `class-validator`.
 - Errores con excepciones HTTP de Nest; registros con `Logger`, nunca `console.*`.
 - Propiedad de datos por abogado: ver `../.claude/rules/roles-y-datos.md`.
@@ -29,6 +30,4 @@ No hay Jest: las pruebas son estos scripts. Todo módulo nuevo trae su `scripts/
 - CORS: en `master` la variable es `FRONTEND_URL`; aquí es `CORS_ORIGIN`. Al fusionar, aceptar ambas o actualizar la variable en Railway.
 
 ## Pendientes conocidos
-- Filtrar clientes/casos/citas por abogado autenticado (hoy no se aplica).
-- Falta `scripts/crud-check-casos.js` y `scripts/crud-check-citas.js`.
 - Scripts sueltos en la raíz (`check_weekends*.js`, `shift_weekends.js`, `test_shift.js`, `generar_hash.js`): decidir si pasan a `scripts/` o se eliminan.

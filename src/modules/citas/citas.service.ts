@@ -6,6 +6,13 @@ import {
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Repository } from "typeorm";
+import { asegurarAbogadoActivo } from "../../common/utils/asegurar-abogado-activo";
+import {
+  asegurarMismoResponsable,
+  asignarSiSinResponsable,
+} from "../../common/utils/cliente-responsable";
+import { Alcance } from "../../common/utils/alcance";
+import { soloDefinidos } from "../../common/utils/solo-definidos";
 import { Cita } from "../../entities/cita.entity";
 import { Cliente } from "../../entities/cliente.entity";
 import { Abogado } from "../../entities/abogado.entity";
@@ -32,7 +39,12 @@ export class CitasService {
     private readonly disponibilidadService: DisponibilidadService,
   ) {}
 
-  async create(createCitaDto: CreateCitaDto): Promise<Cita> {
+  async create(createCitaDto: CreateCitaDto, alcance: Alcance): Promise<Cita> {
+    const abogadoId = alcance ?? createCitaDto.abogadoId;
+    if (!abogadoId) {
+      throw new BadRequestException("El abogado es requerido");
+    }
+
     const { hoyStr, limite60DiasStr } = getFechaHoraBolivia();
 
     if (createCitaDto.fecha < hoyStr) {
@@ -50,12 +62,12 @@ export class CitasService {
     createCitaDto.origen = createCitaDto.origen || "panel_web";
 
     await this.disponibilidadService.validateCitaDisponibilidad(
-      createCitaDto.abogadoId,
+      abogadoId,
       createCitaDto.fecha,
       createCitaDto.hora,
     );
 
-    await this.validateRelaciones(createCitaDto);
+    await this.validateRelaciones(createCitaDto.clienteId, abogadoId, alcance);
 
     const result = await this.citaRepository.query(
       `
@@ -70,7 +82,7 @@ export class CitasService {
     `,
       [
         createCitaDto.clienteId,
-        createCitaDto.abogadoId,
+        abogadoId,
         createCitaDto.areaDerechoId,
         createCitaDto.tipoCasoId,
         createCitaDto.tipoCitaId || null,
@@ -86,11 +98,17 @@ export class CitasService {
       ],
     );
 
+    await asignarSiSinResponsable(
+      this.clienteRepository,
+      createCitaDto.clienteId,
+      abogadoId,
+    );
+
     this.logger.log(`Cita creada exitosamente con ID: ${result[0].id}`);
-    return await this.findOne(result[0].id);
+    return await this.findOne(result[0].id, alcance);
   }
 
-  async findAll(filterDto: FilterCitasDto): Promise<Cita[]> {
+  async findAll(filterDto: FilterCitasDto, alcance: Alcance): Promise<Cita[]> {
     const query = this.citaRepository
       .createQueryBuilder("cita")
       .leftJoinAndSelect("cita.cliente", "cliente")
@@ -112,10 +130,9 @@ export class CitasService {
       query.andWhere("cita.estado = :estado", { estado: filterDto.estado });
     }
 
-    if (filterDto.abogadoId) {
-      query.andWhere("cita.abogadoId = :abogadoId", {
-        abogadoId: filterDto.abogadoId,
-      });
+    const abogadoId = alcance ?? filterDto.abogadoId;
+    if (abogadoId) {
+      query.andWhere("cita.abogadoId = :abogadoId", { abogadoId });
     }
 
     if (filterDto.clienteId) {
@@ -146,9 +163,10 @@ export class CitasService {
     return await query.getMany();
   }
 
-  async findOne(id: string): Promise<Cita> {
+  /** Una cita ajena responde 404 para no revelar que existe. */
+  async findOne(id: string, alcance: Alcance): Promise<Cita> {
     const cita = await this.citaRepository.findOne({
-      where: { id },
+      where: alcance ? { id, abogadoId: alcance } : { id },
       relations: [
         "cliente",
         "abogado",
@@ -168,12 +186,35 @@ export class CitasService {
     return cita;
   }
 
-  async update(id: string, updateCitaDto: UpdateCitaDto): Promise<Cita> {
-    const cita = await this.findOne(id);
+  async update(
+    id: string,
+    updateCitaDto: UpdateCitaDto,
+    alcance: Alcance,
+  ): Promise<Cita> {
+    const cita = await this.findOne(id, alcance);
+    if (
+      alcance &&
+      updateCitaDto.abogadoId &&
+      updateCitaDto.abogadoId !== alcance
+    ) {
+      throw new BadRequestException(
+        "Solo el administrador puede cambiar el abogado de la cita",
+      );
+    }
 
     if (cita.estado === "cancelada" || cita.estado === "completada") {
       throw new BadRequestException(
         "No se puede editar una cita cancelada o completada",
+      );
+    }
+
+    const cambiaAbogado =
+      !!updateCitaDto.abogadoId && updateCitaDto.abogadoId !== cita.abogadoId;
+    if (cambiaAbogado) {
+      asegurarMismoResponsable(cita.cliente, updateCitaDto.abogadoId);
+      await asegurarAbogadoActivo(
+        this.abogadoRepository,
+        updateCitaDto.abogadoId,
       );
     }
 
@@ -190,16 +231,28 @@ export class CitasService {
       );
     }
 
-    Object.assign(cita, updateCitaDto);
-    return await this.citaRepository.save(cita);
+    // update() y no save(): con las relaciones cargadas, save() ignora el cambio de ids
+    const cambios = soloDefinidos(updateCitaDto);
+    if (Object.keys(cambios).length > 0) {
+      await this.citaRepository.update(id, cambios);
+    }
+    if (cambiaAbogado) {
+      await asignarSiSinResponsable(
+        this.clienteRepository,
+        cita.clienteId,
+        updateCitaDto.abogadoId,
+      );
+    }
+    return await this.findOne(id, alcance);
   }
 
   async updateEstado(
     id: string,
     updateEstadoDto: UpdateEstadoCitaDto,
+    alcance: Alcance,
     usuarioId?: string,
   ): Promise<Cita> {
-    const cita = await this.findOne(id);
+    const cita = await this.findOne(id, alcance);
 
     cita.estado = updateEstadoDto.estado;
 
@@ -214,8 +267,12 @@ export class CitasService {
     return await this.citaRepository.save(cita);
   }
 
-  async remove(id: string, usuarioId?: string): Promise<{ message: string }> {
-    const cita = await this.findOne(id);
+  async remove(
+    id: string,
+    alcance: Alcance,
+    usuarioId?: string,
+  ): Promise<{ message: string }> {
+    const cita = await this.findOne(id, alcance);
 
     if (cita.estado === "completada") {
       throw new BadRequestException("No se puede cancelar una cita completada");
@@ -231,7 +288,10 @@ export class CitasService {
     return { message: "Cita cancelada exitosamente" };
   }
 
-  async findByAbogado(abogadoId: string): Promise<Cita[]> {
+  async findByAbogado(abogadoId: string, alcance: Alcance): Promise<Cita[]> {
+    if (alcance && abogadoId !== alcance) {
+      throw new NotFoundException("Abogado no encontrado");
+    }
     return await this.citaRepository.find({
       where: { abogadoId },
       relations: ["cliente", "areaDerecho", "tipoCaso", "tipoCita", "oficina"],
@@ -239,9 +299,12 @@ export class CitasService {
     });
   }
 
-  async findByCliente(clienteId: string): Promise<Cita[]> {
+  async findByCliente(clienteId: string, alcance: Alcance): Promise<Cita[]> {
+    if (alcance) {
+      await this.asegurarClientePropio(clienteId, alcance);
+    }
     return await this.citaRepository.find({
-      where: { clienteId },
+      where: alcance ? { clienteId, abogadoId: alcance } : { clienteId },
       relations: ["abogado", "areaDerecho", "tipoCaso", "tipoCita", "oficina"],
       order: { fecha: "DESC", hora: "DESC" },
     });
@@ -289,27 +352,30 @@ export class CitasService {
     return { canceladas: ids.length };
   }
 
-  private async validateRelaciones(
-    createCitaDto: CreateCitaDto,
-  ): Promise<void> {
+  private async asegurarClientePropio(
+    clienteId: string,
+    alcance: Alcance,
+  ): Promise<Cliente> {
     const cliente = await this.clienteRepository.findOne({
-      where: { id: createCitaDto.clienteId },
+      where: alcance
+        ? { id: clienteId, abogadoId: alcance }
+        : { id: clienteId },
     });
 
     if (!cliente) {
       throw new NotFoundException("Cliente no encontrado");
     }
+    return cliente;
+  }
 
-    const abogado = await this.abogadoRepository.findOne({
-      where: { id: createCitaDto.abogadoId },
-    });
+  private async validateRelaciones(
+    clienteId: string,
+    abogadoId: string,
+    alcance: Alcance,
+  ): Promise<void> {
+    const cliente = await this.asegurarClientePropio(clienteId, alcance);
 
-    if (!abogado) {
-      throw new NotFoundException("Abogado no encontrado");
-    }
-
-    if (!abogado.activo) {
-      throw new BadRequestException("El abogado seleccionado no está activo");
-    }
+    await asegurarAbogadoActivo(this.abogadoRepository, abogadoId);
+    asegurarMismoResponsable(cliente, abogadoId);
   }
 }

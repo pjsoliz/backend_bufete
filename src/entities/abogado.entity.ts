@@ -31,6 +31,10 @@ export class Abogado {
   @Column({ type: "uuid", name: "oficina_id", nullable: true })
   oficinaId: string;
 
+  /** Cuenta del panel con la que entra este abogado. */
+  @Column({ type: "uuid", name: "usuario_id", nullable: true, unique: true })
+  usuarioId: string | null;
+
   @Column({
     type: "varchar",
     length: 20,

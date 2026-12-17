@@ -11,6 +11,7 @@ import {
 } from "@nestjs/common";
 import { CurrentUser, Roles } from "../../auth/decorators/auth.decorators";
 import { AuthUser } from "../../auth/auth.types";
+import { alcanceDe } from "../../common/utils/alcance";
 import { CasosService } from "./casos.service";
 import {
   CreateActuacionDto,
@@ -32,17 +33,23 @@ export class CasosController {
     @Body() dto: CreateCasoDto,
     @CurrentUser() user: AuthUser,
   ): Promise<Caso> {
-    return this.casosService.create(dto, user?.id);
+    return this.casosService.create(dto, alcanceDe(user), user.id);
   }
 
   @Get()
-  findAll(@Query() filterDto: FilterCasosDto): Promise<Caso[]> {
-    return this.casosService.findAll(filterDto);
+  findAll(
+    @Query() filterDto: FilterCasosDto,
+    @CurrentUser() user: AuthUser,
+  ): Promise<Caso[]> {
+    return this.casosService.findAll(filterDto, alcanceDe(user));
   }
 
   @Get(":id")
-  findOne(@Param("id") id: string): Promise<Caso> {
-    return this.casosService.findOne(id);
+  findOne(
+    @Param("id") id: string,
+    @CurrentUser() user: AuthUser,
+  ): Promise<Caso> {
+    return this.casosService.findOne(id, alcanceDe(user));
   }
 
   @Put(":id")
@@ -51,7 +58,7 @@ export class CasosController {
     @Body() dto: UpdateCasoDto,
     @CurrentUser() user: AuthUser,
   ): Promise<Caso> {
-    return this.casosService.update(id, dto, user?.id);
+    return this.casosService.update(id, dto, alcanceDe(user), user.id);
   }
 
   @Patch(":id/estado")
@@ -60,7 +67,7 @@ export class CasosController {
     @Body() dto: UpdateEstadoCasoDto,
     @CurrentUser() user: AuthUser,
   ): Promise<Caso> {
-    return this.casosService.updateEstado(id, dto, user?.id);
+    return this.casosService.updateEstado(id, dto, alcanceDe(user), user.id);
   }
 
   @Post(":id/actuaciones")
@@ -69,10 +76,11 @@ export class CasosController {
     @Body() dto: CreateActuacionDto,
     @CurrentUser() user: AuthUser,
   ): Promise<CasoActuacion> {
-    return this.casosService.addActuacion(id, dto, user?.id);
+    return this.casosService.addActuacion(id, dto, alcanceDe(user), user.id);
   }
 
   @Delete(":id")
+  @Roles("admin")
   remove(@Param("id") id: string): Promise<{ message: string }> {
     return this.casosService.remove(id);
   }

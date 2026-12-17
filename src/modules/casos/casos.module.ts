@@ -5,6 +5,7 @@ import { CasoDocumento } from "../../entities/caso-documento.entity";
 import { CasoActuacion } from "../../entities/caso-actuacion.entity";
 import { Cliente } from "../../entities/cliente.entity";
 import { Abogado } from "../../entities/abogado.entity";
+import { Cita } from "../../entities/cita.entity";
 import { CasosController } from "./casos.controller";
 import { CasosService } from "./casos.service";
 
@@ -16,6 +17,7 @@ import { CasosService } from "./casos.service";
       CasoActuacion,
       Cliente,
       Abogado,
+      Cita,
     ]),
   ],
   controllers: [CasosController],

@@ -5,10 +5,18 @@ import {
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Repository } from "typeorm";
+import { asegurarAbogadoActivo } from "../../common/utils/asegurar-abogado-activo";
+import {
+  asegurarMismoResponsable,
+  asignarSiSinResponsable,
+} from "../../common/utils/cliente-responsable";
+import { Alcance } from "../../common/utils/alcance";
+import { soloDefinidos } from "../../common/utils/solo-definidos";
 import { Caso } from "../../entities/caso.entity";
 import { CasoActuacion } from "../../entities/caso-actuacion.entity";
 import { Cliente } from "../../entities/cliente.entity";
 import { Abogado } from "../../entities/abogado.entity";
+import { Cita } from "../../entities/cita.entity";
 import {
   CreateActuacionDto,
   CreateCasoDto,
@@ -28,6 +36,8 @@ export class CasosService {
     private readonly clienteRepository: Repository<Cliente>,
     @InjectRepository(Abogado)
     private readonly abogadoRepository: Repository<Abogado>,
+    @InjectRepository(Cita)
+    private readonly citaRepository: Repository<Cita>,
   ) {}
 
   private async generarCodigoCaso(): Promise<string> {
@@ -37,19 +47,21 @@ export class CasosService {
     return `CASO-${year}-${correlativo}`;
   }
 
-  async create(dto: CreateCasoDto, usuarioId?: string): Promise<Caso> {
-    const cliente = await this.clienteRepository.findOne({
-      where: { id: dto.clienteId },
-    });
-    if (!cliente) throw new NotFoundException("Cliente no encontrado");
+  async create(
+    dto: CreateCasoDto,
+    alcance: Alcance,
+    usuarioId?: string,
+  ): Promise<Caso> {
+    const abogadoId = alcance ?? dto.abogadoId;
+    if (!abogadoId) throw new BadRequestException("El abogado es requerido");
 
-    const abogado = await this.abogadoRepository.findOne({
-      where: { id: dto.abogadoId },
-    });
-    if (!abogado) throw new NotFoundException("Abogado no encontrado");
-    if (!abogado.activo) {
-      throw new BadRequestException("El abogado seleccionado no está activo");
+    const cliente = await this.buscarCliente(dto.clienteId, alcance);
+    asegurarMismoResponsable(cliente, abogadoId);
+    if (dto.citaOrigenId) {
+      await this.asegurarCitaOrigen(dto.citaOrigenId, dto.clienteId, abogadoId);
     }
+
+    await asegurarAbogadoActivo(this.abogadoRepository, abogadoId);
 
     const codigoCaso = await this.generarCodigoCaso();
     const hoy = new Date().toISOString().split("T")[0];
@@ -59,7 +71,7 @@ export class CasosService {
       titulo: dto.titulo.trim(),
       descripcion: dto.descripcion?.trim() ?? null,
       clienteId: dto.clienteId,
-      abogadoId: dto.abogadoId,
+      abogadoId,
       areaDerechoId: dto.areaDerechoId ?? null,
       tipoCasoId: dto.tipoCasoId ?? null,
       citaOrigenId: dto.citaOrigenId ?? null,
@@ -74,6 +86,11 @@ export class CasosService {
     });
 
     const guardado = await this.casoRepository.save(caso);
+    await asignarSiSinResponsable(
+      this.clienteRepository,
+      dto.clienteId,
+      abogadoId,
+    );
 
     await this.actuacionRepository.save(
       this.actuacionRepository.create({
@@ -85,10 +102,10 @@ export class CasosService {
       }),
     );
 
-    return this.findOne(guardado.id);
+    return this.findOne(guardado.id, alcance);
   }
 
-  async findAll(filterDto: FilterCasosDto): Promise<Caso[]> {
+  async findAll(filterDto: FilterCasosDto, alcance: Alcance): Promise<Caso[]> {
     const query = this.casoRepository
       .createQueryBuilder("caso")
       .leftJoinAndSelect("caso.cliente", "cliente")
@@ -104,10 +121,9 @@ export class CasosService {
         prioridad: filterDto.prioridad,
       });
     }
-    if (filterDto.abogadoId) {
-      query.andWhere("caso.abogadoId = :abogadoId", {
-        abogadoId: filterDto.abogadoId,
-      });
+    const abogadoId = alcance ?? filterDto.abogadoId;
+    if (abogadoId) {
+      query.andWhere("caso.abogadoId = :abogadoId", { abogadoId });
     }
     if (filterDto.clienteId) {
       query.andWhere("caso.clienteId = :clienteId", {
@@ -125,9 +141,10 @@ export class CasosService {
     return query.getMany();
   }
 
-  async findOne(id: string): Promise<Caso> {
+  /** Un caso ajeno responde 404 para no revelar que existe. */
+  async findOne(id: string, alcance: Alcance): Promise<Caso> {
     const caso = await this.casoRepository.findOne({
-      where: { id },
+      where: alcance ? { id, abogadoId: alcance } : { id },
       relations: [
         "cliente",
         "abogado",
@@ -148,11 +165,38 @@ export class CasosService {
   async update(
     id: string,
     dto: UpdateCasoDto,
+    alcance: Alcance,
     usuarioId?: string,
   ): Promise<Caso> {
-    const caso = await this.findOne(id);
-    Object.assign(caso, dto);
-    await this.casoRepository.save(caso);
+    const caso = await this.findOne(id, alcance);
+    if (alcance && dto.abogadoId && dto.abogadoId !== alcance) {
+      throw new BadRequestException(
+        "Solo el administrador puede cambiar el abogado del caso",
+      );
+    }
+    const clienteId = dto.clienteId ?? caso.clienteId;
+    const abogadoId = dto.abogadoId ?? caso.abogadoId;
+    const cambiaResponsables =
+      clienteId !== caso.clienteId || abogadoId !== caso.abogadoId;
+    if (cambiaResponsables) {
+      const cliente = await this.buscarCliente(clienteId, alcance);
+      asegurarMismoResponsable(cliente, abogadoId);
+    }
+    if (dto.abogadoId && dto.abogadoId !== caso.abogadoId) {
+      await asegurarAbogadoActivo(this.abogadoRepository, dto.abogadoId);
+    }
+    // update() y no save(): con las relaciones cargadas, save() ignora el cambio de ids
+    const cambios = soloDefinidos(dto);
+    if (Object.keys(cambios).length > 0) {
+      await this.casoRepository.update(id, cambios);
+    }
+    if (cambiaResponsables) {
+      await asignarSiSinResponsable(
+        this.clienteRepository,
+        clienteId,
+        abogadoId,
+      );
+    }
 
     await this.actuacionRepository.save(
       this.actuacionRepository.create({
@@ -164,15 +208,16 @@ export class CasosService {
       }),
     );
 
-    return this.findOne(id);
+    return this.findOne(id, alcance);
   }
 
   async updateEstado(
     id: string,
     dto: UpdateEstadoCasoDto,
+    alcance: Alcance,
     usuarioId?: string,
   ): Promise<Caso> {
-    const caso = await this.findOne(id);
+    const caso = await this.findOne(id, alcance);
     const estadoAnterior = caso.estado;
     caso.estado = dto.estado;
     if (dto.etapaProcesal) {
@@ -190,15 +235,16 @@ export class CasosService {
       }),
     );
 
-    return this.findOne(id);
+    return this.findOne(id, alcance);
   }
 
   async addActuacion(
     id: string,
     dto: CreateActuacionDto,
+    alcance: Alcance,
     usuarioId?: string,
   ): Promise<CasoActuacion> {
-    await this.findOne(id);
+    await this.findOne(id, alcance);
     const actuacion = this.actuacionRepository.create({
       casoId: id,
       tipo: dto.tipo,
@@ -210,8 +256,28 @@ export class CasosService {
   }
 
   async remove(id: string): Promise<{ message: string }> {
-    const caso = await this.findOne(id);
+    const caso = await this.findOne(id, undefined);
     await this.casoRepository.remove(caso);
     return { message: "Caso eliminado exitosamente" };
+  }
+
+  private async buscarCliente(id: string, alcance: Alcance): Promise<Cliente> {
+    const cliente = await this.clienteRepository.findOne({
+      where: alcance ? { id, abogadoId: alcance } : { id },
+    });
+    if (!cliente) throw new NotFoundException("Cliente no encontrado");
+    return cliente;
+  }
+
+  /** La cita que origina un caso debe ser del mismo cliente y del mismo abogado. */
+  private async asegurarCitaOrigen(
+    id: string,
+    clienteId: string,
+    abogadoId: string,
+  ): Promise<void> {
+    const cita = await this.citaRepository.findOne({
+      where: { id, clienteId, abogadoId },
+    });
+    if (!cita) throw new NotFoundException("Cita no encontrada");
   }
 }
