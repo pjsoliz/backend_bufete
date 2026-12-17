@@ -8,6 +8,7 @@ import {
   PayloadTooLargeException,
   ServiceUnavailableException,
   UnprocessableEntityException,
+  OnModuleInit,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { InjectRepository } from "@nestjs/typeorm";
@@ -37,6 +38,8 @@ import {
   EntradaMotor,
   MapaSeudonimos,
   SalidaMotor,
+  esClaveDeEdad,
+  prefijoClavesEdad,
   mapaVacio,
 } from "./motor/tipos";
 
@@ -74,7 +77,7 @@ interface Resultado {
 /** El mapa ganó entradas o cambió «no es dato»: los otros documentos del caso quedan desactualizados. */
 function mapaGano(antes: MapaSeudonimos, despues: MapaSeudonimos): boolean {
   const propia = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
-  if (Object.keys(despues.entradas).some((k) => !propia(antes.entradas, k))) return true;
+  if (Object.keys(despues.entradas).some((k) => !esClaveDeEdad(k) && !propia(antes.entradas, k))) return true;
   const a = new Set(antes.noEsDato);
   const d = new Set(despues.noEsDato);
   return a.size !== d.size || [...d].some((x) => !a.has(x));
@@ -83,7 +86,7 @@ function mapaGano(antes: MapaSeudonimos, despues: MapaSeudonimos): boolean {
 type Ids = { documentoId: string; casoId: string; usuarioId: string };
 
 @Injectable()
-export class AnonimizacionService {
+export class AnonimizacionService implements OnModuleInit {
   private readonly logger = new Logger(AnonimizacionService.name);
 
   constructor(
@@ -98,6 +101,25 @@ export class AnonimizacionService {
     @InjectRepository(Usuario)
     private readonly usuarioRepository: Repository<Usuario>,
   ) {}
+
+  onModuleInit(): void {
+    this.documentos.registrarAlEliminar((casoId, documentoId) => this.podarEdades(casoId, documentoId));
+  }
+
+  /** Quita del mapa del caso las claves de edad del documento borrado (en una transacción, con el mapa bloqueado). */
+  private async podarEdades(casoId: string, documentoId: string): Promise<void> {
+    const clave = this.clave();
+    const prefijo = prefijoClavesEdad(documentoId);
+    await this.dataSource.transaction(async (em) => {
+      const fila = await em.findOne(CasoSeudonimos, { where: { casoId }, lock: { mode: "pessimistic_write" } });
+      if (!fila) return;
+      const mapa = this.leerMapa(fila, clave);
+      const sobran = Object.keys(mapa.entradas).filter((k) => k.startsWith(prefijo));
+      if (sobran.length === 0) return;
+      for (const k of sobran) delete mapa.entradas[k];
+      await this.guardarMapa(em, fila, mapa, clave);
+    });
+  }
 
   /** Sin clave configurada las rutas de anonimización responden 503 y el resto del backend sigue funcionando. */
   private clave(): Buffer {
@@ -140,6 +162,7 @@ export class AnonimizacionService {
           : { agregar: [], quitar: [] };
         const salida = await this.motor({
           texto,
+          documentoId,
           nombresConocidos: l.nombres,
           mapa: l.mapa,
           ajustes,
@@ -205,6 +228,7 @@ export class AnonimizacionService {
         if (!l.previa) throw new NotFoundException("La anonimización aún no se generó");
         const plan = this.planificarAjustes(texto, l.previa, l.mapa, agregar, quitar);
         const entrada = (): EntradaMotor => ({
+          documentoId,
           texto,
           nombresConocidos: l.nombres,
           mapa: { ...plan.mapa, noEsDato: [...plan.noEsDato] },
@@ -280,6 +304,7 @@ export class AnonimizacionService {
     const fila = await this.dataSource.manager.findOne(CasoSeudonimos, { where: { casoId } });
     const salida = await this.motor({
       texto: doc.textoExtraido,
+      documentoId,
       nombresConocidos: await this.nombresConocidos(this.dataSource.manager, casoId),
       mapa: fila ? this.leerMapa(fila, clave) : mapaVacio(),
       ajustes: previa?.ajustes ? (previa.ajustes as Ajustes) : { agregar: [], quitar: [] },
@@ -300,6 +325,7 @@ export class AnonimizacionService {
     if (fila) {
       const mapa = this.leerMapa(fila, clave);
       for (const [k, seudonimo] of Object.entries(mapa.entradas)) {
+        if (esClaveDeEdad(k)) continue;
         const valor = k.slice(k.indexOf("|") + 1);
         const previo = normalizado.get(seudonimo);
         if (previo === undefined || valor.length > previo.length) normalizado.set(seudonimo, valor);

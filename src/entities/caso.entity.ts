@@ -31,8 +31,9 @@ export class Caso {
   @Column({ type: "text", nullable: true })
   descripcion: string | null;
 
-  @Column({ type: "uuid", name: "cliente_id" })
-  clienteId: string;
+  /** NULL solo mientras el caso es una admisión (estado `admision`). */
+  @Column({ type: "uuid", name: "cliente_id", nullable: true })
+  clienteId: string | null;
 
   @Column({ type: "uuid", name: "abogado_id" })
   abogadoId: string;
@@ -85,9 +86,9 @@ export class Caso {
   @UpdateDateColumn({ name: "updated_at" })
   updatedAt: Date;
 
-  @ManyToOne(() => Cliente)
+  @ManyToOne(() => Cliente, { nullable: true })
   @JoinColumn({ name: "cliente_id" })
-  cliente: Cliente;
+  cliente: Cliente | null;
 
   @ManyToOne(() => Abogado)
   @JoinColumn({ name: "abogado_id" })

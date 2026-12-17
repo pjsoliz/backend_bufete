@@ -241,6 +241,7 @@ export function anonimizar(entrada: EntradaMotor): SalidaMotor {
     tn,
     bloqueado: marcarToponimos(tn),
     nombresConocidos: entrada.nombresConocidos,
+    documentoId: entrada.documentoId,
   };
   const noEsDato = new Set(mapa.noEsDato);
   const quitar = entrada.ajustes?.quitar ?? [];

@@ -95,9 +95,11 @@ ejecutar(async (admin, creados) => {
     const docPendiente = await subir('pendiente.txt', TEXTO_PENDIENTE);
     const docSinAnon = await subir('sin-anonimizar.txt', 'Texto sin anonimizar todavía.\n');
     const docDesact = await subir('desactualizado.txt', 'Documento que cambiará después de revisarlo.\n');
+    // La edad de un menor lleva un seudónimo estable entre recálculos: si no, la guardia respondería documento_desactualizado.
+    const docEdad = await subir('edades.txt', 'Demanda de asistencia familiar. La menor Lucía Zambrana Cori, de 9 años de edad, vive con su madre. El plazo para apelar es de 8 años según la norma citada.\n');
     // Más de 200 000 caracteres de texto sin datos personales: solo sirve para probar el 413 por tamaño.
     const docGrande = await subir('grande.txt', 'Se solicita audiencia de conciliacion. '.repeat(5400));
-    if (![docOk, docRiesgo, docPendiente, docSinAnon, docDesact, docGrande].every(Boolean)) return;
+    if (![docOk, docRiesgo, docPendiente, docSinAnon, docDesact, docEdad, docGrande].every(Boolean)) return;
     const an = (id) => `${baseDoc}/${id}/anonimizacion`;
 
     console.log('\n--- Preparación: anonimizar y revisar ---');
@@ -107,12 +109,12 @@ ejecutar(async (admin, creados) => {
       error.codigoSalida = 2;
       throw error;
     }
-    for (const id of [docRiesgo, docPendiente, docDesact]) {
+    for (const id of [docRiesgo, docPendiente, docDesact, docEdad]) {
       esperar(await request('POST', an(id), null, a.token), 201, 'anonimiza un documento');
     }
     // Regenerar un documento puede devolver a borrador a los revisados: se revisa al final, en orden.
     esperar(await request('POST', an(docGrande), null, a.token), 201, 'anonimiza el documento grande');
-    for (const id of [docOk, docRiesgo, docDesact, docGrande]) {
+    for (const id of [docOk, docRiesgo, docDesact, docEdad, docGrande]) {
       const g = await request('POST', an(id), null, a.token);
       esperar(await request('POST', `${an(id)}/revisar`, { version: g.data.version }, a.token), 200, 'revisa un documento');
     }
@@ -180,6 +182,15 @@ ejecutar(async (admin, creados) => {
     ok(Array.isArray(final.advertencias) && final.advertencias.length === 0, 'tarea normal: advertencias vacías');
     const enviadosBd = sql(`SELECT array_length(seudonimos_enviados, 1) FROM ia_tareas WHERE id = '${creada.id}'`);
     if (enviadosBd) ok(Number(enviadosBd[0][0]) > 0, 'la tarea guarda los seudónimos enviados (seudonimos_enviados)');
+
+    console.log('\n--- Edad de un menor: la guardia no la ve como cambio ---');
+    r = await request('GET', an(docEdad), null, a.token);
+    const textoEdad = (r.data && r.data.textoAnonimo) || '';
+    ok(!/9 años/.test(textoEdad) && /8 años/.test(textoEdad), 'la edad «9 años» se anonimiza y «plazo de 8 años» se conserva');
+    r = await request('POST', base, { agente: 'resumen', documentoIds: [docEdad] }, a.token);
+    esperar(r, 202, 'documento con edad de menor: la guardia lo acepta');
+    const finalEdad = r.data && (await esperarFinal(base, r.data.id, a.token, 30000));
+    ok(finalEdad && finalEdad.estado === 'completada', `la tarea con edades termina completada (${finalEdad && finalEdad.estado}${finalEdad && finalEdad.errorCodigo ? ' ' + finalEdad.errorCodigo : ''})`);
 
     console.log('\n--- Aislamiento del resultado ---');
     esperar(await request('GET', `${base}/${creada.id}`, null, b.token), 404, 'B no puede ver la tarea de A');
@@ -302,7 +313,15 @@ ejecutar(async (admin, creados) => {
       ok(validarEsquema({ ...valido, constructor: 1 }, esquema).length > 0 && validarEsquema({ ...valido, prototype: 1 }, esquema).length > 0, 'validador: rechaza constructor y prototype');
       ok(validarEsquema({ ...valido, hechos: Array(21).fill('a') }, esquema).length > 0, 'validador: maxItems (más de 20 hechos)');
       ok(validarEsquema({ ...valido, pretension: 'x'.repeat(2001) }, esquema).length > 0, 'validador: maxLength (texto de más de 2000)');
-      ok(validarEsquema({}, { type: 'number' }).length > 0, 'validador: un tipo desconocido en el esquema es un error');
+      ok(validarEsquema({}, { type: 'boolean' }).length > 0, 'validador: un tipo desconocido en el esquema es un error');
+      const unionNula = { type: ['string', 'null'], maxLength: 3 };
+      ok(validarEsquema(null, unionNula).length === 0 && validarEsquema('abc', unionNula).length === 0, 'validador: unión de tipos (texto o null)');
+      ok(validarEsquema(5, unionNula).length > 0 && validarEsquema('abcd', unionNula).length > 0, 'validador: la unión rechaza otros tipos y respeta maxLength');
+      const numero = { type: 'number', minimum: 0, maximum: 1 };
+      ok(validarEsquema(0.5, numero).length === 0 && validarEsquema(2, numero).length > 0 && validarEsquema('0.5', numero).length > 0 && validarEsquema(NaN, numero).length > 0, 'validador: number con mínimo y máximo (rechaza texto y NaN)');
+      const enumerado = { type: 'string', enum: ['baja', 'alta'] };
+      ok(validarEsquema('alta', enumerado).length === 0 && validarEsquema('otra', enumerado).length > 0, 'validador: enum');
+      ok(validarEsquema(null, { type: 'object', required: ['x'], properties: { x: { type: 'string' } } }).length > 0, 'validador: null no es un objeto');
       const re = rehidratar(
         JSON.parse('{"t":"[PERSONA_1] y [PERSONA_2]","__proto__":{"x":1},"constructor":"y"}'),
         new Map([['[PERSONA_1]', 'Real Uno'], ['[PERSONA_2]', 'Real Dos']]),

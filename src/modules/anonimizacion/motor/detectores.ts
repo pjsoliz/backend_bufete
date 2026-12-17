@@ -6,7 +6,14 @@ import {
   TOPONIMOS,
 } from "./diccionarios";
 import { escaparRegExp, normalizarValor } from "./normalizar";
-import { Candidato, Categoria, Contexto, MapaSeudonimos } from "./tipos";
+import {
+  Candidato,
+  Categoria,
+  Contexto,
+  MARCA_EDAD,
+  MapaSeudonimos,
+  esClaveDeEdad,
+} from "./tipos";
 
 /** Prioridad en empates de longitud: menor número gana. */
 export const P = {
@@ -157,6 +164,16 @@ export function detectarCausas(ctx: Contexto): Candidato[] {
   for (const m of ctx.tn.matchAll(re)) {
     const num = m.groups?.num ?? "";
     if (num.length < 3) continue;
+    const fin = m.index + m[0].length;
+    salida.push(candidato(fin - num.length, fin, "CAUSA", P.causa));
+  }
+  // «causa 1234/2023» sin «Nº»: solo con forma número/año (evita «causa 5 días»).
+  const sinNum = new RegExp(
+    `${IZQ}causa\\s{0,5}[:.]?\\s{0,5}(?<num>\\d{1,8}/(?:19|20)\\d{2})${DER}`,
+    "gu",
+  );
+  for (const m of ctx.tn.matchAll(sinNum)) {
+    const num = m.groups?.num ?? "";
     const fin = m.index + m[0].length;
     salida.push(candidato(fin - num.length, fin, "CAUSA", P.causa));
   }
@@ -419,11 +436,19 @@ export function detectarMenores(ctx: Contexto): Candidato[] {
       const edad = EDAD.exec(resto);
       if (edad) {
         const inicioEdad = lectura.fin + edad[0].indexOf(edad[1]);
-        // La edad no entra al mapa del caso: «plazo de 8 años» en otro documento no debe reemplazarse.
-        salida.push({
-          ...candidato(inicioEdad, lectura.fin + edad[0].length, "MENOR", P.menor),
-          sinMapa: true,
-        });
+        // «plazo de 8 años» en otro sitio no debe reemplazarse: la clave se liga al documento y la posición
+        // (estable entre recálculos) y `detectarDelMapa` no la busca como valor. Sin documento: número propio.
+        const base = candidato(inicioEdad, lectura.fin + edad[0].length, "MENOR", P.menor);
+        // La clave solo es fiable si la normalización conservó las posiciones y ahí está de verdad la cifra.
+        const posicionesFiables =
+          ctx.tn.length === ctx.texto.length &&
+          /^\d{1,2}$/.test(ctx.texto.slice(inicioEdad, inicioEdad + edad[1].length));
+        const clave = ctx.documentoId ? `MENOR${MARCA_EDAD}${ctx.documentoId}:${inicioEdad}` : null;
+        salida.push(
+          clave !== null && posicionesFiables && esClaveDeEdad(clave)
+            ? { ...base, clave }
+            : { ...base, sinMapa: true },
+        );
       }
       const union = /^[ \t]*(?:,|\by\b|\be\b)[ \t]*/.exec(resto);
       if (!union) break;
@@ -592,6 +617,7 @@ export function detectarAliasesDePersonas(
 export function detectarDelMapa(ctx: Contexto, mapa: MapaSeudonimos): Candidato[] {
   const porValor = new Map<string, string>();
   for (const clave of Object.keys(mapa.entradas)) {
+    if (esClaveDeEdad(clave)) continue;
     const valor = clave.slice(clave.indexOf("|") + 1);
     if (valor && !porValor.has(valor)) porValor.set(valor, clave);
   }

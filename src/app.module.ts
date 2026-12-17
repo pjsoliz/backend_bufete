@@ -22,6 +22,7 @@ import { CasosModule } from "./modules/casos/casos.module";
 import { DocumentosModule } from "./modules/documentos/documentos.module";
 import { AnonimizacionModule } from "./modules/anonimizacion/anonimizacion.module";
 import { IaModule } from "./modules/ia/ia.module";
+import { AdmisionesModule } from "./modules/admisiones/admisiones.module";
 import { NormasModule } from "./modules/normas/normas.module";
 
 // Guards
@@ -59,6 +60,7 @@ import { RolesGuard } from "./auth/guards/roles.guard";
     DocumentosModule,
     AnonimizacionModule,
     IaModule,
+    AdmisionesModule,
     NormasModule,
   ],
   providers: [

@@ -5,7 +5,9 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { QueryFailedError, Repository } from "typeorm";
+import { EntityManager, QueryFailedError, Repository } from "typeorm";
+import { QueryDeepPartialEntity } from "typeorm/query-builder/QueryPartialEntity";
+import { ESTADO_ADMISION, SIN_ADMISIONES } from "../../common/utils/admision";
 import { getFechaHoraBolivia } from "../citas/citas.constants";
 import { asegurarAbogadoActivo } from "../../common/utils/asegurar-abogado-activo";
 import { borrarArchivosDeCasos } from "../../common/utils/almacenamiento-documentos";
@@ -51,11 +53,11 @@ export class CasosService {
    * Siguiente código CASO-AAAA-NNNN del año en curso (Bolivia), a partir del mayor
    * correlativo existente. Contar filas fallaba al borrar casos (código repetido).
    */
-  private async generarCodigoCaso(): Promise<string> {
+  async generarCodigoCaso(manager?: EntityManager): Promise<string> {
     const anio = getFechaHoraBolivia().hoyStr.slice(0, 4);
     const prefijo = `CASO-${anio}-`;
-    const fila = await this.casoRepository
-      .createQueryBuilder("caso")
+    const fila = await (manager ?? this.casoRepository.manager)
+      .createQueryBuilder(Caso, "caso")
       .select(
         "MAX(CAST(SUBSTRING(caso.codigoCaso FROM :patron) AS INTEGER))",
         "maximo",
@@ -65,6 +67,48 @@ export class CasosService {
       .getRawOne<{ maximo: number | string | null }>();
     const siguiente = Number(fila?.maximo ?? 0) + 1;
     return `${prefijo}${String(siguiente).padStart(4, "0")}`;
+  }
+
+  /** Violación de la unicidad de `codigo_caso` (otra alta simultánea tomó el mismo código). */
+  private esCodigoRepetido(error: unknown): boolean {
+    const driver = (
+      error instanceof QueryFailedError ? error.driverError : undefined
+    ) as { code?: string; constraint?: string; detail?: string } | undefined;
+    return (
+      driver?.code === "23505" &&
+      `${driver.constraint ?? ""} ${driver.detail ?? ""}`
+        .toLowerCase()
+        .includes("codigo_caso")
+    );
+  }
+
+  /**
+   * Da su código definitivo CASO-AAAA-NNNN a un caso ya guardado (la admisión al confirmarse) y le aplica `datos`,
+   * dentro de la transacción de `manager`. Cada intento va en un punto de guardado, para poder reintentar tras
+   * una colisión de código sin abortar la transacción; mismo reintento que `guardarConCodigoUnico`.
+   */
+  async asignarCodigoDefinitivo(
+    manager: EntityManager,
+    casoId: string,
+    datos: QueryDeepPartialEntity<Caso>,
+  ): Promise<string> {
+    const INTENTOS = 3;
+    for (let intento = 1; ; intento++) {
+      const codigoCaso = await this.generarCodigoCaso(manager);
+      try {
+        await manager.transaction(async (punto) => {
+          await punto.update(Caso, { id: casoId }, { ...datos, codigoCaso });
+        });
+        return codigoCaso;
+      } catch (error) {
+        if (!this.esCodigoRepetido(error)) throw error;
+        if (intento >= INTENTOS) {
+          throw new ConflictException(
+            "No se pudo asignar un código al caso. Intenta de nuevo.",
+          );
+        }
+      }
+    }
   }
 
   /** Guarda el caso con un código nuevo; reintenta si otro alta simultánea tomó el mismo. */
@@ -79,15 +123,7 @@ export class CasosService {
           this.casoRepository.create({ ...datos, codigoCaso }),
         );
       } catch (error) {
-        const driver = (
-          error instanceof QueryFailedError ? error.driverError : undefined
-        ) as { code?: string; constraint?: string; detail?: string } | undefined;
-        const codigoRepetido =
-          driver?.code === "23505" &&
-          `${driver.constraint ?? ""} ${driver.detail ?? ""}`
-            .toLowerCase()
-            .includes("codigo_caso");
-        if (!codigoRepetido) throw error;
+        if (!this.esCodigoRepetido(error)) throw error;
         if (intento >= INTENTOS) {
           throw new ConflictException(
             "No se pudo asignar un código al caso. Intenta de nuevo.",
@@ -159,7 +195,9 @@ export class CasosService {
       .leftJoinAndSelect("caso.cliente", "cliente")
       .leftJoinAndSelect("caso.abogado", "abogado")
       .leftJoinAndSelect("caso.areaDerecho", "areaDerecho")
-      .leftJoinAndSelect("caso.tipoCaso", "tipoCaso");
+      .leftJoinAndSelect("caso.tipoCaso", "tipoCaso")
+      // Una admisión es un borrador de `/admisiones`: nunca aparece en los casos.
+      .where("caso.estado <> :admision", { admision: ESTADO_ADMISION });
 
     if (filterDto.estado) {
       query.andWhere("caso.estado = :estado", { estado: filterDto.estado });
@@ -192,7 +230,9 @@ export class CasosService {
   /** Un caso ajeno responde 404 para no revelar que existe. */
   async findOne(id: string, alcance: Alcance): Promise<Caso> {
     const caso = await this.casoRepository.findOne({
-      where: alcance ? { id, abogadoId: alcance } : { id },
+      where: alcance
+        ? { id, abogadoId: alcance, estado: SIN_ADMISIONES }
+        : { id, estado: SIN_ADMISIONES },
       relations: [
         "cliente",
         "abogado",

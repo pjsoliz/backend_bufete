@@ -72,6 +72,13 @@ export class DocumentosService {
     private readonly auditoria: AuditoriaDocumentosService,
   ) {}
 
+  /** Quien necesite limpiar algo propio al borrar un documento (p. ej. el mapa de seudónimos) se registra aquí. */
+  private readonly alEliminar: ((casoId: string, documentoId: string) => Promise<void>)[] = [];
+
+  registrarAlEliminar(accion: (casoId: string, documentoId: string) => Promise<void>): void {
+    this.alEliminar.push(accion);
+  }
+
   /** Carpeta de almacenamiento, fuera del repositorio por defecto. */
   private carpetaBase(): string {
     return carpetaDocumentos();
@@ -286,6 +293,13 @@ export class DocumentosService {
     const nombre = doc.nombreArchivo;
     const clave = doc.rutaArchivo;
     await this.documentoRepository.delete(doc.id);
+    for (const accion of this.alEliminar) {
+      try {
+        await accion(casoId, doc.id);
+      } catch {
+        this.logger.warn(`No se pudo limpiar el rastro del documento ${doc.id}`);
+      }
+    }
     if (clave) {
       await unlink(this.rutaAbsoluta(clave)).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== "ENOENT") {

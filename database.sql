@@ -261,6 +261,13 @@ CREATE INDEX IF NOT EXISTS idx_ia_auditoria_usuario_fecha ON ia_auditoria(usuari
 CREATE UNIQUE INDEX IF NOT EXISTS ux_ia_auditoria_ver_resultado
     ON ia_auditoria(tarea_id, usuario_id) WHERE resultado = 'ver_resultado_ia';
 
+-- Admisión: ver migrations/008_admision.sql
+-- Un caso con estado 'admision' no tiene cliente (código provisional ADM-<8 hex>) hasta que se confirma.
+ALTER TABLE casos ALTER COLUMN cliente_id DROP NOT NULL;
+ALTER TABLE casos DROP CONSTRAINT IF EXISTS casos_cliente_o_admision_check;
+ALTER TABLE casos ADD CONSTRAINT casos_cliente_o_admision_check
+    CHECK (cliente_id IS NOT NULL OR estado = 'admision');
+
 CREATE TABLE IF NOT EXISTS normas (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     nombre VARCHAR(200) NOT NULL UNIQUE,

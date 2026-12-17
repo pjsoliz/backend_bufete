@@ -68,6 +68,11 @@ export interface Ajustes {
 
 export interface EntradaMotor {
   texto: string;
+  /**
+   * Documento que se procesa. Con él, la edad de un menor recibe un seudónimo estable entre recálculos
+   * (clave reservada `MENOR|edad@<documentoId>:<inicio>`); sin él, cada pasada numera la edad de nuevo.
+   */
+  documentoId?: string;
   /** Nombres completos que el sistema ya conoce del caso (cliente, abogado). */
   nombresConocidos: string[];
   mapa: MapaSeudonimos;
@@ -92,7 +97,7 @@ export interface Candidato {
   prioridad: number;
   /** Agregado manualmente por el abogado: gana siempre. */
   forzada?: boolean;
-  /** No se registra en el mapa del caso (por ejemplo, la edad de un menor): lleva su propio número de seudónimo. */
+  /** No se registra en el mapa del caso: lleva su propio número de seudónimo (solo la edad de un menor sin `documentoId`). */
   sinMapa?: boolean;
 }
 
@@ -104,6 +109,23 @@ export interface Contexto {
   /** 1 donde hay un topónimo (Santa Cruz, La Paz...) que no debe leerse como nombre. */
   bloqueado: Uint8Array;
   nombresConocidos: string[];
+  documentoId?: string;
+}
+
+/** Marca de las claves reservadas del mapa para la edad de un menor: `MENOR|edad@<documentoId>:<inicio>`. */
+export const MARCA_EDAD = "|edad@";
+
+/** Las claves de edad se ligan a un documento y una posición: no son un valor que buscar en otros textos. */
+export function esClaveDeEdad(clave: string): boolean {
+  return PATRON_CLAVE_EDAD.test(clave);
+}
+
+/** Forma exacta de una clave de edad: `MENOR|edad@<uuid>:<posición>`. */
+const PATRON_CLAVE_EDAD = /^MENOR\|edad@[0-9a-f-]{36}:\d+$/;
+
+/** Prefijo de las claves de edad de un documento (para podarlas al borrarlo). */
+export function prefijoClavesEdad(documentoId: string): string {
+  return `MENOR${MARCA_EDAD}${documentoId}:`;
 }
 
 export function mapaVacio(): MapaSeudonimos {

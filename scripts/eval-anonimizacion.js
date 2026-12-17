@@ -275,13 +275,14 @@ Que el demandado, don Hernán Quisbert Choque, trabaja en Constructora Andina S.
 
 Que la menor Daniela Quisbert Apaza, de 7 años, estudia en la Unidad Educativa Simón Bolívar, fue atendida el 3/11/2024 en el Hospital Materno Infantil y nació el 3 de julio de 2017.
 
-Se pide una asistencia de 150 dólares cada mes y de $us 1.200 por única vez, conforme al Código de las Familias y del Proceso Familiar (Ley 603, Art. 210).
+Se pide una asistencia de 150 dólares cada mes y de $us 1.200 por única vez, conforme al Código de las Familias y del Proceso Familiar (Ley 603, Art. 210). Se acumula a la causa 4321/2022 y se pide resolver en 15 días por causa de fuerza mayor.
 
 El Alto, 12 de marzo de 2025.
 `,
       sembrados: [
         ['JUZGADO PÚBLICO DE FAMILIA 3° DE EL ALTO', 'JUZGADO'],
         ['2025/0789', 'CAUSA'],
+        ['4321/2022', 'CAUSA'],
         ['Gladys Beatriz Apaza Lopez', 'PERSONA'],
         ['6123456', 'CI'],
         ['Villa Adela', 'LUGAR'],
@@ -301,7 +302,7 @@ El Alto, 12 de marzo de 2025.
         ['$us 1.200', 'MONTO'],
         ['12 de marzo de 2025', 'FECHA'],
       ],
-      noDatos: ['ciudad de El Alto', 'Código de las Familias y del Proceso Familiar', 'Ley 603', 'Art. 210', 'El Alto, '],
+      noDatos: ['ciudad de El Alto', 'Código de las Familias y del Proceso Familiar', 'Ley 603', 'Art. 210', 'El Alto, ', '15 días por causa de fuerza mayor'],
     },
     {
       nombre: 'Apelación en Santa Cruz',
@@ -539,7 +540,7 @@ for (const [nombre, texto] of [
 }
 
 /* ---------------- Casos ReDoS: palabra clave + 20 000 espacios + una letra ---------------- */
-const REDOS = ['C.I.', 'NIT', 'matrícula', 'teléfono', 'cédula de identidad', 'NUREJ', 'causa N°', 'nit es', 'nacido', 'domicilio real en', 'cuenta'];
+const REDOS = ['C.I.', 'NIT', 'matrícula', 'teléfono', 'cédula de identidad', 'NUREJ', 'causa N°', 'causa', 'causa 1234/', 'nit es', 'nacido', 'domicilio real en', 'cuenta'];
 console.log('\nCasos ReDoS (clave + 20 000 espacios + una letra; límite ' + LIMITE_REDOS_MS + ' ms)');
 const lentos = [];
 for (const clave of REDOS) {

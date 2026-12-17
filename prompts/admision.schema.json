@@ -1,0 +1,78 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tipoProceso",
+    "partes",
+    "hechos",
+    "pretension",
+    "fechasClave",
+    "hijos",
+    "bienes",
+    "urgencia",
+    "juzgado",
+    "nurej",
+    "camposFaltantes",
+    "confianza"
+  ],
+  "properties": {
+    "tipoProceso": {
+      "type": "string",
+      "enum": ["divorcio", "asistencia_familiar", "guarda", "filiacion", "violencia", "otro"]
+    },
+    "partes": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rol", "nombre", "telefono", "correo"],
+        "properties": {
+          "rol": { "type": "string", "maxLength": 200 },
+          "nombre": { "type": "string", "maxLength": 500 },
+          "telefono": { "type": ["string", "null"], "maxLength": 500 },
+          "correo": { "type": ["string", "null"], "maxLength": 500 }
+        }
+      }
+    },
+    "hechos": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 2000 } },
+    "pretension": { "type": "string", "maxLength": 2000 },
+    "fechasClave": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["fecha", "descripcion"],
+        "properties": {
+          "fecha": { "type": "string", "maxLength": 500 },
+          "descripcion": { "type": "string", "maxLength": 2000 }
+        }
+      }
+    },
+    "hijos": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cantidad", "edades"],
+      "properties": {
+        "cantidad": { "type": ["integer", "null"], "minimum": 0, "maximum": 50 },
+        "edades": { "type": "array", "maxItems": 50, "items": { "type": "string", "maxLength": 200 } }
+      }
+    },
+    "bienes": { "type": "array", "maxItems": 50, "items": { "type": "string", "maxLength": 500 } },
+    "urgencia": { "type": "string", "enum": ["baja", "media", "alta"] },
+    "juzgado": { "type": ["string", "null"], "maxLength": 500 },
+    "nurej": { "type": ["string", "null"], "maxLength": 500 },
+    "camposFaltantes": { "type": "array", "maxItems": 30, "items": { "type": "string", "maxLength": 200 } },
+    "confianza": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tipoProceso", "partes", "hechos"],
+      "properties": {
+        "tipoProceso": { "type": "number", "minimum": 0, "maximum": 1 },
+        "partes": { "type": "number", "minimum": 0, "maximum": 1 },
+        "hechos": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    }
+  }
+}

@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { TypeOrmModule } from "@nestjs/typeorm";
 import { Anonimizacion } from "../../entities/anonimizacion.entity";
+import { Caso } from "../../entities/caso.entity";
 import { IaAuditoria } from "../../entities/ia-auditoria.entity";
 import { IaTarea } from "../../entities/ia-tarea.entity";
 import { AnonimizacionModule } from "../anonimizacion/anonimizacion.module";
@@ -19,7 +20,7 @@ import { ProveedorFalso } from "./proveedores/proveedor-falso";
   imports: [
     DocumentosModule,
     AnonimizacionModule,
-    TypeOrmModule.forFeature([IaTarea, IaAuditoria, Anonimizacion]),
+    TypeOrmModule.forFeature([IaTarea, IaAuditoria, Anonimizacion, Caso]),
   ],
   controllers: [IaController],
   providers: [

@@ -9,6 +9,10 @@ import {
   MaxLength,
 } from "class-validator";
 
+/**
+ * Estados que la API de casos acepta. `admision` (ver `ESTADO_ADMISION`) es solo interno: un caso en admisión
+ * se maneja únicamente desde `/admisiones`, así que NO está aquí y los DTO lo rechazan.
+ */
 export const ESTADOS_CASO = [
   "en_evaluacion",
   "en_proceso",

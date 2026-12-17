@@ -12,10 +12,11 @@ import { ConfigService } from "@nestjs/config";
 import { InjectRepository } from "@nestjs/typeorm";
 import { In, Repository } from "typeorm";
 import { Alcance } from "../../common/utils/alcance";
+import { Caso } from "../../entities/caso.entity";
 import { IaTarea } from "../../entities/ia-tarea.entity";
 import { AnonimizacionService } from "../anonimizacion/anonimizacion.service";
 import { DocumentosService } from "../documentos/documentos.service";
-import { AGENTES, esAgente, etiquetaVersion, NombreAgente } from "./agentes";
+import { AGENTES, ConfigAgente, esAgente, etiquetaVersion, NombreAgente } from "./agentes";
 import { CrearTareaDto, TareaIaVista } from "./dto/crear-tarea.dto";
 import { GuardiaBloqueoError, GuardiaEnvioService } from "./guardia-envio.service";
 import { leerConfigIa, MAX_CARACTERES_TAREA, MAX_TAREAS_ACTIVAS_USUARIO } from "./ia-config";
@@ -53,6 +54,8 @@ export class IaService {
     private readonly auditoria: IaAuditoriaService,
     @InjectRepository(IaTarea)
     private readonly tareas: Repository<IaTarea>,
+    @InjectRepository(Caso)
+    private readonly casos: Repository<Caso>,
   ) {}
 
   /**
@@ -86,6 +89,15 @@ export class IaService {
       );
     }
     const escenario = this.escenarioPermitido(cabeceraEscenario);
+    // 404 si el caso no es del abogado; luego, un agente restringido solo corre sobre el estado que exige.
+    await this.documentos.asegurarCaso(casoId, alcance);
+    const estadoRequerido = (AGENTES[agente] as ConfigAgente).soloEnEstado;
+    if (estadoRequerido) {
+      const caso = await this.casos.findOne({ where: { id: casoId }, select: { id: true, estado: true } });
+      if (caso?.estado !== estadoRequerido) {
+        throw new BadRequestException(`El agente ${agente} solo se puede usar sobre una admisión en curso`);
+      }
+    }
     // 404 si el caso o un documento no es del abogado (o no existe).
     for (const id of dto.documentoIds) {
       await this.documentos.asegurarDocumento(casoId, id, alcance);
@@ -207,7 +219,8 @@ export class IaService {
     if (t.resultado != null && inverso) {
       // Solo se rehidratan los seudónimos que se enviaron en esta tarea; los demás quedan como [X_n] y se avisa.
       const r = rehidratar(t.resultado, inverso, new Set(t.seudonimosEnviados ?? []));
-      resultado = r.valor;
+      // La propuesta de admisión (datos reales de las partes) solo sale por `GET /admisiones/:id/propuesta`.
+      if (t.agente !== "admision") resultado = r.valor;
       if (r.inventados) advertencias.push(ADVERTENCIA_DATOS_AJENOS);
     }
     return {

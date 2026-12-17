@@ -5,8 +5,15 @@ export interface MensajeLlm {
 }
 
 /** Subconjunto de JSON Schema que entiende el validador propio (`ia/validador-esquema.ts`). */
+export type TipoJson = "object" | "array" | "string" | "number" | "integer" | "null";
+
 export interface EsquemaJson {
-  type?: "object" | "array" | "string";
+  /** Un tipo o una unión de tipos (`["string", "null"]`). */
+  type?: TipoJson | TipoJson[];
+  /** Valores permitidos (cualquier tipo del esquema). */
+  enum?: (string | number | null)[];
+  minimum?: number;
+  maximum?: number;
   required?: string[];
   properties?: Record<string, EsquemaJson>;
   items?: EsquemaJson;

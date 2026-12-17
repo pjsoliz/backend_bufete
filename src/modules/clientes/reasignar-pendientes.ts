@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException } from "@nestjs/common";
 import { EntityManager, In, Not } from "typeorm";
+import { ESTADO_ADMISION } from "../../common/utils/admision";
 import { Caso } from "../../entities/caso.entity";
 import { Cita } from "../../entities/cita.entity";
 import {
@@ -7,6 +8,9 @@ import {
   CITAS_POR_ATENDER,
 } from "../../common/utils/cliente-responsable";
 import { getFechaHoraBolivia } from "../citas/citas.constants";
+
+/** Cerrados y admisiones (borradores sin cliente): no cuentan como casos abiertos del cliente. */
+const NO_ABIERTOS = [...CASOS_CERRADOS, ESTADO_ADMISION];
 
 const horario = (cita: Cita): string =>
   `${cita.fecha} ${cita.hora.substring(0, 5)}`;
@@ -55,7 +59,7 @@ export async function reasignarPendientes(
     {
       clienteId,
       abogadoId: Not(abogadoId),
-      estado: Not(In(CASOS_CERRADOS)),
+      estado: Not(In(NO_ABIERTOS)),
     },
     { abogadoId },
   );
@@ -67,7 +71,7 @@ export async function asegurarSinPendientes(
   clienteId: string,
 ): Promise<void> {
   const casos = await manager.count(Caso, {
-    where: { clienteId, estado: Not(In(CASOS_CERRADOS)) },
+    where: { clienteId, estado: Not(In(NO_ABIERTOS)) },
   });
   const citas = await manager.count(Cita, {
     where: { clienteId, estado: In(CITAS_POR_ATENDER) },

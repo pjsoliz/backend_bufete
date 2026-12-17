@@ -14,11 +14,11 @@ function request(method, endpoint, body, token) {
   return new Promise((resolve, reject) => {
     const url = new URL(BASE_URL + endpoint);
     const payload = body ? JSON.stringify(body) : null;
-    const headers = { 'Content-Type': 'application/json' };
+    const headers = { 'Content-Type': 'application/json', Connection: 'close' };
     if (token) headers.Authorization = `Bearer ${token}`;
     if (payload) headers['Content-Length'] = Buffer.byteLength(payload);
     const req = http.request(
-      { hostname: url.hostname, port: url.port, path: url.pathname + url.search, method, headers },
+      { hostname: url.hostname, port: url.port, path: url.pathname + url.search, method, headers, agent: false },
       (res) => {
         let raw = '';
         res.on('data', (c) => (raw += c));

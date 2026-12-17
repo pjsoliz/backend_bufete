@@ -6,6 +6,7 @@ import {
   PeticionLlm,
   RespuestaLlm,
 } from "./llm-provider";
+import { admisionFalsa } from "./salida-admision-falsa";
 
 export const ESCENARIOS_FALSO = ["ok", "fallo", "lento", "invalido", "inventa"] as const;
 export type EscenarioFalso = (typeof ESCENARIOS_FALSO)[number];
@@ -66,8 +67,11 @@ function resumir(textoDocumentos: string, inventar: boolean): unknown {
 
 /** Salida mínima válida para un esquema desconocido (solo `required` y tipos simples). */
 function desdeEsquema(esquema: PeticionLlm["esquemaSalida"]): unknown {
-  if (esquema.type === "array") return [];
-  if (esquema.type === "string") return "";
+  const tipo = Array.isArray(esquema.type) ? esquema.type[0] : esquema.type;
+  if (tipo === "array") return [];
+  if (tipo === "string") return "";
+  if (tipo === "number" || tipo === "integer") return esquema.minimum ?? 0;
+  if (tipo === "null") return null;
   const salida: Record<string, unknown> = {};
   for (const clave of esquema.required ?? []) {
     salida[clave] = esquema.properties?.[clave] ? desdeEsquema(esquema.properties[clave]) : "";
@@ -107,10 +111,14 @@ export class ProveedorFalso implements LlmProvider {
         .flatMap((m) => [...m.contenido.matchAll(DOCUMENTO)].map((x) => x[2]))
         .join("\n");
       const props = peticion.esquemaSalida.properties ?? {};
+      const inventar = escenario === "inventa";
+      // El agente se reconoce por la forma de su esquema de salida.
       const salida =
-        "hechos" in props && "partes" in props && "pretension" in props
-          ? resumir(documentos, escenario === "inventa")
-          : desdeEsquema(peticion.esquemaSalida);
+        "tipoProceso" in props && "camposFaltantes" in props
+          ? admisionFalsa(documentos, inventar)
+          : "hechos" in props && "partes" in props && "pretension" in props
+            ? resumir(documentos, inventar)
+            : desdeEsquema(peticion.esquemaSalida);
       texto = JSON.stringify(salida);
     }
     // Los seudónimos no cuentan como palabras reales; la estimación es solo orientativa (~4 caracteres por token).
