@@ -7,8 +7,7 @@ Backend completo en **Nest.js** para sistema de gestión de citas de un bufete d
 Sistema de gestión de citas que incluye:
 - Gestión completa de citas (CRUD)
 - Autenticación con JWT
-- Roles de usuario (admin y asistente_legal)
-- Integración con chatbot (N8N) para creación automática de citas
+- Roles de usuario (admin y abogado)
 - Analíticas y estadísticas
 - Gestión de clientes, abogados, oficinas y catálogos
 
@@ -119,7 +118,7 @@ Registrar nuevo usuario (solo admin)
   "nombreCompleto": "Juan Pérez",
   "email": "juan@bufete.com",
   "password": "123456",
-  "rol": "asistente_legal"
+  "rol": "abogado"
 }
 ```
 
@@ -151,26 +150,6 @@ Crear cita (desde el panel web)
   "descripcion": "Consulta inicial de divorcio",
   "urgencia": "media",
   "origen": "panel_web"
-}
-```
-
-#### POST /api/citas/chatbot
-Crear cita desde el chatbot (N8N) - **ENDPOINT PÚBLICO**
-
-**Body:**
-```json
-{
-  "clienteId": "uuid",
-  "abogadoId": "uuid",
-  "areaDerechoId": "uuid",
-  "tipoCasoId": "uuid",
-  "tipoCitaId": "uuid",
-  "oficinaId": "uuid",
-  "fecha": "2025-11-15",
-  "hora": "10:00",
-  "descripcion": "Consulta desde WhatsApp",
-  "urgencia": "alta",
-  "origen": "chatbot"
 }
 ```
 
@@ -305,11 +284,10 @@ Estadísticas del mes
 
 - Todas las rutas están protegidas con JWT excepto:
   - `POST /api/auth/login`
-  - `POST /api/citas/chatbot`
 
 - **Roles:**
   - `admin`: Acceso total
-  - `asistente_legal`: Acceso a citas, clientes, abogados (solo lectura en abogados)
+  - `abogado`: Acceso a citas, clientes y casos (abogados en solo lectura)
 
 ## 📊 Estructura del Proyecto
 
@@ -350,15 +328,6 @@ npm run lint           # Ejecutar linter
 npm run format         # Formatear código
 npm run test           # Ejecutar tests
 ```
-
-## 🌐 Integración con N8N
-
-Para que el chatbot de N8N cree citas automáticamente:
-
-1. Usar el endpoint público: `POST /api/citas/chatbot`
-2. El campo `origen` se fija automáticamente como "chatbot"
-3. El campo `creadoPorUsuarioId` será NULL
-4. No requiere autenticación JWT
 
 ## 📝 Notas Importantes
 

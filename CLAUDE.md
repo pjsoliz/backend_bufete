@@ -29,7 +29,6 @@ No hay Jest: las pruebas son estos scripts. Todo módulo nuevo trae su `scripts/
 - CORS: en `master` la variable es `FRONTEND_URL`; aquí es `CORS_ORIGIN`. Al fusionar, aceptar ambas o actualizar la variable en Railway.
 
 ## Pendientes conocidos
-- Eliminar n8n: `src/modules/integraciones/`, `n8n-webhook.guard.ts`, referencias en `citas.service.ts`, `N8N_WEBHOOK_SECRET`, README y RESUMEN_EJECUTIVO.
 - Filtrar clientes/casos/citas por abogado autenticado (hoy no se aplica).
 - Falta `scripts/crud-check-casos.js` y `scripts/crud-check-citas.js`.
 - Scripts sueltos en la raíz (`check_weekends*.js`, `shift_weekends.js`, `test_shift.js`, `generar_hash.js`): decidir si pasan a `scripts/` o se eliminan.

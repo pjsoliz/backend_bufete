@@ -8,8 +8,6 @@ import {
   Delete,
   Query,
   Put,
-  HttpCode,
-  HttpStatus,
 } from "@nestjs/common";
 import { CitasService } from "./citas.service";
 import {
@@ -18,7 +16,7 @@ import {
   UpdateEstadoCitaDto,
   FilterCitasDto,
 } from "./dto/cita.dto";
-import { CurrentUser, Public } from "../../auth/decorators/auth.decorators";
+import { CurrentUser } from "../../auth/decorators/auth.decorators";
 import { AuthUser } from "../../auth/auth.types";
 import { Cita } from "../../entities/cita.entity";
 
@@ -50,17 +48,6 @@ export class CitasController {
   @Get("cliente/:id")
   async findByCliente(@Param("id") clienteId: string): Promise<Cita[]> {
     return this.citasService.findByCliente(clienteId);
-  }
-
-  /**
-   * Notifica el cambio de estado de una cita vía webhook.
-   * Usado por el frontend tras actualizar el estado.
-   */
-  @Public()
-  @Post("notificar-cambio-estado")
-  @HttpCode(HttpStatus.CREATED)
-  async notificarCambioEstado(@Body() body: any) {
-    return this.citasService.notificarCambioEstado(body);
   }
 
   @Get(":id")

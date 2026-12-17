@@ -132,25 +132,25 @@ async function main() {
     r = await request('POST', '/auth/login', { email: inactivo.email, password: inactivo.password });
     ok(r.status === 401 && mensajeDe(r) === 'Usuario inactivo', `usuario inactivo -> 401 con su mensaje (obtenido ${r.status})`);
 
-    const asist = await crearUsuario(adminToken);
-    if (asist.id) creados.push(asist.id);
-    ok(asist.status === 201, `crear asistente temporal -> 201 (obtenido ${asist.status})`);
-    revisarPassword(asist.data, 'POST /usuarios');
-    const asistToken = await login({ email: asist.email, password: asist.password });
-    ok(!!asistToken, 'login del asistente temporal');
-    r = await request('GET', `/usuarios/${asist.id}`, null, adminToken);
+    const abogado = await crearUsuario(adminToken);
+    if (abogado.id) creados.push(abogado.id);
+    ok(abogado.status === 201, `crear abogado temporal -> 201 (obtenido ${abogado.status})`);
+    revisarPassword(abogado.data, 'POST /usuarios');
+    const abogadoToken = await login({ email: abogado.email, password: abogado.password });
+    ok(!!abogadoToken, 'login del abogado temporal');
+    r = await request('GET', `/usuarios/${abogado.id}`, null, adminToken);
     ok(r.status === 200 && !!(r.data && r.data.ultimoAcceso), 'el login actualiza ultimoAcceso');
 
     console.log('\n--- perfil y logout ---');
-    r = await request('GET', '/auth/profile', null, asistToken);
+    r = await request('GET', '/auth/profile', null, abogadoToken);
     const clavesPerfil = r.data ? Object.keys(r.data).sort().join(',') : '';
     ok(
-      r.status === 200 && r.data.email === asist.email && !('password' in r.data),
+      r.status === 200 && r.data.email === abogado.email && !('password' in r.data),
       `perfil con token -> 200, su propio email y sin password (${clavesPerfil})`,
     );
     r = await request('GET', '/auth/profile');
     ok(r.status === 401, `perfil sin token -> 401 (obtenido ${r.status})`);
-    r = await request('POST', '/auth/logout', null, asistToken);
+    r = await request('POST', '/auth/logout', null, abogadoToken);
     ok(r.status === 200 && mensajeDe(r) === 'Logout exitoso', `logout con token -> 200 con su mensaje (obtenido ${r.status})`);
     r = await request('POST', '/auth/logout');
     ok(r.status === 401, `logout sin token -> 401 (obtenido ${r.status})`);
@@ -163,8 +163,8 @@ async function main() {
     };
     r = await request('POST', '/auth/register', nuevo);
     ok(r.status === 401, `registro sin token -> 401 (obtenido ${r.status})`);
-    r = await request('POST', '/auth/register', nuevo, asistToken);
-    ok(r.status === 403, `registro como asistente -> 403 (obtenido ${r.status})`);
+    r = await request('POST', '/auth/register', nuevo, abogadoToken);
+    ok(r.status === 403, `registro como abogado -> 403 (obtenido ${r.status})`);
     r = await request('POST', '/auth/register', {}, adminToken);
     ok(r.status === 400, `registro con cuerpo vacío -> 400 (obtenido ${r.status})`);
     r = await request('POST', '/auth/register', nuevo, adminToken);
@@ -179,7 +179,7 @@ async function main() {
     const textoRecuperar = 'Si el correo existe, recibirás instrucciones para restablecer tu contraseña';
     r = await request('POST', '/auth/recuperar-contrasena', { email: 'no.existe@example.com' });
     ok(r.status === 200 && mensajeDe(r) === textoRecuperar, `recuperar con email desconocido -> 200 con el mismo mensaje (obtenido ${r.status})`);
-    r = await request('POST', '/auth/recuperar-contrasena', { email: asist.email });
+    r = await request('POST', '/auth/recuperar-contrasena', { email: abogado.email });
     ok(r.status === 200 && mensajeDe(r) === textoRecuperar, `recuperar con email real -> 200 con el mismo mensaje (obtenido ${r.status})`);
     r = await request('POST', '/auth/recuperar-contrasena', { email: 'no-es-email' });
     ok(r.status === 400, `recuperar con email inválido -> 400 (obtenido ${r.status})`);

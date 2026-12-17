@@ -1,7 +1,7 @@
 /**
  * scripts/crud-check.js
  * Verifica altas, cambios y bajas de los catálogos y la protección por rol.
- * Crea registros temporales "ZZ-CHECK ..." y un usuario asistente temporal; los elimina al terminar.
+ * Crea registros temporales "ZZ-CHECK ..." y un usuario abogado temporal; los elimina al terminar.
  * Uso (con el backend corriendo): node scripts/crud-check.js
  */
 const http = require('http');
@@ -52,14 +52,14 @@ async function login(credenciales) {
   return r.data && r.data.access_token;
 }
 
-async function probarCatalogo(ruta, crear, cambio, adminToken, asistToken, extraListado = '') {
+async function probarCatalogo(ruta, crear, cambio, adminToken, abogadoToken, extraListado = '') {
   console.log(`\n--- /${ruta} ---`);
   const base = `/${ruta}`;
 
   let r = await request('POST', base, crear);
   ok(r.status === 401, `POST sin token -> 401 (obtenido ${r.status})`);
-  r = await request('POST', base, crear, asistToken);
-  ok(r.status === 403, `POST como asistente -> 403 (obtenido ${r.status})`);
+  r = await request('POST', base, crear, abogadoToken);
+  ok(r.status === 403, `POST como abogado -> 403 (obtenido ${r.status})`);
   r = await request('POST', base, {}, adminToken);
   ok(r.status === 400, `POST con cuerpo vacío -> 400 (obtenido ${r.status})`);
   r = await request('POST', base, crear, adminToken);
@@ -68,10 +68,10 @@ async function probarCatalogo(ruta, crear, cambio, adminToken, asistToken, extra
   if (!id) return;
 
   try {
-    r = await request('GET', `${base}/${id}`, null, asistToken);
-    ok(r.status === 200, `GET detalle como asistente -> 200 (obtenido ${r.status})`);
-    r = await request('PUT', `${base}/${id}`, cambio, asistToken);
-    ok(r.status === 403, `PUT como asistente -> 403 (obtenido ${r.status})`);
+    r = await request('GET', `${base}/${id}`, null, abogadoToken);
+    ok(r.status === 200, `GET detalle como abogado -> 200 (obtenido ${r.status})`);
+    r = await request('PUT', `${base}/${id}`, cambio, abogadoToken);
+    ok(r.status === 403, `PUT como abogado -> 403 (obtenido ${r.status})`);
     r = await request('PUT', `${base}/${id}`, cambio, adminToken);
     const campo = Object.keys(cambio)[0];
     ok(r.status === 200 && r.data && r.data[campo] === cambio[campo], `PUT como admin -> 200 y cambia ${campo} (obtenido ${r.status})`);
@@ -79,8 +79,8 @@ async function probarCatalogo(ruta, crear, cambio, adminToken, asistToken, extra
     ok(Array.isArray(r.data) && r.data.some((x) => x.id === id), 'filtro activo=true incluye el registro');
     r = await request('GET', `${base}?activo=false${extraListado}`, null, adminToken);
     ok(Array.isArray(r.data) && !r.data.some((x) => x.id === id), 'filtro activo=false lo excluye');
-    r = await request('DELETE', `${base}/${id}`, null, asistToken);
-    ok(r.status === 403, `DELETE como asistente -> 403 (obtenido ${r.status})`);
+    r = await request('DELETE', `${base}/${id}`, null, abogadoToken);
+    ok(r.status === 403, `DELETE como abogado -> 403 (obtenido ${r.status})`);
   } finally {
     r = await request('DELETE', `${base}/${id}`, null, adminToken);
     ok(r.status === 200, `DELETE como admin -> 200 (obtenido ${r.status})`);
@@ -101,38 +101,38 @@ async function main() {
   let r = await request(
     'POST',
     '/usuarios',
-    { nombreCompleto: 'ZZ Check Asistente', email, password, rol: 'asistente_legal' },
+    { nombreCompleto: 'ZZ Check Abogado', email, password, rol: 'abogado' },
     adminToken,
   );
   const userId = r.data && r.data.id;
-  ok(r.status === 201 && !!userId, `crear usuario asistente temporal -> 201 (obtenido ${r.status})`);
+  ok(r.status === 201 && !!userId, `crear usuario abogado temporal -> 201 (obtenido ${r.status})`);
 
   let areaId = null;
   try {
-    const asistToken = userId ? await login({ email, password }) : null;
-    ok(!!asistToken, 'login del asistente temporal');
-    if (!asistToken) return;
+    const abogadoToken = userId ? await login({ email, password }) : null;
+    ok(!!abogadoToken, 'login del abogado temporal');
+    if (!abogadoToken) return;
 
     await probarCatalogo(
       'oficinas',
       { nombre: 'ZZ-CHECK oficina', direccion: 'Calle de prueba 1', telefono: '0000000' },
       { nombre: 'ZZ-CHECK oficina editada' },
       adminToken,
-      asistToken,
+      abogadoToken,
     );
     await probarCatalogo(
       'areas-derecho',
       { nombre: 'ZZ-CHECK area', descripcion: 'Area de prueba', color: '#000000' },
       { nombre: 'ZZ-CHECK area editada' },
       adminToken,
-      asistToken,
+      abogadoToken,
     );
     await probarCatalogo(
       'tipos-cita',
       { nombre: 'ZZ-CHECK tipo de cita', descripcion: 'Prueba', duracionEstimadaMinutos: 30 },
       { nombre: 'ZZ-CHECK tipo de cita editado' },
       adminToken,
-      asistToken,
+      abogadoToken,
     );
 
     r = await request('POST', '/areas-derecho', { nombre: 'ZZ-CHECK area padre' }, adminToken);
@@ -143,7 +143,7 @@ async function main() {
         { areaDerechoId: areaId, nombre: 'ZZ-CHECK tipo de caso' },
         { nombre: 'ZZ-CHECK tipo de caso editado' },
         adminToken,
-        asistToken,
+        abogadoToken,
         `&areaDerechoId=${areaId}`,
       );
     } else {

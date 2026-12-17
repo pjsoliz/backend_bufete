@@ -106,7 +106,6 @@ function futureDate(minDays, accept) {
   while (!accept(d.getDay())) d.setDate(d.getDate() + 1);
   return fmt(d);
 }
-const weekday = () => futureDate(3, (dow) => dow !== 0 && dow !== 6);
 const saturday = () => futureDate(3, (dow) => dow === 6);
 
 async function run() {
@@ -180,17 +179,6 @@ async function run() {
       await check(`reportes_${r}`, `/reportes/${r}`, 'GET', `/reportes/${r}`, { token });
     }
     await check('reportes_estadisticas_mes', '/reportes/estadisticas-mes', 'GET', '/reportes/estadisticas-mes?mes=5&anio=2026', { token });
-
-    if (abogado) {
-      await check('agente_disponibilidad', '/citas/agente/disponibilidad', 'POST', '/citas/agente/disponibilidad', {
-        body: { especialidad: abogado.especialidad, urgencia: 'media', fecha_deseada: weekday() },
-        expect: '2xx',
-      });
-      await check('agente_disponibilidad_real', '/citas/agente/disponibilidad-real', 'POST', '/citas/agente/disponibilidad-real', {
-        body: { abogado_nombre: abogado.nombre, fecha: weekday() },
-        expect: '2xx',
-      });
-    }
 
     // Deben ser rechazadas por validación (400) ANTES de guardar nada.
     if (cliente && abogado && area && tipoCaso) {

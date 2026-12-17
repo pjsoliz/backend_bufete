@@ -10,7 +10,6 @@ import { validateEnv } from "./config/env.validation";
 // Modules
 import { AuthModule } from "./auth/auth.module";
 import { CitasModule } from "./modules/citas/citas.module";
-import { IntegracionesModule } from "./modules/integraciones/integraciones.module";
 import { AbogadosModule } from "./modules/abogados/abogados.module";
 import { AreasDerechoModule } from "./modules/areas-derecho/areas-derecho.module";
 import { ClientesModule } from "./modules/clientes/clientes.module";
@@ -47,7 +46,6 @@ import { RolesGuard } from "./auth/guards/roles.guard";
     ClientesModule,
     AbogadosModule,
     CitasModule,
-    IntegracionesModule,
     OficinasModule,
     AreasDerechoModule,
     TiposCasoModule,

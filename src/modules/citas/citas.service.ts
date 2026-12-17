@@ -247,61 +247,6 @@ export class CitasService {
     });
   }
 
-  async notificarCambioEstado(body: {
-    citaId: string;
-    estadoAnterior?: string;
-    usuarioNombre?: string;
-  }): Promise<{
-    success: boolean;
-    mensaje: string;
-    data?: any;
-    error?: string;
-  }> {
-    const cita = await this.findOne(body.citaId);
-
-    const datosNotificacion = {
-      cita_id: cita.id,
-      estado: cita.estado,
-      estado_anterior: body.estadoAnterior || "pendiente",
-      cliente_nombre: cita.cliente?.nombreCompleto,
-      cliente_telefono: cita.cliente?.telefono,
-      cliente_telegram_id: cita.cliente?.userIdPlataforma,
-      abogado_nombre: cita.abogado?.nombre,
-      abogado_telegram_id: cita.abogado?.userIdTelegram,
-      fecha: cita.fecha,
-      hora: cita.hora,
-      especialidad: cita.areaDerecho?.nombre,
-      usuario_nombre: body.usuarioNombre || "Sistema",
-      motivo_cancelacion: cita.motivoCancelacion || null,
-    };
-
-    const webhookUrl =
-      process.env.N8N_WEBHOOK_NOTIFICACIONES ||
-      "http://localhost:5678/webhook/notificar-cambio-estado";
-
-    try {
-      const response = await fetch(webhookUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(datosNotificacion),
-      });
-
-      const result = await response.json();
-      return {
-        success: true,
-        mensaje: "Notificaciones enviadas",
-        data: result,
-      };
-    } catch (error) {
-      this.logger.error("Error al notificar cambio de estado:", error);
-      return {
-        success: false,
-        mensaje: "Error al enviar notificaciones",
-        error: (error as any).message,
-      };
-    }
-  }
-
   async cancelarCitasPendientesVencidas(): Promise<{ canceladas: number }> {
     const { hoyStr, horaStr } = getFechaHoraBolivia();
     this.logger.log(

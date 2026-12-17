@@ -102,24 +102,6 @@ curl -X GET http://localhost:3000/api/oficinas \
   -H "Authorization: Bearer <tu_token_aqui>"
 ```
 
-### 3. Crear cita desde chatbot (público, no requiere token)
-```bash
-curl -X POST http://localhost:3000/api/citas/chatbot \
-  -H "Content-Type: application/json" \
-  -d '{
-    "clienteId": "uuid-del-cliente",
-    "abogadoId": "uuid-del-abogado",
-    "areaDerechoId": "uuid-del-area",
-    "tipoCasoId": "uuid-del-tipo-caso",
-    "tipoCitaId": "uuid-del-tipo-cita",
-    "oficinaId": "uuid-de-la-oficina",
-    "fecha": "2025-11-15",
-    "hora": "10:00",
-    "descripcion": "Consulta desde chatbot",
-    "origen": "chatbot"
-  }'
-```
-
 ## 🔧 COMANDOS ÚTILES
 
 ```bash
@@ -197,8 +179,7 @@ SELECT * FROM oficinas;
 Una vez que el backend esté funcionando:
 
 1. El frontend Angular se conectará a: `http://localhost:3000/api`
-2. N8N (chatbot) creará citas en: `POST http://localhost:3000/api/citas/chatbot`
-3. Panel de admin disponible con el usuario: `admin@bufete.com` / `admin123`
+2. Panel de admin disponible con el usuario: `admin@bufete.com` / `admin123`
 
 ## 📞 SOPORTE
 

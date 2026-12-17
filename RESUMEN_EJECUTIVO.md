@@ -50,9 +50,8 @@ He creado el **backend completo en Nest.js** para tu sistema de gestión de cita
 - `GET /api/auth/profile` - Perfil
 - `POST /api/auth/logout` - Logout
 
-#### Citas (8 endpoints):
+#### Citas (7 endpoints):
 - `POST /api/citas` - Crear cita desde panel
-- `POST /api/citas/chatbot` - Crear cita desde N8N (PÚBLICO)
 - `GET /api/citas` - Listar con filtros
 - `GET /api/citas/:id` - Ver detalle
 - `PUT /api/citas/:id` - Editar
@@ -92,7 +91,7 @@ He creado el **backend completo en Nest.js** para tu sistema de gestión de cita
 
 ### ✅ Guards y Decoradores
 - `JwtAuthGuard` - Protege rutas automáticamente
-- `RolesGuard` - Control de roles (admin/asistente_legal)
+- `RolesGuard` - Control de roles (admin/abogado)
 - `@Public()` - Marcar rutas públicas
 - `@Roles()` - Especificar roles requeridos
 - `@CurrentUser()` - Obtener usuario logueado
@@ -125,16 +124,7 @@ He creado el **backend completo en Nest.js** para tu sistema de gestión de cita
 
 ## 🎯 CARACTERÍSTICAS ESPECIALES
 
-### 1. Endpoint Público para Chatbot
-```
-POST /api/citas/chatbot
-```
-- ✅ No requiere autenticación
-- ✅ Origen se fija automáticamente como "chatbot"
-- ✅ creadoPorUsuarioId será NULL
-- ✅ Listo para N8N
-
-### 2. Sistema de Filtros Avanzados
+### 1. Sistema de Filtros Avanzados
 ```
 GET /api/citas?fechaInicio=2025-11-01&fechaFin=2025-11-30&estado=pendiente
 ```
@@ -146,7 +136,7 @@ GET /api/citas?fechaInicio=2025-11-01&fechaFin=2025-11-30&estado=pendiente
 - ✅ Por origen
 - ✅ Por urgencia
 
-### 3. Reportes Dinámicos
+### 2. Reportes Dinámicos
 - ✅ Casos más solicitados
 - ✅ Abogados más ocupados
 - ✅ Estadísticas por mes
@@ -251,7 +241,6 @@ http://localhost:3000/api
 - ✅ Guards para proteger rutas
 - ✅ Hash de contraseñas con bcrypt
 - ✅ Sistema de roles
-- ✅ Endpoint público para chatbot
 - ✅ Filtros en listado de citas
 - ✅ Endpoints de reportes
 - ✅ Documentación completa
@@ -273,7 +262,6 @@ http://localhost:3000/api
 4. **Ejecutar** `npm run start:dev`
 5. **Probar** los endpoints con Postman o cURL
 6. **Conectar** tu frontend Angular
-7. **Integrar** N8N con `/api/citas/chatbot`
 
 ---
 
@@ -288,8 +276,6 @@ http://localhost:3000/api
 - Revisar logs y errores
 
 ### 💡 Tips:
-- Los abogados NO tienen login, solo son datos
-- El endpoint `/api/citas/chatbot` es PÚBLICO
 - Usa Postman para probar los endpoints
 - Lee el README.md para ver todos los ejemplos
 - El usuario admin por defecto es: admin@bufete.com / admin123
@@ -304,7 +290,6 @@ http://localhost:3000/api
 - ✅ Sistema de roles
 - ✅ CRUD de todas las entidades
 - ✅ Validaciones robustas
-- ✅ Integración con chatbot
 - ✅ Sistema de reportes
 - ✅ Documentación completa
 - ✅ Código limpio y comentado

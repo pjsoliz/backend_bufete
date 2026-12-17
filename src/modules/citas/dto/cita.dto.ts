@@ -137,10 +137,6 @@ export class UpdateEstadoCitaDto {
   motivoCancelacion?: string;
 }
 
-export class CreateCitaChatbotDto extends CreateCitaDto {
-  origen: "chatbot";
-}
-
 export class FilterCitasDto {
   @IsOptional()
   @IsString()
