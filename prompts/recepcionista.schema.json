@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["especialidad", "intencion", "motivo"],
+  "properties": {
+    "especialidad": { "type": "string", "enum": ["familia", "fuera_de_alcance"] },
+    "intencion": {
+      "type": "string",
+      "enum": ["consulta", "analizar_documento", "redactar", "responder_documento", "admision"]
+    },
+    "motivo": { "type": "string", "maxLength": 300 }
+  }
+}

@@ -21,6 +21,8 @@ import {
   AdmisionDetalle,
   AdmisionListada,
   ConfirmarAdmisionDto,
+  ConfirmarTodoDto,
+  ConfirmarTodoRespuesta,
   CrearAdmisionDto,
   PropuestaAdmision,
   PropuestaQueryDto,
@@ -64,6 +66,15 @@ export class AdmisionesController {
     @CurrentUser() user: AuthUser,
   ): Promise<Caso> {
     return this.servicio.confirmar(id, dto, alcanceDe(user), user.id);
+  }
+
+  @Post(":id/confirmar-todo")
+  confirmarTodo(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: ConfirmarTodoDto,
+    @CurrentUser() user: AuthUser,
+  ): Promise<ConfirmarTodoRespuesta> {
+    return this.servicio.confirmarTodo(id, dto, alcanceDe(user), user.id);
   }
 
   @Delete(":id")

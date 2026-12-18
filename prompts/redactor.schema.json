@@ -63,6 +63,22 @@
           }
         }
       }
+    },
+    "suma": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "destinatario": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "otrosies": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "maxLength": 1500
+      }
     }
   }
 }

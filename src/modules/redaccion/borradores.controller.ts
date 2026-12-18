@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -7,6 +8,7 @@ import {
   ParseUUIDPipe,
   Post,
   Put,
+  Query,
   Res,
   StreamableFile,
   UseInterceptors,
@@ -84,8 +86,18 @@ export class BorradoresController {
     @Param("id", ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthUser,
     @Res({ passthrough: true }) res: Response,
+    @Query("formato") formato?: string,
   ): Promise<StreamableFile> {
-    const { nombre, buffer } = await this.servicio.docx(casoId, id, alcanceDe(user), user.id);
+    if (formato !== undefined && formato !== "simple" && formato !== "forense") {
+      throw new BadRequestException("El formato debe ser simple o forense");
+    }
+    const { nombre, buffer } = await this.servicio.docx(
+      casoId,
+      id,
+      alcanceDe(user),
+      user.id,
+      formato === "forense" ? "forense" : "simple",
+    );
     res.set({
       "Content-Type": MIME_DOCX,
       "Content-Disposition": `attachment; filename="${nombre}"`,

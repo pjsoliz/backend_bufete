@@ -26,6 +26,7 @@ import { AdmisionesModule } from "./modules/admisiones/admisiones.module";
 import { NormasModule } from "./modules/normas/normas.module";
 import { RedaccionModule } from "./modules/redaccion/redaccion.module";
 import { AnalisisModule } from "./modules/analisis/analisis.module";
+import { AgenteModule } from "./modules/agente/agente.module";
 
 // Guards
 import { JwtAuthGuard } from "./auth/guards/jwt-auth.guard";
@@ -66,6 +67,7 @@ import { RolesGuard } from "./auth/guards/roles.guard";
     NormasModule,
     RedaccionModule,
     AnalisisModule,
+    AgenteModule,
   ],
   providers: [
     // Aplica @Exclude() de las entidades a todas las respuestas

@@ -240,6 +240,8 @@ ejecutar(async (admin, creados) => {
     console.log('\n--- Guardia: documento sin revisar ---');
     const subida = await subirArchivo(`/casos/${casoA}/documentos`, { nombre: 'sin-revisar.txt', tipo: 'text/plain', contenido: Buffer.from('Texto breve sin anonimizar.\n') }, {}, a.token);
     esperar(subida, 201, 'A sube un documento sin anonimizar');
+    // Desde la Fase 9 un documento limpio se revisa solo al subirlo: se devuelve a borrador para probar la guardia.
+    sql(`UPDATE anonimizaciones SET estado = 'borrador', revision_automatica = false, revisado_por_usuario_id = NULL, revisado_en = NULL WHERE documento_id = '${subida.data.id}'`);
     r = await request('POST', rutaRed, { tipoEscrito: 'memorial', documentoIds: [subida.data.id] }, a.token);
     ok(r.status === 422 && r.data && r.data.codigo === 'documento_no_revisado', 'documento sin revisar: 422 documento_no_revisado');
 
@@ -304,7 +306,7 @@ ejecutar(async (admin, creados) => {
     ok(!!tareas && tareas.map((t) => `${t[0]}:${t[1]}:${t[2]}`).join(',') === 'redactor:0:completada,contraparte:0:completada,juez:0:completada,redactor:1:completada,contraparte:1:completada,juez:1:completada', `seis tareas en orden, todas completadas (${tareas && tareas.map((t) => t[0] + t[1]).join(',')})`);
     const auditoriaTareas = sql(`SELECT count(*) FROM ia_auditoria WHERE caso_id = '${casoA}' AND resultado = 'ok' AND agente IN ('redactor','contraparte','juez') AND tarea_id IN (SELECT id FROM ia_tareas WHERE flujo_id = '${flujoId}')`);
     ok(!!auditoriaTareas && auditoriaTareas[0][0] === '6', 'las seis tareas pasaron por la cola y quedaron en la auditoría');
-    const huellas = sql(`SELECT count(*) FROM ia_auditoria WHERE caso_id = '${casoA}' AND agente IN ('redactor','contraparte','juez') AND huella_prompt IS NOT NULL AND prompt_version IN ('v1','v2') AND tokens_entrada > 0`);
+    const huellas = sql(`SELECT count(*) FROM ia_auditoria WHERE caso_id = '${casoA}' AND agente IN ('redactor','contraparte','juez') AND huella_prompt IS NOT NULL AND prompt_version IN ('v1','v2','v3') AND tokens_entrada > 0`);
     ok(!!huellas && huellas[0][0] === '6', 'cada tarea registró su huella, su versión de prompt y sus tokens');
     ok(sql(`SELECT count(*) FROM (SELECT 1 FROM ia_tareas WHERE flujo_id = '${flujoId}' GROUP BY agente, flujo_vuelta HAVING count(*) > 1) x`)?.[0]?.[0] === '0', 'ningún paso se encoló dos veces');
     const duplicada = sql(`INSERT INTO ia_tareas (caso_id, agente, documento_ids, estado, prompt_version, flujo_id, flujo_vuelta) VALUES ('${casoA}', 'juez', '[]', 'fallida', 'v1', '${flujoId}', 0) RETURNING id`);
@@ -459,6 +461,26 @@ ejecutar(async (admin, creados) => {
     xml = zip ? zip.partes['word/document.xml'].toString('utf8') : '';
     ok(d.status === 200 && xml.includes('Borrador de demanda') && hayNombreReal(xml), 'sin edición, el Word usa el texto del Redactor rehidratado (con su título)');
 
+    // Formato forense (Fase 9): suma, destinatario, NUREJ, por tanto, otrosíes y firma; márgenes y estilos propios.
+    esperar(await descargar(`/casos/${casoA}/borradores/${v4.id}/docx?formato=otro`, a.token), 400, 'formato inválido -> 400');
+    d = await descargar(`/casos/${casoA}/borradores/${v4.id}/docx?formato=simple`, a.token);
+    ok(d.status === 200 && !!leerZipSeguro(d.buffer) && leerZipSeguro(d.buffer).orden.join(',') === '[Content_Types].xml,_rels/.rels,word/document.xml', 'formato=simple es la salida de siempre');
+    d = await descargar(`/casos/${casoA}/borradores/${v4.id}/docx?formato=forense`, a.token);
+    esperar(d, 200, 'A descarga el Word forense');
+    zip = leerZipSeguro(d.buffer);
+    ok(!!zip && !!zip.partes['word/styles.xml'] && !!zip.partes['word/_rels/document.xml.rels'], 'el Word forense trae estilos y relaciones');
+    xml = zip ? zip.partes['word/document.xml'].toString('utf8') : '';
+    ok(/<w:pgMar [^>]*w:left="1701"/.test(xml) && xml.includes('w:w="12240"'), 'margen izquierdo de 3 cm y papel carta');
+    ok(xml.includes('SEÑOR JUEZ PÚBLICO DE FAMILIA') && xml.includes('POR TANTO:') && xml.includes('Matrícula: ________'), 'trae destinatario, «POR TANTO:» y la firma con matrícula');
+    ok(xml.includes('SOLICITA'), 'la suma empieza con «SOLICITA»');
+    ok(!!zip && zip.partes['word/styles.xml'].toString('utf8').includes('Times New Roman'), 'fuente Times New Roman en los estilos');
+    try {
+      const { validarDocxZip } = require('../dist/modules/documentos/validar-zip');
+      ok(validarDocxZip(d.buffer) === null, 'validarDocxZip acepta el Word forense');
+    } catch {
+      console.log('⚠️  Sin dist/: no se ejecutó validarDocxZip sobre el Word forense.');
+    }
+
     sql(`UPDATE ia_borradores SET contenido_editado = repeat('a', 300001) WHERE id = '${v5.id}'`);
     d = await descargar(`/casos/${casoA}/borradores/${v5.id}/docx`, a.token);
     ok(d.status === 413 && d.buffer.toString('utf8').includes('texto_demasiado_largo'), `un texto que supera el máximo no se trunca: 413 texto_demasiado_largo (obtenido ${d.status})`);
@@ -573,8 +595,8 @@ ejecutar(async (admin, creados) => {
         citas: [],
       };
       const ctx = { tipoEscrito: 'demanda', instrucciones: null, articulos: [], borrador: null, informe: null, evaluacion: null };
-      const fr = sql(`INSERT INTO ia_flujos (caso_id, tipo_escrito, documento_ids, estado, creado_por_usuario_id) VALUES ('${casoA}', 'demanda', '["${docA}"]', 'en_curso', '${a.usuarioId}') RETURNING id`)?.[0]?.[0];
-      const tr = fr && sql(`INSERT INTO ia_tareas (caso_id, agente, documento_ids, estado, prompt_version, resultado, flujo_id, flujo_vuelta, contexto, creado_por_usuario_id) VALUES ('${casoA}', 'redactor', '["${docA}"]', 'completada', 'v1', ${lit(JSON.stringify(contenido))}::jsonb, '${fr}', 0, ${lit(JSON.stringify(ctx))}::jsonb, '${a.usuarioId}') RETURNING id`)?.[0]?.[0];
+      const fr = sql(`INSERT INTO ia_flujos (caso_id, tipo_escrito, documento_ids, estado, creado_por_usuario_id) VALUES ('${casoA}', 'demanda', '["${docA}"]', 'en_curso', '${b.usuarioId}') RETURNING id`)?.[0]?.[0];
+      const tr = fr && sql(`INSERT INTO ia_tareas (caso_id, agente, documento_ids, estado, prompt_version, resultado, flujo_id, flujo_vuelta, contexto, creado_por_usuario_id) VALUES ('${casoA}', 'redactor', '["${docA}"]', 'completada', 'v1', ${lit(JSON.stringify(contenido))}::jsonb, '${fr}', 0, ${lit(JSON.stringify(ctx))}::jsonb, '${b.usuarioId}') RETURNING id`)?.[0]?.[0];
       if (tr) {
         sql(`UPDATE ia_flujos SET tarea_actual_id = '${tr}' WHERE id = '${fr}'`);
         const fx = await esperarFlujo(casoA, fr, a.token, 75000);

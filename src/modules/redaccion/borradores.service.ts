@@ -27,7 +27,8 @@ import {
 import { rehidratar } from "../ia/rehidratar";
 import { NormasService } from "../normas/normas.service";
 import { asegurarCasoDeRedaccion } from "./acceso";
-import { construirDocx, MAX_CARACTERES_DOCX } from "./docx";
+import { getFechaHoraBolivia } from "../citas/citas.constants";
+import { construirDocx, construirDocxForense, MAX_CARACTERES_DOCX } from "./docx";
 import {
   BorradorResumen,
   BorradorVersion,
@@ -175,12 +176,17 @@ export class BorradoresService {
     return this.aVista(await this.borradores.findOneOrFail({ where: { id } }), flujo);
   }
 
-  /** Word del borrador: el texto editado o, si no hay, el del Redactor rehidratado. */
+  /**
+   * Word del borrador: el texto editado o, si no hay, el del Redactor rehidratado. Con `formato` `forense` sale con la
+   * estructura de los juzgados (suma, destinatario, NUREJ, por tanto, otrosíes y firma); sin él o con `simple`, la salida
+   * de siempre.
+   */
   async docx(
     casoId: string,
     id: string,
     alcance: Alcance,
     usuarioId: string,
+    formato: "simple" | "forense" = "simple",
   ): Promise<{ nombre: string; buffer: Buffer }> {
     const { borrador, flujo } = await this.cargar(casoId, id, alcance);
     const vista = await this.aVista(borrador, flujo);
@@ -193,6 +199,21 @@ export class BorradoresService {
       });
     }
     await this.auditar(usuarioId, borrador, "descargar_docx");
+    if (formato === "forense") {
+      // Datos reales del caso (juzgado, NUREJ y abogado) solo para el Word que se entrega al abogado del caso.
+      const caso = await this.casos.findOne({ where: { id: casoId }, relations: { abogado: true } });
+      const buffer = construirDocxForense(vista.texto, {
+        tipoEscrito: flujo.tipoEscrito,
+        juzgado: caso?.juzgado ?? null,
+        nurej: caso?.nurej ?? null,
+        abogado: caso?.abogado?.nombre ?? null,
+        fecha: getFechaHoraBolivia().hoyStr,
+        suma: vista.contenido.suma ?? null,
+        destinatario: vista.contenido.destinatario ?? null,
+        otrosies: vista.contenido.otrosies ?? null,
+      });
+      return { nombre: `escrito-v${borrador.version}.docx`, buffer };
+    }
     return { nombre: `borrador-v${borrador.version}.docx`, buffer: construirDocx(vista.texto) };
   }
 

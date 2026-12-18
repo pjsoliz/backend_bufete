@@ -1,8 +1,11 @@
 import { ApiPropertyOptional } from "@nestjs/swagger";
 import { Type } from "class-transformer";
 import {
+  ArrayMaxSize,
+  IsArray,
   IsEmail,
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -10,9 +13,12 @@ import {
   IsUUID,
   Max,
   MaxLength,
+  Matches,
   Min,
   ValidateNested,
 } from "class-validator";
+import { URGENCIAS } from "../../citas/citas.constants";
+import { Caso } from "../../../entities/caso.entity";
 import { PRIORIDADES_CASO } from "../../casos/dto/caso.dto";
 import { DocumentoResumen } from "../../documentos/dto/documento.dto";
 import { Duplicado } from "../duplicados";
@@ -111,7 +117,82 @@ export class ConfirmarAdmisionDto {
   caso: CasoConfirmarDto;
 }
 
+/** Cita de primera atención que se crea junto con el caso (admisión ampliada). */
+export class CitaConfirmarDto {
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "La fecha debe estar en formato YYYY-MM-DD" })
+  fecha: string;
+
+  @IsString()
+  @Matches(/^([01]\d|2[0-3]):([0-5]\d)$/, { message: "La hora debe estar en formato HH:MM" })
+  hora: string;
+
+  @IsUUID("4")
+  @IsOptional()
+  tipoCitaId?: string;
+
+  @IsUUID("4")
+  @IsOptional()
+  oficinaId?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(2000)
+  descripcion?: string;
+
+  @IsIn(URGENCIAS, { message: "La urgencia debe ser: alta, media o baja" })
+  @IsOptional()
+  urgencia?: string;
+}
+
+/** `POST /admisiones/:id/confirmar-todo`: cliente principal, otros clientes, caso y cita en un solo paso. */
+export class ConfirmarTodoDto {
+  @ValidateNested()
+  @Type(() => ClienteConfirmarDto)
+  @IsNotEmpty()
+  cliente: ClienteConfirmarDto;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(5)
+  @ValidateNested({ each: true })
+  @Type(() => ClienteConfirmarDto)
+  clientesAdicionales?: ClienteConfirmarDto[];
+
+  @ValidateNested()
+  @Type(() => CasoConfirmarDto)
+  @IsNotEmpty()
+  caso: CasoConfirmarDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CitaConfirmarDto)
+  cita?: CitaConfirmarDto;
+}
+
 /* ---------------- Respuestas ---------------- */
+
+export interface ConfirmarTodoRespuesta {
+  caso: Caso;
+  clientes: { id: string; nombreCompleto: string; nuevo: boolean; principal: boolean }[];
+  cita: { id: string; fecha: string; hora: string } | null;
+}
+
+/** Cita de primera atención sugerida en la propuesta (el abogado la confirma o la cambia). */
+export interface PropuestaCita {
+  descripcion: string;
+  urgencia: string;
+  fechaSugerida: string;
+  horaSugerida: string;
+  tipoCitaId: string | null;
+  areaDerechoId: string | null;
+  tipoCasoId: string | null;
+}
+
+export interface ParteVista extends ParteReal {
+  /** El rol de la parte (demandante, solicitante, cliente...) sugiere que es quien contrata al abogado. */
+  esClienteProbable: boolean;
+}
 
 export type EstadoAnonimizacionAdmision =
   | "sin_documentos"
@@ -164,7 +245,7 @@ export interface ParteReal {
 }
 
 export interface PropuestaAdmision {
-  partes: ParteReal[];
+  partes: ParteVista[];
   /** Índice de `partes` que se propone como cliente (null si no hay partes). */
   parteCliente: number | null;
   cliente: { nombreCompleto: string; telefono: string | null; email: string | null };
@@ -186,4 +267,6 @@ export interface PropuestaAdmision {
   confianza: { tipoProceso: number; partes: number; hechos: number };
   advertencias: string[];
   duplicados: Duplicado[];
+  /** Cita de primera atención sugerida (fecha mencionada si es futura y hábil; si no, el próximo día hábil a las 09:00). */
+  cita: PropuestaCita;
 }

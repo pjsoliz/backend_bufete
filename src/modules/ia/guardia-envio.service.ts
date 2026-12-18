@@ -1,7 +1,9 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
+import { ConfigService } from "@nestjs/config";
 import { Repository } from "typeorm";
 import { Anonimizacion } from "../../entities/anonimizacion.entity";
+import { leerConfigIa } from "./ia-config";
 import { AnonimizacionService } from "../anonimizacion/anonimizacion.service";
 
 export type CodigoGuardia =
@@ -35,6 +37,8 @@ export class GuardiaBloqueoError extends Error {
     readonly codigo: CodigoGuardia,
     readonly documentoId: string,
     readonly riesgos?: RiesgoPosicion[],
+    /** Solo con `documento_no_revisado`: por qué no basta la revisión que tiene. */
+    readonly motivo?: "revision_automatica_no_permitida",
   ) {
     super(MENSAJES[codigo]);
     this.name = "GuardiaBloqueoError";
@@ -51,6 +55,7 @@ export class GuardiaEnvioService {
   private readonly logger = new Logger(GuardiaEnvioService.name);
 
   constructor(
+    private readonly config: ConfigService,
     private readonly anonimizacion: AnonimizacionService,
     @InjectRepository(Anonimizacion)
     private readonly anonimizaciones: Repository<Anonimizacion>,
@@ -60,6 +65,11 @@ export class GuardiaEnvioService {
     const fila = await this.anonimizaciones.findOne({ where: { documentoId } });
     if (!fila || fila.estado !== "revisado") {
       throw new GuardiaBloqueoError("documento_no_revisado", documentoId);
+    }
+    // La revisión automática solo vale con el proveedor falso (o si IA_REVISION_AUTOMATICA=true): con un proveedor real
+    // el documento debe haber sido revisado por una persona.
+    if (fila.revisionAutomatica && !fila.revisadoPorUsuarioId && !this.revisionAutomaticaPermitida()) {
+      throw new GuardiaBloqueoError("documento_no_revisado", documentoId, undefined, "revision_automatica_no_permitida");
     }
     const actual = await this.anonimizacion.calcularTextoActual(casoId, documentoId);
     if (actual === null || actual !== fila.textoAnonimo) {
@@ -76,5 +86,10 @@ export class GuardiaEnvioService {
       );
     }
     return fila.textoAnonimo;
+  }
+
+  /** Devuelve si una revisión automática cuenta como revisión: proveedor falso o IA_REVISION_AUTOMATICA=true. */
+  revisionAutomaticaPermitida(): boolean {
+    return leerConfigIa(this.config).proveedor === "falso" || this.config.get<string>("IA_REVISION_AUTOMATICA") === "true";
   }
 }

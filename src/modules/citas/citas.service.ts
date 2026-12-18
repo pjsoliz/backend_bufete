@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { Repository } from "typeorm";
+import { EntityManager, Repository } from "typeorm";
 import { asegurarAbogadoActivo } from "../../common/utils/asegurar-abogado-activo";
 import {
   asegurarMismoResponsable,
@@ -45,9 +45,44 @@ export class CitasService {
     if (!abogadoId) {
       throw new BadRequestException("El abogado es requerido");
     }
+    // Mismo candado por abogado y día que la admisión ampliada: dos altas simultáneas no toman la misma hora.
+    const id = await this.citaRepository.manager.transaction((em) =>
+      this.crearEnTransaccion(em, createCitaDto, abogadoId, alcance, null),
+    );
+    return await this.findOne(id, alcance);
+  }
 
+  /**
+   * Crea la cita dentro de la transacción `em` del llamador (la admisión ampliada: cliente, caso y cita en un solo
+   * paso). Mismas reglas que `create`: fecha no pasada ni a más de 60 días, día hábil, sin choque de horario y cliente
+   * del mismo abogado. Devuelve el id; la cita queda ligada a `casoId`.
+   */
+  async crearEnTransaccion(
+    em: EntityManager,
+    dto: CreateCitaDto,
+    abogadoId: string,
+    alcance: Alcance,
+    casoId: string | null,
+  ): Promise<string> {
+    // Candado por abogado y día: dos peticiones simultáneas no pueden tomar la misma hora.
+    await em.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`cita:${abogadoId}:${dto.fecha}`]);
+    const id = await this.insertar(em, dto, abogadoId, alcance, casoId);
+    this.logger.log(`Cita creada exitosamente con ID: ${id}`);
+    return id;
+  }
+
+  private async insertar(
+    manager: EntityManager,
+    createCitaDto: CreateCitaDto,
+    abogadoId: string,
+    alcance: Alcance,
+    casoId: string | null,
+  ): Promise<string> {
     const { hoyStr, limite60DiasStr } = getFechaHoraBolivia();
 
+    if (!esFechaReal(createCitaDto.fecha)) {
+      throw new BadRequestException("La fecha de la cita no es una fecha válida");
+    }
     if (createCitaDto.fecha < hoyStr) {
       throw new BadRequestException(
         "No se puede crear una cita en una fecha pasada",
@@ -66,19 +101,21 @@ export class CitasService {
       abogadoId,
       createCitaDto.fecha,
       createCitaDto.hora,
+      undefined,
+      manager,
     );
 
-    await this.validateRelaciones(createCitaDto.clienteId, abogadoId, alcance);
+    await this.validateRelaciones(createCitaDto.clienteId, abogadoId, alcance, manager);
 
-    const result = await this.citaRepository.query(
+    const result = await manager.query(
       `
       INSERT INTO citas (
         id, cliente_id, abogado_id, area_derecho_id, tipo_caso_id,
         tipo_cita_id, oficina_id, fecha, hora, descripcion,
         notas_adicionales, urgencia, origen, telefono_contacto,
-        recordatorio_enviado, estado, creado_por_usuario_id, created_at, updated_at
+        recordatorio_enviado, estado, creado_por_usuario_id, caso_id, created_at, updated_at
       ) VALUES (
-        gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7::date, $8, $9, $10, $11, $12, $13, false, 'pendiente', $14, NOW(), NOW()
+        gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7::date, $8, $9, $10, $11, $12, $13, false, 'pendiente', $14, $15, NOW(), NOW()
       ) RETURNING id
     `,
       [
@@ -96,17 +133,17 @@ export class CitasService {
         createCitaDto.origen,
         createCitaDto.telefonoContacto || null,
         createCitaDto.creadoPorUsuarioId || null,
+        casoId,
       ],
     );
 
     await asignarSiSinResponsable(
-      this.clienteRepository,
+      manager.getRepository(Cliente),
       createCitaDto.clienteId,
       abogadoId,
     );
 
-    this.logger.log(`Cita creada exitosamente con ID: ${result[0].id}`);
-    return await this.findOne(result[0].id, alcance);
+    return result[0].id;
   }
 
   async findAll(filterDto: FilterCitasDto, alcance: Alcance): Promise<Cita[]> {
@@ -375,8 +412,10 @@ export class CitasService {
   private async asegurarClientePropio(
     clienteId: string,
     alcance: Alcance,
+    manager?: EntityManager,
   ): Promise<Cliente> {
-    const cliente = await this.clienteRepository.findOne({
+    const repositorio = manager ? manager.getRepository(Cliente) : this.clienteRepository;
+    const cliente = await repositorio.findOne({
       where: alcance
         ? { id: clienteId, abogadoId: alcance }
         : { id: clienteId },
@@ -392,10 +431,22 @@ export class CitasService {
     clienteId: string,
     abogadoId: string,
     alcance: Alcance,
+    manager?: EntityManager,
   ): Promise<void> {
-    const cliente = await this.asegurarClientePropio(clienteId, alcance);
+    const cliente = await this.asegurarClientePropio(clienteId, alcance, manager);
 
-    await asegurarAbogadoActivo(this.abogadoRepository, abogadoId);
+    await asegurarAbogadoActivo(
+      manager ? manager.getRepository(Abogado) : this.abogadoRepository,
+      abogadoId,
+    );
     asegurarMismoResponsable(cliente, abogadoId);
   }
+}
+
+/** `YYYY-MM-DD` que existe en el calendario (rechaza el 31 de febrero, que `Date` desplazaría a marzo). */
+export function esFechaReal(fecha: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha);
+  if (!m) return false;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]);
 }

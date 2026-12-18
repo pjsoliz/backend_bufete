@@ -10,7 +10,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { InjectRepository } from "@nestjs/typeorm";
-import { In, Repository } from "typeorm";
+import { In, IsNull, Repository } from "typeorm";
 import { Alcance } from "../../common/utils/alcance";
 import { Caso } from "../../entities/caso.entity";
 import { IaTarea } from "../../entities/ia-tarea.entity";
@@ -38,6 +38,7 @@ export function excepcionDeGuardia(error: GuardiaBloqueoError): UnprocessableEnt
     message: error.message,
     codigo: error.codigo,
     documentoId: error.documentoId,
+    ...(error.motivo ? { motivo: error.motivo } : {}),
     ...(error.codigo === "riesgo_residual" ? { riesgos: error.riesgos ?? [] } : {}),
   });
 }
@@ -122,7 +123,7 @@ export class IaService {
     const tarea = await this.tareas.manager.transaction(async (em) => {
       await em.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`ia_tareas:${usuarioId}`]);
       const activas = await em.count(IaTarea, {
-        where: { creadoPorUsuarioId: usuarioId, estado: In(["en_cola", "procesando"]) },
+        where: { creadoPorUsuarioId: usuarioId, conversacionId: IsNull(), estado: In(["en_cola", "procesando"]) },
       });
       if (activas >= MAX_TAREAS_ACTIVAS_USUARIO) {
         throw new HttpException(
@@ -158,7 +159,8 @@ export class IaService {
   async listar(casoId: string, alcance: Alcance, usuarioId: string): Promise<TareaIaVista[]> {
     await this.documentos.asegurarCaso(casoId, alcance);
     const filas = await this.tareas.find({
-      where: { casoId },
+      // Las tareas del chat (conversacion_id) se ven por el módulo Agente, no aquí.
+      where: { casoId, conversacionId: IsNull() },
       order: { createdAt: "DESC" },
       take: MAX_LISTADO,
     });
@@ -169,7 +171,7 @@ export class IaService {
 
   async obtener(casoId: string, id: string, alcance: Alcance, usuarioId: string): Promise<TareaIaVista> {
     await this.documentos.asegurarCaso(casoId, alcance);
-    const tarea = await this.tareas.findOne({ where: { id, casoId } });
+    const tarea = await this.tareas.findOne({ where: { id, casoId, conversacionId: IsNull() } });
     if (!tarea) throw new NotFoundException("Tarea no encontrada");
     await this.auditarVista([tarea], usuarioId);
     return this.aVista(tarea, await this.inversoSiHaceFalta(casoId, [tarea]));

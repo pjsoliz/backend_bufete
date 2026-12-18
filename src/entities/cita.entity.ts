@@ -41,6 +41,10 @@ export class Cita {
   @Column({ type: "uuid", name: "oficina_id", nullable: true })
   oficinaId: string;
 
+  /** Caso al que está ligada la cita (p. ej. la que nace de una admisión); null si no hay. */
+  @Column({ type: "uuid", name: "caso_id", nullable: true })
+  casoId: string | null;
+
   // Datos de la cita
   @Column({ type: "date" })
   fecha: string; // CAMBIO: Date → string

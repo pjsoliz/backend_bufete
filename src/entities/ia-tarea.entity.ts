@@ -14,8 +14,9 @@ export class IaTarea {
   @PrimaryGeneratedColumn("uuid")
   id: string;
 
-  @Column({ type: "uuid", name: "caso_id" })
-  casoId: string;
+  /** NULL solo en una consulta de chat sin caso (entonces `conversacionId` está presente). */
+  @Column({ type: "uuid", name: "caso_id", nullable: true })
+  casoId: string | null;
 
   @Column({ type: "varchar", length: 40 })
   agente: string;
@@ -56,6 +57,10 @@ export class IaTarea {
   /** Entrada ANÓNIMA del paso del flujo (tipo de escrito, instrucciones, artículos, borrador anterior...). */
   @Column({ type: "jsonb", nullable: true })
   contexto: unknown;
+
+  /** Conversación del módulo Agente a la que pertenece (recepcionista y especialistas). */
+  @Column({ type: "uuid", name: "conversacion_id", nullable: true })
+  conversacionId: string | null;
 
   @Column({ type: "uuid", name: "creado_por_usuario_id", nullable: true })
   creadoPorUsuarioId: string | null;

@@ -8,6 +8,7 @@ import {
 } from "./llm-provider";
 import { admisionFalsa } from "./salida-admision-falsa";
 import { analistaFalso } from "./salida-analisis-falsa";
+import { especialistaFalso, recepcionistaFalsa } from "./salida-chat-falsa";
 import { contraparteFalsa, juezFalso, redactorFalso } from "./salida-redaccion-falsa";
 
 export const ESCENARIOS_FALSO = ["ok", "fallo", "lento", "invalido", "inventa", "exigente"] as const;
@@ -117,7 +118,11 @@ export class ProveedorFalso implements LlmProvider {
       const inventar = escenario === "inventa";
       // El agente se reconoce por la forma de su esquema de salida.
       const salida =
-        "tipoProceso" in props && "camposFaltantes" in props
+        "especialidad" in props && "intencion" in props
+          ? recepcionistaFalsa(mensajeUsuario)
+          : "respuesta" in props && "accionSugerida" in props
+            ? especialistaFalso(mensajeUsuario, inventar)
+            : "tipoProceso" in props && "camposFaltantes" in props
           ? admisionFalsa(documentos, inventar)
           : "tipoDocumento" in props && "perspectivas" in props
             ? analistaFalso(mensajeUsuario, inventar)

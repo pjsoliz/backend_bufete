@@ -10,7 +10,7 @@ import {
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { InjectRepository } from "@nestjs/typeorm";
-import { DataSource, In, Repository } from "typeorm";
+import { DataSource, In, IsNull, Repository } from "typeorm";
 import { Alcance } from "../../common/utils/alcance";
 import { Caso } from "../../entities/caso.entity";
 import { IaAnalisis } from "../../entities/ia-analisis.entity";
@@ -282,7 +282,7 @@ export class AnalisisService implements OnModuleInit, OnModuleDestroy {
       // Cuentan con el máximo de tareas activas por usuario de la Fase 5 (mismo candado que `IaService.crear`).
       await em.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`ia_tareas:${usuario.id}`]);
       const activas = await em.count(IaTarea, {
-        where: { creadoPorUsuarioId: usuario.id, estado: In(["en_cola", "procesando"]) },
+        where: { creadoPorUsuarioId: usuario.id, conversacionId: IsNull(), estado: In(["en_cola", "procesando"]) },
       });
       if (activas >= MAX_TAREAS_ACTIVAS_USUARIO) {
         throw demasiados(

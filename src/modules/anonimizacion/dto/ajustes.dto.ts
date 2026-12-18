@@ -72,6 +72,8 @@ export interface AnonimizacionDetalle {
   cobertura: Record<string, number>;
   revisadoPor: string | null;
   revisadoEn: Date | null;
+  /** TRUE si se marcó como revisado solo, al subirlo, sin riesgos residuales (Fase 9). */
+  automatica: boolean;
   /** Riesgo residual del texto anonimizado: posiciones en `textoAnonimo`, sin el valor. Vacío si no hay nada. */
   riesgos: RiesgoResidual[];
 }

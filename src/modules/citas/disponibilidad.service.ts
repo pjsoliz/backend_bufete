@@ -4,7 +4,7 @@ import {
   Injectable,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { In, Repository } from "typeorm";
+import { EntityManager, In, Repository } from "typeorm";
 import { Cita } from "../../entities/cita.entity";
 
 @Injectable()
@@ -24,6 +24,7 @@ export class DisponibilidadService {
     fecha: string | Date,
     hora: string,
     citaIdExcluir?: string,
+    manager?: EntityManager,
   ): Promise<void> {
     const horaNormalizada = hora.toString().substring(0, 5);
     const fechaString =
@@ -39,7 +40,9 @@ export class DisponibilidadService {
       );
     }
 
-    const citasDelDia = await this.citaRepository.find({
+    // Con `manager` la consulta participa en la transacción del llamador (ve lo que ya escribió en ella).
+    const repositorio = manager ? manager.getRepository(Cita) : this.citaRepository;
+    const citasDelDia = await repositorio.find({
       where: {
         abogadoId,
         fecha: fechaString,

@@ -19,6 +19,10 @@ export interface ContenidoBorrador {
   secciones: SeccionBorrador[];
   petitorio: string[];
   citas: CitaDeclarada[];
+  /** Formato forense (redactor v3, opcionales): suma, destinatario y otrosíes. */
+  suma?: string;
+  destinatario?: string;
+  otrosies?: string[];
 }
 
 /** Salida del agente `contraparte`. */

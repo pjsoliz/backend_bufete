@@ -65,6 +65,9 @@ export function redactorFalso(mensaje: string, inventar: boolean): ContenidoBorr
     secciones,
     petitorio: ["Se admita el presente escrito.", "Se resuelva conforme a derecho."],
     citas: [...articulos, CITA_INVENTADA],
+    // Formato de los tribunales (redactor v3): la suma y los otrosíes; el destinatario sale del juzgado del caso.
+    suma: `SOLICITA ${(ETIQUETA_TIPO[tipo] ?? "escrito").toUpperCase()} (PRUEBA)`,
+    otrosies: ["Se adjunta la prueba documental que consta en el caso.", "Se señala el domicilio procesal del abogado patrocinante."],
   };
 }
 

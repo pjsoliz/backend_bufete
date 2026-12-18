@@ -25,7 +25,7 @@ const SEPARADOR = /^[ \t]{1,8}$/;
 
 /** Términos jurídicos y de trámite que, además de la lista del motor, no cuentan como nombres. */
 const TERMINOS_EXTRA = new Set(
-  "turno oficialia contencioso contenciosa conciliacion particion notarial registral cautelar cautelares otrosi ejecutivo ejecutiva coactivo".split(" "),
+  "turno oficialia contencioso contenciosa conciliacion particion notarial registral cautelar cautelares otrosi ejecutivo ejecutiva coactivo nº nro".split(" "),
 );
 
 const SEDES = new RegExp(
@@ -100,7 +100,7 @@ export function escanearRiesgoResidual(
   }
 
   // Palabras con mayúscula inicial: pares consecutivos fuera de los términos jurídicos y nombres del diccionario.
-  const palabras: { inicio: number; fin: number; norm: string; valida: boolean; par: boolean }[] = [];
+  const palabras: { inicio: number; fin: number; norm: string; valida: boolean; par: boolean; mayus: boolean; visible: boolean; excluida: boolean }[] = [];
   for (const m of textoAnonimo.matchAll(PALABRA)) {
     const fin = m.index + m[0].length;
     const norm = tn.slice(m.index, fin);
@@ -115,7 +115,16 @@ export function escanearRiesgoResidual(
     // Una palabra en MAYÚSCULAS no forma pares por sí sola (títulos como «CAMARA WIFI»); si es un nombre o apellido
     // del diccionario sigue marcándose como NOMBRE_DICCIONARIO.
     const todoMayusculas = m[0] === m[0].toUpperCase();
-    palabras.push({ inicio: m.index, fin, norm, valida: !excluida && visible, par: !excluida && visible && !todoMayusculas });
+    palabras.push({
+      inicio: m.index,
+      fin,
+      norm,
+      valida: !excluida && visible,
+      par: !excluida && visible && !todoMayusculas,
+      mayus: todoMayusculas,
+      visible,
+      excluida,
+    });
   }
   const probables: { inicio: number; fin: number }[] = [];
   let tramo: { inicio: number; fin: number; norm: string }[] = [];
@@ -143,6 +152,36 @@ export function escanearRiesgoResidual(
     tramo.push(p);
   }
   cerrar();
+
+  // Secuencias de 2 o más palabras en MAYÚSCULAS («JUSTINA HUANCA TICONA») con al menos una que no sea término jurídico
+  // ni palabra común. Los términos jurídicos solos («SEÑOR JUEZ», «POR TANTO», «CÓDIGO DE LAS FAMILIAS») no cuentan.
+  {
+    let corrida: typeof palabras = [];
+    const cerrarMayus = (): void => {
+      const sueltas = corrida.filter((p) => !p.excluida && !esPalabraComun(p.norm));
+      // Con una sola palabra desconocida («KIT DE», «CAMARA WIFI») solo se marca si hay un nombre del diccionario o 3 o más.
+      const cuenta = sueltas.length >= 3 || sueltas.some((p) => esNombreDelDiccionario(p.norm));
+      if (corrida.length >= 2 && cuenta) {
+        const a = corrida[0].inicio;
+        const b = corrida[corrida.length - 1].fin;
+        if (libre(a, b)) {
+          probables.push({ inicio: a, fin: b });
+          agregar("NOMBRE_PROBABLE", a, b);
+        }
+      }
+      corrida = [];
+    };
+    for (const p of palabras) {
+      if (!p.mayus || !p.visible) {
+        cerrarMayus();
+        continue;
+      }
+      const previa = corrida[corrida.length - 1];
+      if (previa && !SEPARADOR.test(textoAnonimo.slice(previa.fin, p.inicio))) cerrarMayus();
+      corrida.push(p);
+    }
+    cerrarMayus();
+  }
 
   for (const p of palabras) {
     if (!p.valida || p.norm.length < 3) continue;

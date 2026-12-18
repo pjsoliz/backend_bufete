@@ -38,6 +38,8 @@ export interface DocumentoResumen {
   createdAt: Date;
   creadoPorUsuarioId: string | null;
   estadoAnonimizacion: EstadoAnonimizacion;
+  /** Anonimización del documento: `automatica` = se revisó sola al subirlo (sin riesgos residuales). */
+  anonimizacion: { automatica: boolean; error: string | null };
 }
 
 export interface DocumentoTexto {
@@ -64,6 +66,8 @@ export function aResumen(
   doc: CasoDocumento,
   estadoAnonimizacion: EstadoAnonimizacion = doc.estadoAnonimizacion ??
     "sin_anonimizar",
+  automatica: boolean = doc.anonimizacion?.automatica ?? false,
+  error: string | null = doc.anonimizacion?.error ?? null,
 ): DocumentoResumen {
   return {
     id: doc.id,
@@ -77,5 +81,6 @@ export function aResumen(
     createdAt: doc.createdAt,
     creadoPorUsuarioId: doc.creadoPorUsuarioId,
     estadoAnonimizacion,
+    anonimizacion: { automatica: estadoAnonimizacion === "revisado" && automatica, error },
   };
 }

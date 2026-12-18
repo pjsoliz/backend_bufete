@@ -71,6 +71,9 @@ export class CasoDocumento {
   /** No es columna: se rellena al listar (ver `anonimizaciones`). */
   estadoAnonimizacion?: "sin_anonimizar" | "borrador" | "revisado";
 
+  /** No es columna: se rellena al listar (revisión automática al subir). */
+  anonimizacion?: { automatica: boolean; error: string | null };
+
   @ManyToOne(() => Caso, (caso) => caso.documentos, { onDelete: "CASCADE" })
   @JoinColumn({ name: "caso_id" })
   caso: Caso;

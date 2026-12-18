@@ -56,7 +56,7 @@ const SEUDONIMO = /\[[A-Z_]{1,20}_\d{1,9}(?: \(\d{4}\))?\]/;
 const ADVERTENCIA_AJENOS = 'La IA mencionó datos que no estaban en el documento enviado';
 const CLAVES_CREADA = 'codigoProvisional,createdAt,id';
 const CLAVES_PROPUESTA =
-  'advertencias,bienes,camposFaltantes,caso,cliente,confianza,duplicados,fechasClave,hechos,hijos,parteCliente,partes';
+  'advertencias,bienes,camposFaltantes,caso,cita,cliente,confianza,duplicados,fechasClave,hechos,hijos,parteCliente,partes';
 
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 const claves = (o) => Object.keys(o || {}).sort().join(',');
@@ -216,7 +216,7 @@ ejecutar(async (admin, creados) => {
     if (!tarea1) return;
     esperar(await request('GET', `/casos/${adm}/ia/tareas/${tarea1}`, null, b.token), 404, 'B no ve la tarea de A');
     const t1 = await esperarFinal(adm, tarea1, a.token);
-    ok(!!t1 && t1.estado === 'completada' && t1.agente === 'admision' && t1.promptVersion === 'v1', `la tarea termina completada (${t1 && t1.estado} ${t1 && t1.errorCodigo})`);
+    ok(!!t1 && t1.estado === 'completada' && t1.agente === 'admision' && t1.promptVersion === 'v2', `la tarea termina completada (${t1 && t1.estado} ${t1 && t1.errorCodigo})`);
     r = await request('GET', `/admisiones/${adm}`, null, a.token);
     ok(!!r.data && r.data.ultimaTarea && r.data.ultimaTarea.id === tarea1 && r.data.ultimaTarea.estado === 'completada', 'detalle: última tarea completada');
     ok(!!r.data && r.data.ultimaTarea && !('resultado' in r.data.ultimaTarea), 'detalle: la tarea no lleva resultado');
@@ -435,6 +435,67 @@ ejecutar(async (admin, creados) => {
       ok(!!r.data && r.data.clienteId === dupTel && /^CASO-\d{4}-\d{4}$/.test(r.data.codigoCaso) && r.data.prioridad === 'media', 'caso vinculado al cliente existente, prioridad por defecto media');
       ok(!!r.data && r.data.codigoCaso !== caso.codigoCaso, 'cada confirmación recibe un código distinto');
       admisiones.splice(admisiones.findIndex((x) => x.id === adm2), 1);
+    }
+
+    console.log('\n--- Confirmar todo (cliente, caso y cita en un paso) ---');
+    {
+      const areas = await request('GET', '/areas-derecho', null, admin);
+      const area = Array.isArray(areas.data) ? areas.data.find((x) => x.activo !== false) : null;
+      const tipos = area ? await request('GET', `/tipos-caso?areaDerechoId=${area.id}`, null, admin) : null;
+      const tipo = tipos && Array.isArray(tipos.data) ? tipos.data.find((x) => x.activo !== false) : null;
+      const diaHabil = (desde) => {
+        const d = new Date(Date.now() + desde * 86400000);
+        while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() + 1);
+        return d.toISOString().slice(0, 10);
+      };
+      const fecha = diaHabil(21);
+      r = await crearAdmision(a.token, {});
+      const adm4 = r.data && r.data.id;
+      if (adm4 && area && tipo) {
+        const todo = `/admisiones/${adm4}/confirmar-todo`;
+        const caso4 = { titulo: 'ZZ-CHECK confirmar todo', areaDerechoId: area.id, tipoCasoId: tipo.id };
+        const cl = { nuevo: { nombreCompleto: 'ZZ-CHECK Todo Principal' } };
+        esperar(await request('POST', todo, { cliente: cl, caso: caso4 }, null), 401, 'confirmar-todo sin token');
+        esperar(await request('POST', todo, { cliente: cl, caso: caso4 }, b.token), 404, 'B no puede confirmar-todo la admisión de A');
+        esperar(await request('POST', todo, { caso: caso4 }, a.token), 400, 'confirmar-todo sin cliente');
+        esperar(await request('POST', todo, { cliente: cl, caso: caso4, cita: { fecha: 'mañana', hora: '10:00' } }, a.token), 400, 'cita con fecha inválida');
+        esperar(await request('POST', todo, { cliente: cl, caso: { titulo: 'ZZ-CHECK sin tipo' }, cita: { fecha, hora: '10:00' } }, a.token), 400, 'cita sin área ni tipo de caso');
+        esperar(await request('POST', todo, { cliente: cl, caso: caso4, cita: { fecha: '2027-02-31', hora: '10:00' } }, a.token), 400, 'cita el 31 de febrero -> 400');
+        esperar(await request('POST', todo, { cliente: { id: ajenoTel }, caso: caso4 }, a.token), 404, 'cliente ajeno -> 404');
+        esperar(await request('POST', todo, { cliente: cl, clientesAdicionales: [cl], caso: caso4 }, a.token), 400, 'cliente adicional igual al principal -> 400');
+        ok(sql(`SELECT count(*) FROM casos WHERE id = '${adm4}' AND estado = 'admision'`)?.[0]?.[0] === '1', 'los rechazos no confirmaron nada');
+        r = await request('POST', todo, {
+          cliente: cl,
+          clientesAdicionales: [{ nuevo: { nombreCompleto: 'ZZ-CHECK Todo Segundo' } }],
+          caso: caso4,
+          cita: { fecha, hora: '10:00', descripcion: 'ZZ-CHECK cita' },
+        }, a.token);
+        esperar(r, 201, 'A confirma todo: cliente, adicional, caso y cita');
+        const d = r.data || {};
+        ok(claves(d) === 'caso,cita,clientes', `claves de confirmar-todo (${claves(d)})`);
+        ok(Array.isArray(d.clientes) && d.clientes.length === 2 && d.clientes.filter((x) => x.principal).length === 1 && d.clientes.every((x) => x.nuevo === true && claves(x) === 'id,nombreCompleto,nuevo,principal'), 'dos clientes nuevos, uno principal');
+        for (const c of d.clientes || []) creados.clientes.push(c.id);
+        ok(!!d.cita && claves(d.cita) === 'fecha,hora,id' && d.cita.fecha === fecha && d.cita.hora === '10:00', 'cita creada con fecha y hora');
+        ok(!!d.caso && /^CASO-\d{4}-\d{4}$/.test(d.caso.codigoCaso), 'el caso recibe su código');
+        if (d.cita && d.caso) {
+          ok(sql(`SELECT caso_id FROM citas WHERE id = '${d.cita.id}'`)?.[0]?.[0] === d.caso.id, 'la cita queda vinculada al caso (citas.caso_id)');
+          r = await request('GET', `/citas/${d.cita.id}`, null, a.token);
+          ok(r.status === 200 && r.data.casoId === d.caso.id, 'GET /citas/:id devuelve casoId');
+          casosAuditados.push(d.caso.id);
+        }
+        admisiones.splice(admisiones.findIndex((x) => x.id === adm4), 1);
+        // Choque de horario: nada se crea y la admisión sigue pendiente.
+        r = await crearAdmision(a.token, {});
+        const adm5 = r.data && r.data.id;
+        if (adm5) {
+          r = await request('POST', `/admisiones/${adm5}/confirmar-todo`, { cliente: { nuevo: { nombreCompleto: 'ZZ-CHECK Choque' } }, caso: caso4, cita: { fecha, hora: '10:00' } }, a.token);
+          ok(r.status === 409 && r.data && r.data.codigo === 'cita_no_disponible', `choque de horario -> 409 cita_no_disponible (${r.status})`);
+          ok(sql(`SELECT count(*) FROM casos WHERE id = '${adm5}' AND estado = 'admision'`)?.[0]?.[0] === '1', 'tras el choque la admisión sigue pendiente');
+          ok(sql(`SELECT count(*) FROM clientes WHERE nombre_completo = 'ZZ-CHECK Choque'`)?.[0]?.[0] === '0', 'tras el choque no se creó ningún cliente');
+        }
+      } else {
+        ok(false, 'hay un área y un tipo de caso activos para probar confirmar-todo');
+      }
     }
 
     console.log('\n--- Descartar ---');

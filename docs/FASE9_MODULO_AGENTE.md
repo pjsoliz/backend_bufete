@@ -152,3 +152,12 @@ Objetivo: protección sin trabajo extra.
 - El abogado puede abrir «Revisar» y corregir en cualquier momento; si cambia el mapa, la revisión automática se invalida como hoy (`documento_desactualizado`).
 - Campo aditivo en la respuesta de documentos: `anonimizacion.automatica: boolean`.
 - Pruebas: documento limpio → revisado automático y analizable sin pasos; documento con riesgo → 422 hasta resolver; cambio de mapa invalida la revisión automática; aislamiento entre abogados.
+
+## 15. Endurecimiento tras la revisión de seguridad (2026-12-18)
+
+- **Revisión automática solo con el proveedor falso.** La guardia exige revisión humana (`revisadoPorUsuarioId` no nulo) cuando `IA_PROVEEDOR` no es `falso`, salvo `IA_REVISION_AUTOMATICA=true` (apagada por defecto). Si no se cumple: 422 `documento_no_revisado` con `motivo: "revision_automatica_no_permitida"`.
+- **No se revisa sola** si la cobertura no detecta ninguna PERSONA, si queda un riesgo (el escáner ahora marca secuencias de 2 o más palabras en MAYÚSCULAS con un nombre del diccionario o 3 palabras desconocidas) o si el caso está en `admision`.
+- **Subida asíncrona:** la anonimización automática corre en segundo plano. La respuesta de subida trae `estadoAnonimizacion: "sin_anonimizar"` y `anonimizacion: { automatica: false, error: null }`; si falla, `anonimizacion.error` lleva el nombre del error (`caso_documentos.error_anonimizacion`).
+- **Chat sin caso:** `riesgosSinCaso` compara con los clientes del abogado y las partes de sus admisiones, y marca la palabra con mayúscula tras «mi cliente/hijo/esposa...».
+- **Acceso:** con caso, ve la conversación el abogado actual del caso (admin todo). 429 `demasiados_intentos` tras 120 rechazos 409/422 por hora.
+- **Pendiente B3:** los clientes adicionales de `confirmar-todo` se crean pero no quedan vinculados al caso (el caso tiene un solo `clienteId`). Pendiente de diseño (tabla de partes del caso).

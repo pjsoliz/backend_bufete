@@ -33,6 +33,7 @@ import { cifrar, descifrar, leerClave } from "./cifrado";
 import { clonarMapa, escanearRiesgoResidual, normalizarValor } from "./motor/motor";
 import { DocumentoDemasiadoComplejoError, anonimizarAislado } from "./motor/ejecutar-aislado";
 import { solapan } from "./motor/normalizar";
+import { EXCLUIDOS } from "./motor/diccionarios";
 import { RevisarDto } from "./dto/revisar.dto";
 import {
   AjusteQuitar,
@@ -66,6 +67,25 @@ const RIESGOS_DESCARTABLES = new Set(["NOMBRE_PROBABLE", "NOMBRE_DICCIONARIO"]);
 export const MAX_CARACTERES_ANONIMIZAR = 1_000_000;
 /** Intentos de guardar un cálculo hecho fuera de la transacción; el último calcula bajo el bloqueo. */
 const MAX_INTENTOS = 3;
+
+/**
+ * Categorías del motor que, en una consulta SIN caso, cuentan como dato personal (las instituciones, los lugares, las
+ * fechas y los montos solos no identifican a nadie y se admiten).
+ */
+const CATEGORIAS_PERSONALES = new Set<string>([
+  "PERSONA",
+  "MENOR",
+  "CI",
+  "NIT",
+  "TELEFONO",
+  "CORREO",
+  "DIRECCION",
+  "FECHA_NAC",
+  "PLACA",
+  "CAUSA",
+  "MATRICULA",
+  "CUENTA",
+]);
 
 const MENSAJE_COMPLEJO =
   "El documento es demasiado complejo para anonimizarlo automáticamente";
@@ -115,6 +135,9 @@ export class AnonimizacionService implements OnModuleInit {
 
   onModuleInit(): void {
     this.documentos.registrarAlEliminar((casoId, documentoId) => this.podarEdades(casoId, documentoId));
+    this.documentos.registrarAlSubir((casoId, documentoId, usuarioId) =>
+      this.anonimizarAlSubir(casoId, documentoId, usuarioId),
+    );
   }
 
   /** Quita del mapa del caso las claves de edad del documento borrado (en una transacción, con el mapa bloqueado). */
@@ -183,6 +206,40 @@ export class AnonimizacionService implements OnModuleInit {
     });
     this.logger.log(`Documento ${documentoId} anonimizado por el usuario ${usuarioId}`);
     return this.leer(casoId, documentoId);
+  }
+
+  /**
+   * Anonimización automática al subir un documento (Fase 9): el mismo cálculo que `generar` y, si el escáner no deja
+   * ningún riesgo residual, el documento queda REVISADO automáticamente (`revision_automatica`, auditada como
+   * `revision_automatica`). Con riesgos queda en borrador para que el abogado resuelva solo los puntos dudosos. El
+   * llamador ya comprobó que el caso es del usuario. Cualquier cambio del documento o del mapa apaga la revisión
+   * automática igual que una manual (`documento_desactualizado`).
+   */
+  async anonimizarAlSubir(casoId: string, documentoId: string, usuarioId: string): Promise<void> {
+    const clave = this.clave();
+    const detalle = await this.generar(casoId, documentoId, undefined, usuarioId);
+    if (detalle.riesgos.length > 0) return;
+    // Sin ninguna PERSONA detectada no hay evidencia de que el motor entendió el documento: lo revisa el abogado.
+    if (!((detalle.cobertura.PERSONA ?? 0) > 0)) return;
+    // Una admisión en curso aún no tiene mapa fiable del caso: también la revisa el abogado.
+    const estadoCaso: { estado: string }[] = await this.dataSource.query("SELECT estado FROM casos WHERE id = $1", [casoId]);
+    if (estadoCaso[0]?.estado === "admision") return;
+    let marcado = false;
+    await this.dataSource.transaction(async (em) => {
+      await this.bloquearMapa(em, casoId, clave);
+      const fila = await em.findOne(Anonimizacion, { where: { documentoId } });
+      // Si algo cambió entre el cálculo y este momento, no se revisa solo: queda para el abogado.
+      if (!fila || fila.version !== detalle.version || fila.estado !== "borrador") return;
+      await em.update(Anonimizacion, fila.id, {
+        estado: "revisado",
+        revisadoPorUsuarioId: null,
+        revisadoEn: new Date(),
+        revisionAutomatica: true,
+      });
+      await this.auditoria.registrar("revision_automatica", { documentoId, casoId, usuarioId }, em, fila.version);
+      marcado = true;
+    });
+    if (marcado) this.logger.log(`Documento ${documentoId} revisado automáticamente (sin riesgos residuales)`);
   }
 
   async obtener(
@@ -330,6 +387,7 @@ export class AnonimizacionService implements OnModuleInit {
         estado: "revisado",
         revisadoPorUsuarioId: usuarioId,
         revisadoEn: new Date(),
+        revisionAutomatica: false,
       });
       await this.auditoria.registrar(
         "revisar",
@@ -664,6 +722,7 @@ export class AnonimizacionService implements OnModuleInit {
         estado: "borrador",
         revisadoPorUsuarioId: null,
         revisadoEn: null,
+        revisionAutomatica: false,
         version: () => "version + 1",
       })
       .where(
@@ -682,10 +741,13 @@ export class AnonimizacionService implements OnModuleInit {
       textoAnonimo: fila.textoAnonimo,
       entidades: fila.entidades,
       cobertura: fila.cobertura,
-      revisadoPor: fila.revisadoPorUsuarioId
-        ? await this.nombreDe(fila.revisadoPorUsuarioId)
-        : null,
+      revisadoPor: fila.revisionAutomatica
+        ? "Revisión automática"
+        : fila.revisadoPorUsuarioId
+          ? await this.nombreDe(fila.revisadoPorUsuarioId)
+          : null,
       revisadoEn: fila.revisadoEn,
+      automatica: fila.revisionAutomatica,
       riesgos: await this.riesgosDelTexto(casoId, fila.textoAnonimo),
     };
   }
@@ -702,6 +764,66 @@ export class AnonimizacionService implements OnModuleInit {
       inicio: h.inicio,
       fin: h.fin,
     }));
+  }
+
+  /**
+   * Datos personales en un texto SIN caso (consulta general del chat): no hay mapa ni seudónimos, así que no se admite
+   * ninguno. Junta lo que el motor detectaría como dato personal (nombres, CI, teléfonos, correos...) con el escáner de
+   * riesgo residual sin seudónimos válidos (también marca cualquier `[PERSONA_1]` escrito a mano). Solo posiciones sobre
+   * el texto recibido: nunca el valor. No escribe nada.
+   */
+  async riesgosSinCaso(texto: string, abogadoId: string | null = null): Promise<RiesgoResidual[]> {
+    this.comprobarTamano(texto);
+    const conocidos = abogadoId ? await this.datosConocidosDelAbogado(abogadoId) : [];
+    const salida = await this.motor({
+      texto,
+      nombresConocidos: conocidos.filter((c) => !/^[\d\s+()./-]+$/.test(c)),
+      mapa: mapaVacio(),
+      ajustes: { agregar: [], quitar: [] },
+    });
+    const hallazgos: RiesgoResidual[] = salida.entidades
+      .filter((e) => CATEGORIAS_PERSONALES.has(e.categoria))
+      .map((e) => ({ categoria: e.categoria, inicio: e.inicio, fin: e.fin }));
+    for (const h of escanearRiesgoResidual(texto, new Set<string>())) {
+      hallazgos.push({ categoria: h.categoria, inicio: h.inicio, fin: h.fin });
+    }
+    hallazgos.push(...hallazgosDeConocidos(texto, conocidos), ...hallazgosPorRelacion(texto));
+    hallazgos.sort((a, b) => a.inicio - b.inicio || b.fin - a.fin);
+    // Se descartan los que quedan dentro de otro ya anotado (el mismo dato visto por dos detectores).
+    const unicos: RiesgoResidual[] = [];
+    for (const h of hallazgos) {
+      const previo = unicos[unicos.length - 1];
+      if (previo && h.inicio >= previo.inicio && h.fin <= previo.fin) continue;
+      unicos.push(h);
+    }
+    return unicos;
+  }
+
+  /**
+   * Datos reales que el sistema ya conoce del abogado (sus clientes y las partes de sus admisiones en curso): sirven para
+   * reconocer en un texto sin caso a una persona real que el motor no detectaría solo. Nunca salen del servidor.
+   */
+  private async datosConocidosDelAbogado(abogadoId: string): Promise<string[]> {
+    const valores = new Set<string>();
+    const clientes: { nombre_completo: string | null; telefono: string | null }[] = await this.dataSource.query(
+      "SELECT nombre_completo, telefono FROM clientes WHERE abogado_id = $1 LIMIT 2000",
+      [abogadoId],
+    );
+    for (const c of clientes) {
+      for (const v of [c.nombre_completo, c.telefono]) if (v && v.trim().length >= 4) valores.add(v.trim());
+    }
+    const admisiones: { id: string }[] = await this.dataSource.query(
+      "SELECT id FROM casos WHERE abogado_id = $1 AND estado = 'admision' ORDER BY created_at DESC LIMIT 20",
+      [abogadoId],
+    );
+    for (const a of admisiones) {
+      try {
+        for (const v of (await this.mapaInverso(a.id)).values()) if (v.trim().length >= 5) valores.add(v.trim());
+      } catch {
+        this.logger.warn(`No se pudo leer el mapa de la admisión ${a.id}`);
+      }
+    }
+    return [...valores];
   }
 
   /** Valores normalizados que el abogado descartó como riesgo en este caso (claves `RIESGO|valor` de `noEsDato`). */
@@ -799,6 +921,7 @@ export class AnonimizacionService implements OnModuleInit {
       estado: "borrador" as const,
       revisadoPorUsuarioId: null,
       revisadoEn: null,
+      revisionAutomatica: false,
     };
     if (previa) {
       await em.update(Anonimizacion, previa.id, {
@@ -809,4 +932,48 @@ export class AnonimizacionService implements OnModuleInit {
       await em.insert(Anonimizacion, { documentoId, ...comunes, version: 1 });
     }
   }
+}
+
+const escaparPatron = (v: string): string => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Posiciones de los datos reales conocidos (nombres, teléfonos...) dentro de un texto sin caso. Los números se buscan
+ * con separadores opcionales; el resto ignora mayúsculas y espacios repetidos.
+ */
+function hallazgosDeConocidos(texto: string, conocidos: string[]): RiesgoResidual[] {
+  const salida: RiesgoResidual[] = [];
+  for (const valor of conocidos) {
+    const digitos = valor.replace(/\D/g, "");
+    const numerico = digitos.length >= 6 && digitos.length >= valor.replace(/\s/g, "").length * 0.7;
+    const patron = numerico
+      ? [...digitos].join("[ .-]?")
+      : valor.split(/\s+/).map(escaparPatron).join("\\s+");
+    let regex: RegExp;
+    try {
+      regex = new RegExp(`(?<![\\p{L}\\p{N}])${patron}(?![\\p{L}\\p{N}])`, "giu");
+    } catch {
+      continue;
+    }
+    for (const m of texto.matchAll(regex)) {
+      salida.push({ categoria: numerico ? "DIGITOS" : "NOMBRE_PROBABLE", inicio: m.index, fin: m.index + m[0].length });
+    }
+  }
+  return salida;
+}
+
+const RELACION =
+  /(?<![\p{L}])(?:mi|mis|su|sus)\s+(?:cliente|clienta|hijo|hija|menor|esposo|esposa|hermano|hermana)\s+(\p{L}[\p{L}'’-]+)/giu;
+
+/** Una palabra con mayúscula inicial tras «mi cliente», «mi hijo»... es casi siempre un nombre propio. */
+function hallazgosPorRelacion(texto: string): RiesgoResidual[] {
+  const salida: RiesgoResidual[] = [];
+  for (const m of texto.matchAll(RELACION)) {
+    const nombre = m[1];
+    // Solo cuenta si empieza con mayúscula (un nombre propio), no «mi hijo menor».
+    if (nombre[0] === nombre[0].toLowerCase()) continue;
+    if (EXCLUIDOS.has(normalizarValor(nombre))) continue;
+    const fin = m.index + m[0].length;
+    salida.push({ categoria: "NOMBRE_PROBABLE", inicio: fin - nombre.length, fin });
+  }
+  return salida;
 }

@@ -11,5 +11,6 @@ import { Abogado } from "../../entities/abogado.entity";
   imports: [TypeOrmModule.forFeature([Cita, Cliente, Abogado])],
   controllers: [CitasController],
   providers: [CitasService, DisponibilidadService],
+  exports: [CitasService],
 })
 export class CitasModule {}

@@ -125,6 +125,14 @@ export function admisionFalsa(texto: string, inventar: boolean): unknown {
   if (!juzgado) camposFaltantes.push("juzgado");
   if (!nurej) camposFaltantes.push("nurej");
 
+  // Cita de primera atención (admisión v2): la fecha solo si el documento dice «cita para el <fecha>».
+  const fechaCita = /cita para el (\[FECHA_\d{1,9} \(\d{4}\)\])/.exec(texto)?.[1] ?? null;
+  const cita = {
+    motivo: `Primera atención del asunto (${tipoProceso}); propuesta del proveedor de prueba`,
+    urgencia,
+    fechaMencionada: fechaCita,
+  };
+
   return {
     tipoProceso,
     partes,
@@ -137,6 +145,7 @@ export function admisionFalsa(texto: string, inventar: boolean): unknown {
     juzgado,
     nurej,
     camposFaltantes,
+    cita,
     confianza: {
       tipoProceso: coincidencia ? 0.8 : 0.3,
       partes: redondear(0.4 + 0.2 * personas.length),

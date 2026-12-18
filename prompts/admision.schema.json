@@ -63,6 +63,16 @@
     "urgencia": { "type": "string", "enum": ["baja", "media", "alta"] },
     "juzgado": { "type": ["string", "null"], "maxLength": 500 },
     "nurej": { "type": ["string", "null"], "maxLength": 500 },
+    "cita": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["motivo", "urgencia", "fechaMencionada"],
+      "properties": {
+        "motivo": { "type": "string", "maxLength": 500 },
+        "urgencia": { "type": "string", "enum": ["baja", "media", "alta"] },
+        "fechaMencionada": { "type": ["string", "null"], "maxLength": 500 }
+      }
+    },
     "camposFaltantes": { "type": "array", "maxItems": 30, "items": { "type": "string", "maxLength": 200 } },
     "confianza": {
       "type": "object",

@@ -20,7 +20,7 @@ import { Caso } from "../../entities/caso.entity";
 import { CasoActuacion } from "../../entities/caso-actuacion.entity";
 import { CasoDocumento } from "../../entities/caso-documento.entity";
 import { AuditoriaDocumentosService } from "./auditoria-documentos.service";
-import { cargarEstadosAnonimizacion } from "./estado-anonimizacion";
+import { cargarResumenAnonimizacion } from "./estado-anonimizacion";
 import { extraerTextoAislado } from "./extractor-texto";
 import { validarDocxZip } from "./validar-zip";
 import {
@@ -77,6 +77,16 @@ export class DocumentosService {
 
   registrarAlEliminar(accion: (casoId: string, documentoId: string) => Promise<void>): void {
     this.alEliminar.push(accion);
+  }
+
+  /**
+   * Quien deba actuar sobre un documento recién subido y con el texto ya extraído (la anonimización automática, Fase
+   * 9) se registra aquí. Un fallo del gancho nunca hace fallar la subida.
+   */
+  private readonly alSubir: ((casoId: string, documentoId: string, usuarioId: string) => Promise<void>)[] = [];
+
+  registrarAlSubir(accion: (casoId: string, documentoId: string, usuarioId: string) => Promise<void>): void {
+    this.alSubir.push(accion);
   }
 
   /** Carpeta de almacenamiento, fuera del repositorio por defecto. */
@@ -210,7 +220,32 @@ export class DocumentosService {
     this.logger.log(
       `Documento ${guardado.id} subido al caso ${casoId} por el usuario ${usuarioId} (estado ${estado})`,
     );
-    return aResumen(guardado);
+    // Anonimización automática: solo con texto extraído; si algo falla el documento queda sin anonimizar.
+    // Se hace en segundo plano: la subida responde enseguida y el frontend sondea el estado del documento.
+    if (estado === "extraido" && this.alSubir.length > 0) {
+      void this.anonimizarEnSegundoPlano(casoId, guardado.id, usuarioId);
+    }
+    return aResumen(guardado, "sin_anonimizar", false, null);
+  }
+
+  /** Ejecuta los ganchos de subida; si falla, deja el nombre del error en el documento (visible en `anonimizacion.error`). */
+  private async anonimizarEnSegundoPlano(casoId: string, documentoId: string, usuarioId: string): Promise<void> {
+    let fallo: string | null = null;
+    for (const accion of this.alSubir) {
+      try {
+        await accion(casoId, documentoId, usuarioId);
+      } catch (error) {
+        fallo = (error instanceof Error ? error.name : "error").slice(0, 60);
+        this.logger.warn(`No se pudo anonimizar automáticamente el documento ${documentoId} (${fallo})`);
+      }
+    }
+    if (fallo) {
+      try {
+        await this.documentoRepository.query("UPDATE caso_documentos SET error_anonimizacion = $2 WHERE id = $1", [documentoId, fallo]);
+      } catch {
+        this.logger.warn(`No se pudo registrar el error de anonimización del documento ${documentoId}`);
+      }
+    }
   }
 
   async listar(casoId: string, alcance: Alcance): Promise<DocumentoResumen[]> {
@@ -220,11 +255,14 @@ export class DocumentosService {
       where: { casoId },
       order: { createdAt: "DESC" },
     });
-    const estados = await cargarEstadosAnonimizacion(
+    const estados = await cargarResumenAnonimizacion(
       this.documentoRepository.manager,
       docs.map((d) => d.id),
     );
-    return docs.map((d) => aResumen(d, estados.get(d.id) ?? "sin_anonimizar"));
+    return docs.map((d) => {
+      const resumen = estados.get(d.id);
+      return aResumen(d, resumen?.estado ?? "sin_anonimizar", resumen?.automatica ?? false, resumen?.error ?? null);
+    });
   }
 
   async texto(

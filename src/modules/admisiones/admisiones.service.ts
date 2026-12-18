@@ -22,12 +22,16 @@ import { AreaDerecho } from "../../entities/area-derecho.entity";
 import { Caso } from "../../entities/caso.entity";
 import { CasoActuacion } from "../../entities/caso-actuacion.entity";
 import { Cliente } from "../../entities/cliente.entity";
+import { Oficina } from "../../entities/oficina.entity";
+import { TipoCita } from "../../entities/tipo-cita.entity";
 import { IaAuditoria } from "../../entities/ia-auditoria.entity";
 import { IaTarea } from "../../entities/ia-tarea.entity";
 import { TipoCaso } from "../../entities/tipo-caso.entity";
 import { AnonimizacionService } from "../anonimizacion/anonimizacion.service";
 import { CasosService } from "../casos/casos.service";
 import { getFechaHoraBolivia } from "../citas/citas.constants";
+import { CitasService } from "../citas/citas.service";
+import { CreateCitaDto } from "../citas/dto/cita.dto";
 import { DocumentosService } from "../documentos/documentos.service";
 import { cargarPrompt, numeroDeVersion } from "../ia/agentes";
 import { leerConfigIa } from "../ia/ia-config";
@@ -38,13 +42,18 @@ import {
   AdmisionCreada,
   AdmisionDetalle,
   AdmisionListada,
+  ClienteConfirmarDto,
   ConfirmarAdmisionDto,
+  ConfirmarTodoDto,
+  ConfirmarTodoRespuesta,
   CrearAdmisionDto,
   EstadoAnonimizacionAdmision,
   ParteReal,
   PropuestaAdmision,
+  PropuestaCita,
   TareaAdmisionResumen,
 } from "./dto/admision.dto";
+import { parsearFechaMencionada, sugerirFechaCita } from "./cita-sugerida";
 import { ClienteCandidato, buscarDuplicados, normalizarCorreo, normalizarTelefono, palabrasDeNombre } from "./duplicados";
 import { sugerirCatalogos } from "./sugerir-catalogos";
 
@@ -84,8 +93,14 @@ interface ResultadoAdmision {
   juzgado: string | null;
   nurej: string | null;
   camposFaltantes: string[];
+  /** Solo en la versión 2 del prompt de admisión; null o ausente si no hay motivo para agendar. */
+  cita?: { motivo: string; urgencia: "baja" | "media" | "alta"; fechaMencionada: string | null } | null;
   confianza: { tipoProceso: number; partes: number; hechos: number };
 }
+
+const normalizarNombre = (nombre: string): string => palabrasDeNombre(nombre).join(" ");
+
+const etiquetaProceso = (tipo: string): string => ETIQUETA_PROCESO[tipo] ?? ETIQUETA_PROCESO.otro;
 
 const recortar = (texto: string, max: number): string => (texto.length > max ? texto.slice(0, max) : texto);
 
@@ -123,6 +138,7 @@ export class AdmisionesService {
     private readonly documentos: DocumentosService,
     private readonly anonimizacion: AnonimizacionService,
     private readonly casosService: CasosService,
+    private readonly citasService: CitasService,
     @InjectRepository(Caso) private readonly casos: Repository<Caso>,
     @InjectRepository(Cliente) private readonly clientes: Repository<Cliente>,
     @InjectRepository(Abogado) private readonly abogados: Repository<Abogado>,
@@ -298,9 +314,10 @@ export class AdmisionesService {
       resultado: "ver_propuesta_admision",
     });
 
-    const etiqueta = ETIQUETA_PROCESO[real.tipoProceso] ?? ETIQUETA_PROCESO.otro;
+    const etiqueta = etiquetaProceso(real.tipoProceso);
+    const cita = await this.citaSugerida(real, caso.abogadoId, sugeridos, etiqueta);
     return {
-      partes: real.partes,
+      partes: real.partes.map((p) => ({ ...p, esClienteProbable: ROL_DEL_CLIENTE.test(p.rol) })),
       parteCliente,
       cliente,
       caso: {
@@ -321,101 +338,280 @@ export class AdmisionesService {
       confianza: real.confianza,
       advertencias,
       duplicados,
+      cita,
     };
+  }
+
+  /**
+   * Cita de primera atención sugerida: el motivo y la urgencia vienen de la propuesta (o, si el prompt no los dio, del
+   * tipo de proceso); la fecha, la mencionada en los documentos si es futura, hábil y libre; si no, el próximo día hábil
+   * a las 09:00 sin choque con otra cita del abogado. Solo es una sugerencia: nada se crea aquí.
+   */
+  private async citaSugerida(
+    real: ResultadoAdmision,
+    abogadoId: string,
+    sugeridos: { areaDerechoId: string | null; tipoCasoId: string | null },
+    etiqueta: string,
+  ): Promise<PropuestaCita> {
+    const { hoyStr } = getFechaHoraBolivia();
+    const filas: { fecha: string; hora: string }[] = await this.dataSource.query(
+      `SELECT to_char(fecha, 'YYYY-MM-DD') AS fecha, to_char(hora, 'HH24:MI') AS hora FROM citas
+        WHERE abogado_id = $1 AND estado IN ('pendiente', 'confirmada') AND fecha > $2::date AND fecha <= $2::date + 61`,
+      [abogadoId, hoyStr],
+    );
+    const ocupadas = new Set(filas.map((f) => `${f.fecha}|${f.hora}`));
+    const { fecha, hora } = sugerirFechaCita(hoyStr, parsearFechaMencionada(real.cita?.fechaMencionada), ocupadas);
+    return {
+      descripcion: recortar(real.cita?.motivo?.trim() || `Primera atención: ${etiqueta}`, 500),
+      urgencia: real.cita?.urgencia ?? real.urgencia,
+      fechaSugerida: fecha,
+      horaSugerida: hora,
+      tipoCitaId: await this.tipoCitaInicial(),
+      areaDerechoId: sugeridos.areaDerechoId,
+      tipoCasoId: sugeridos.tipoCasoId,
+    };
+  }
+
+  /** «Consulta inicial» si existe; si no, cualquier tipo de cita activo; si no hay ninguno, null. */
+  private async tipoCitaInicial(): Promise<string | null> {
+    const filas: { id: string }[] = await this.dataSource.query(
+      `SELECT id FROM tipos_cita WHERE activo = TRUE
+        ORDER BY (lower(nombre) LIKE 'consulta inicial%') DESC, nombre LIMIT 1`,
+    );
+    return filas[0]?.id ?? null;
   }
 
   /** Convierte la admisión en un caso normal, en una transacción. Devuelve el caso como `GET /casos/:id`. */
   async confirmar(id: string, dto: ConfirmarAdmisionDto, alcance: Alcance, usuarioId: string): Promise<Caso> {
-    const { id: clienteExistenteId, nuevo } = dto.cliente;
-    if ((clienteExistenteId === undefined) === (nuevo === undefined)) {
-      throw new BadRequestException("Indica el cliente: un cliente existente (id) o uno nuevo (nuevo), no ambos");
-    }
-    const proveedor = leerConfigIa(this.config).proveedor;
+    this.validarClienteConfirmar(dto.cliente);
+    await this.dataSource.transaction((em) => this.confirmarEnTransaccion(em, id, dto, alcance, usuarioId));
+    this.logger.log(`Admisión ${id} confirmada por el usuario ${usuarioId}`);
+    return this.casosService.findOne(id, alcance);
+  }
 
-    await this.dataSource.transaction(async (em) => {
-      // Se bloquea la fila: dos confirmaciones simultáneas no pueden crear dos casos (la segunda ve un 404).
-      const caso = await em.getRepository(Caso).findOne({
-        where: alcance
-          ? { id, estado: ESTADO_ADMISION, abogadoId: alcance }
-          : { id, estado: ESTADO_ADMISION },
-        lock: { mode: "pessimistic_write" },
-      });
-      if (!caso) throw new NotFoundException("Admisión no encontrada");
-      await asegurarAbogadoActivo(em.getRepository(Abogado), caso.abogadoId);
-
-      if (dto.caso.areaDerechoId && !(await em.exists(AreaDerecho, { where: { id: dto.caso.areaDerechoId } }))) {
-        throw new BadRequestException("El área de derecho no existe");
-      }
-      if (dto.caso.tipoCasoId) {
-        const tipo = await em.getRepository(TipoCaso).findOne({ where: { id: dto.caso.tipoCasoId } });
-        if (!tipo) throw new BadRequestException("El tipo de caso no existe");
-        if (!tipo.activo) throw new BadRequestException("El tipo de caso no está activo");
-        if (dto.caso.areaDerechoId && tipo.areaDerechoId !== dto.caso.areaDerechoId) {
-          throw new BadRequestException("El tipo de caso no pertenece al área de derecho elegida");
+  /**
+   * Admisión ampliada (Fase 9): en UNA transacción confirma la admisión (cliente principal y caso, igual que
+   * `confirmar`), crea los clientes adicionales y, si se pide, la cita de primera atención ligada al caso. Si algo
+   * falla (por ejemplo un choque de horario, 409 `cita_no_disponible`) no se crea nada.
+   */
+  async confirmarTodo(
+    id: string,
+    dto: ConfirmarTodoDto,
+    alcance: Alcance,
+    usuarioId: string,
+  ): Promise<ConfirmarTodoRespuesta> {
+    this.validarClienteConfirmar(dto.cliente);
+    for (const c of dto.clientesAdicionales ?? []) this.validarClienteConfirmar(c);
+    const resultado = await this.dataSource.transaction(async (em) => {
+      const { caso, cliente } = await this.confirmarEnTransaccion(em, id, dto, alcance, usuarioId);
+      const clientes: ConfirmarTodoRespuesta["clientes"] = [{ ...cliente, principal: true }];
+      const vistos = new Set<string>([cliente.id]);
+      const nombres = new Set<string>([normalizarNombre(cliente.nombreCompleto)]);
+      for (const adicional of dto.clientesAdicionales ?? []) {
+        const resuelto = await this.resolverCliente(em, adicional, alcance, caso.abogadoId);
+        if (vistos.has(resuelto.id) || nombres.has(normalizarNombre(resuelto.nombreCompleto))) {
+          throw new BadRequestException("Un cliente adicional está repetido o es igual al cliente principal");
         }
+        vistos.add(resuelto.id);
+        nombres.add(normalizarNombre(resuelto.nombreCompleto));
+        clientes.push({ ...resuelto, principal: false });
       }
-
-      let clienteId: string;
-      if (clienteExistenteId !== undefined) {
-        // Un cliente ajeno (de otro abogado) responde 404 para el abogado; el admin solo puede vincular uno del
-        // mismo abogado de la admisión.
-        const cliente = await em.getRepository(Cliente).findOne({
-          where: alcance ? { id: clienteExistenteId, abogadoId: alcance } : { id: clienteExistenteId },
-        });
-        if (!cliente) throw new NotFoundException("Cliente no encontrado");
-        asegurarMismoResponsable(cliente, caso.abogadoId);
-        await asignarSiSinResponsable(em.getRepository(Cliente), cliente.id, caso.abogadoId);
-        clienteId = cliente.id;
-      } else if (nuevo) {
-        const creado = await em.getRepository(Cliente).save(
-          em.getRepository(Cliente).create({
-            nombreCompleto: nuevo.nombreCompleto.trim(),
-            telefono: nuevo.telefono?.trim() || undefined,
-            email: nuevo.email?.trim() || undefined,
-            abogadoId: caso.abogadoId,
-          }),
-        );
-        clienteId = creado.id;
-      } else {
-        throw new BadRequestException("Indica el cliente");
-      }
-
-      const codigo = await this.casosService.asignarCodigoDefinitivo(em, caso.id, {
-        titulo: dto.caso.titulo.trim(),
-        descripcion: dto.caso.descripcion?.trim() || null,
-        clienteId,
-        areaDerechoId: dto.caso.areaDerechoId ?? null,
-        tipoCasoId: dto.caso.tipoCasoId ?? null,
-        // Mismo estado y valores iniciales que `CasosService.create`.
-        estado: "en_evaluacion",
-        etapaProcesal: "inicio",
-        prioridad: dto.caso.prioridad ?? "media",
-        nurej: dto.caso.nurej?.trim() || null,
-        juzgado: dto.caso.juzgado?.trim() || null,
-        fechaInicio: getFechaHoraBolivia().hoyStr,
-      });
-
-      // Sin datos personales en la descripción: solo el código del caso.
-      await em.getRepository(CasoActuacion).save(
-        em.getRepository(CasoActuacion).create({
-          casoId: caso.id,
-          tipo: "creacion",
-          titulo: "Caso creado desde admisión",
-          descripcion: `Caso ${codigo} creado desde una admisión confirmada por el abogado.`,
-          usuarioId,
-        }),
-      );
+      let cita: ConfirmarTodoRespuesta["cita"] = null;
+      if (dto.cita) cita = await this.crearCitaDeAdmision(em, dto, caso, cliente.id, alcance, usuarioId);
       await em.getRepository(IaAuditoria).insert({
         tareaId: null,
         usuarioId,
         casoId: caso.id,
         agente: "admision",
-        proveedor,
-        resultado: "confirmar_admision",
+        proveedor: leerConfigIa(this.config).proveedor,
+        referenciaId: cita?.id ?? null,
+        resultado: "confirmar_todo",
       });
+      return { clientes, cita };
     });
-    this.logger.log(`Admisión ${id} confirmada por el usuario ${usuarioId}`);
-    return this.casosService.findOne(id, alcance);
+    this.logger.log(`Admisión ${id} confirmada (con cita: ${resultado.cita ? "sí" : "no"}) por el usuario ${usuarioId}`);
+    return { caso: await this.casosService.findOne(id, alcance), ...resultado };
+  }
+
+  private validarClienteConfirmar(cliente: ClienteConfirmarDto): void {
+    if ((cliente.id === undefined) === (cliente.nuevo === undefined)) {
+      throw new BadRequestException("Indica el cliente: un cliente existente (id) o uno nuevo (nuevo), no ambos");
+    }
+  }
+
+  /** Cliente existente del abogado (404 si es ajeno) o uno nuevo, dentro de la transacción `em`. */
+  private async resolverCliente(
+    em: EntityManager,
+    dto: ClienteConfirmarDto,
+    alcance: Alcance,
+    abogadoDelCaso: string,
+  ): Promise<{ id: string; nombreCompleto: string; nuevo: boolean }> {
+    if (dto.id !== undefined) {
+      // Un cliente ajeno (de otro abogado) responde 404 para el abogado; el admin solo puede vincular uno del
+      // mismo abogado de la admisión.
+      const cliente = await em.getRepository(Cliente).findOne({
+        where: alcance ? { id: dto.id, abogadoId: alcance } : { id: dto.id },
+      });
+      if (!cliente) throw new NotFoundException("Cliente no encontrado");
+      asegurarMismoResponsable(cliente, abogadoDelCaso);
+      await asignarSiSinResponsable(em.getRepository(Cliente), cliente.id, abogadoDelCaso);
+      return { id: cliente.id, nombreCompleto: cliente.nombreCompleto, nuevo: false };
+    }
+    if (dto.nuevo) {
+      const creado = await em.getRepository(Cliente).save(
+        em.getRepository(Cliente).create({
+          nombreCompleto: dto.nuevo.nombreCompleto.trim(),
+          telefono: dto.nuevo.telefono?.trim() || undefined,
+          email: dto.nuevo.email?.trim() || undefined,
+          abogadoId: abogadoDelCaso,
+        }),
+      );
+      return { id: creado.id, nombreCompleto: creado.nombreCompleto, nuevo: true };
+    }
+    throw new BadRequestException("Indica el cliente");
+  }
+
+  /**
+   * Núcleo de `confirmar` (lo comparte `confirmarTodo`): bloquea la admisión, valida el catálogo, resuelve el cliente
+   * principal, completa el caso y deja la actuación y la auditoría.
+   */
+  private async confirmarEnTransaccion(
+    em: EntityManager,
+    id: string,
+    dto: { cliente: ClienteConfirmarDto; caso: ConfirmarAdmisionDto["caso"] },
+    alcance: Alcance,
+    usuarioId: string,
+  ): Promise<{ caso: Caso; cliente: { id: string; nombreCompleto: string; nuevo: boolean } }> {
+    const proveedor = leerConfigIa(this.config).proveedor;
+    // Se bloquea la fila: dos confirmaciones simultáneas no pueden crear dos casos (la segunda ve un 404).
+    const caso = await em.getRepository(Caso).findOne({
+      where: alcance
+        ? { id, estado: ESTADO_ADMISION, abogadoId: alcance }
+        : { id, estado: ESTADO_ADMISION },
+      lock: { mode: "pessimistic_write" },
+    });
+    if (!caso) throw new NotFoundException("Admisión no encontrada");
+    await asegurarAbogadoActivo(em.getRepository(Abogado), caso.abogadoId);
+
+    if (dto.caso.areaDerechoId && !(await em.exists(AreaDerecho, { where: { id: dto.caso.areaDerechoId } }))) {
+      throw new BadRequestException("El área de derecho no existe");
+    }
+    if (dto.caso.tipoCasoId) {
+      const tipo = await em.getRepository(TipoCaso).findOne({ where: { id: dto.caso.tipoCasoId } });
+      if (!tipo) throw new BadRequestException("El tipo de caso no existe");
+      if (!tipo.activo) throw new BadRequestException("El tipo de caso no está activo");
+      if (dto.caso.areaDerechoId && tipo.areaDerechoId !== dto.caso.areaDerechoId) {
+        throw new BadRequestException("El tipo de caso no pertenece al área de derecho elegida");
+      }
+    }
+
+    const cliente = await this.resolverCliente(em, dto.cliente, alcance, caso.abogadoId);
+
+    const codigo = await this.casosService.asignarCodigoDefinitivo(em, caso.id, {
+      titulo: dto.caso.titulo.trim(),
+      descripcion: dto.caso.descripcion?.trim() || null,
+      clienteId: cliente.id,
+      areaDerechoId: dto.caso.areaDerechoId ?? null,
+      tipoCasoId: dto.caso.tipoCasoId ?? null,
+      // Mismo estado y valores iniciales que `CasosService.create`.
+      estado: "en_evaluacion",
+      etapaProcesal: "inicio",
+      prioridad: dto.caso.prioridad ?? "media",
+      nurej: dto.caso.nurej?.trim() || null,
+      juzgado: dto.caso.juzgado?.trim() || null,
+      fechaInicio: getFechaHoraBolivia().hoyStr,
+    });
+
+    // Sin datos personales en la descripción: solo el código del caso.
+    await em.getRepository(CasoActuacion).save(
+      em.getRepository(CasoActuacion).create({
+        casoId: caso.id,
+        tipo: "creacion",
+        titulo: "Caso creado desde admisión",
+        descripcion: `Caso ${codigo} creado desde una admisión confirmada por el abogado.`,
+        usuarioId,
+      }),
+    );
+    await em.getRepository(IaAuditoria).insert({
+      tareaId: null,
+      usuarioId,
+      casoId: caso.id,
+      agente: "admision",
+      proveedor,
+      resultado: "confirmar_admision",
+    });
+    return { caso, cliente };
+  }
+
+  /**
+   * Cita de primera atención del cliente principal, ligada al caso, con las reglas de `CitasService` (día hábil, no
+   * pasada, 60 días) y sin choque de horario del abogado. El tipo de cita y la oficina, si no vienen, se toman por
+   * defecto («Consulta inicial» y la oficina del abogado).
+   */
+  private async crearCitaDeAdmision(
+    em: EntityManager,
+    dto: ConfirmarTodoDto,
+    caso: Caso,
+    clienteId: string,
+    alcance: Alcance,
+    usuarioId: string,
+  ): Promise<{ id: string; fecha: string; hora: string }> {
+    const cita = dto.cita;
+    if (!cita) throw new BadRequestException("Faltan los datos de la cita");
+    const areaDerechoId = dto.caso.areaDerechoId;
+    const tipoCasoId = dto.caso.tipoCasoId;
+    if (!areaDerechoId || !tipoCasoId) {
+      throw new BadRequestException("Para agendar la cita indica el área de derecho y el tipo de caso");
+    }
+    if (cita.tipoCitaId && !(await em.exists(TipoCita, { where: { id: cita.tipoCitaId, activo: true } }))) {
+      throw new BadRequestException("El tipo de cita no existe o no está activo");
+    }
+    if (cita.oficinaId && !(await em.exists(Oficina, { where: { id: cita.oficinaId, activo: true } }))) {
+      throw new BadRequestException("La oficina no existe o no está activa");
+    }
+    const tipoCitaId = cita.tipoCitaId ?? (await this.tipoCitaInicial());
+    const oficinaId = cita.oficinaId ?? (await this.oficinaPorDefecto(em, caso.abogadoId));
+    if (!tipoCitaId || !oficinaId) {
+      throw new BadRequestException("No hay un tipo de cita o una oficina activos para agendar la cita");
+    }
+    const datos: CreateCitaDto = {
+      clienteId,
+      abogadoId: caso.abogadoId,
+      areaDerechoId,
+      tipoCasoId,
+      tipoCitaId,
+      oficinaId,
+      fecha: cita.fecha,
+      hora: cita.hora,
+      descripcion: cita.descripcion?.trim() || undefined,
+      urgencia: cita.urgencia ?? dto.caso.prioridad ?? "media",
+      origen: "panel_web",
+      creadoPorUsuarioId: usuarioId,
+    };
+    try {
+      const idCita = await this.citasService.crearEnTransaccion(em, datos, caso.abogadoId, alcance, caso.id);
+      return { id: idCita, fecha: cita.fecha, hora: cita.hora };
+    } catch (error) {
+      if (error instanceof ConflictException) {
+        throw new ConflictException({
+          statusCode: 409,
+          error: "Conflict",
+          message: error.message,
+          codigo: "cita_no_disponible",
+        });
+      }
+      throw error;
+    }
+  }
+
+  /** La oficina del abogado si está activa; si no, la primera activa. */
+  private async oficinaPorDefecto(em: EntityManager, abogadoId: string): Promise<string | null> {
+    const filas: { id: string }[] = await em.query(
+      `SELECT o.id FROM oficinas o LEFT JOIN abogados a ON a.oficina_id = o.id AND a.id = $1
+        WHERE o.activo = TRUE ORDER BY (a.id IS NOT NULL) DESC, o.nombre LIMIT 1`,
+      [abogadoId],
+    );
+    return filas[0]?.id ?? null;
   }
 
   /** Descarta la admisión: borra el caso (con sus documentos, mapa y tareas por cascada) y los archivos. */

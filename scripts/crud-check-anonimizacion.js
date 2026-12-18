@@ -121,18 +121,18 @@ ejecutar(async (admin, creados) => {
   let d1 = r.data || {};
 
   console.log('\n--- Antes y después de generar ---');
-  esperar(await request('GET', an(doc2), null, a.token), 404, 'GET sin anonimización generada');
+  esperar(await request('GET', an(docVacio), null, a.token), 404, 'GET sin anonimización generada (documento sin texto)');
   r = await request('GET', base, null, a.token);
   const estadoLista = (id) => (r.data.find((x) => x.id === id) || {}).estadoAnonimizacion;
-  ok(estadoLista(doc1) === 'borrador' && estadoLista(doc2) === 'sin_anonimizar', 'la lista muestra estadoAnonimizacion (borrador / sin_anonimizar)');
+  ok(['borrador', 'revisado'].includes(estadoLista(doc1)) && ['borrador', 'revisado'].includes(estadoLista(doc2)) && estadoLista(docVacio) === 'sin_anonimizar', 'la lista muestra estadoAnonimizacion (anonimizado al subir / sin_anonimizar sin texto)');
   r = await request('GET', `/casos/${casoId}`, null, a.token);
   ok(r.data.documentos.every((x) => ['sin_anonimizar', 'borrador', 'revisado'].includes(x.estadoAnonimizacion)), 'GET /casos/:id incluye estadoAnonimizacion en cada documento');
   esperar(await request('POST', an(docVacio), null, a.token), 409, 'documento sin texto extraído');
 
   console.log('\n--- Respuesta de la anonimización ---');
-  ok(d1.estado === 'borrador' && d1.version === 1 && d1.revisadoPor === null && d1.revisadoEn === null, 'estado borrador, versión 1, sin revisión');
+  ok(d1.estado === 'borrador' && d1.version >= 1 && d1.revisadoPor === null && d1.revisadoEn === null, 'estado borrador, versión 1, sin revisión');
   ok(typeof d1.textoAnonimo === 'string' && Array.isArray(d1.entidades) && d1.cobertura && typeof d1.cobertura === 'object', 'trae textoAnonimo, entidades y cobertura');
-  ok(Object.keys(d1).sort().join() === 'cobertura,entidades,estado,revisadoEn,revisadoPor,riesgos,textoAnonimo,version', 'la respuesta tiene exactamente los campos del contrato');
+  ok(Object.keys(d1).sort().join() === 'automatica,cobertura,entidades,estado,revisadoEn,revisadoPor,riesgos,textoAnonimo,version', 'la respuesta tiene exactamente los campos del contrato');
   ok(d1.entidades.every((e) => Object.keys(e).sort().join() === 'categoria,fin,inicio,seudonimo' && /^\[[A-Z_]+_\d+(?: \(\d{4}\))?\]$/.test(e.seudonimo)), 'cada entidad: inicio, fin, categoria, seudonimo («[CATEGORIA_n]»), sin el valor');
   let sensibles = [...DATOS_BASE, PLACA];
   ok(sensibles.every((v) => !d1.textoAnonimo.includes(v)), 'el texto anónimo no contiene ningún dato sembrado detectable');
@@ -153,7 +153,7 @@ ejecutar(async (admin, creados) => {
   }
   ok(reconstruido + original1.slice(cursor) === d1.textoAnonimo, 'texto anónimo = original con cada rango sustituido por su seudónimo');
   r = await request('GET', an(doc1), null, a.token);
-  ok(r.status === 200 && r.data.textoAnonimo === d1.textoAnonimo && r.data.version === 1, 'GET devuelve lo mismo que POST');
+  ok(r.status === 200 && r.data.textoAnonimo === d1.textoAnonimo && r.data.version === d1.version, 'GET devuelve lo mismo que POST');
   const respuestasSensibles = [d1, r.data];
 
   console.log('\n--- Consistencia entre dos documentos del caso ---');
@@ -212,7 +212,7 @@ ejecutar(async (admin, creados) => {
   esperar(await request('PUT', `${an(docVacio)}/ajustes`, { quitar: [{ inicio: 0, fin: 1 }] }, a.token), 404, 'ajustar sin anonimización generada');
   esperar(await request('POST', `${an(docVacio)}/revisar`, null, a.token), 404, 'revisar sin anonimización generada');
   r = await request('GET', an(doc1), null, a.token);
-  ok(r.data.version === 1 && r.data.textoAnonimo === d1.textoAnonimo, 'los rechazados no cambiaron nada');
+  ok(r.data.version === d1.version && r.data.textoAnonimo === d1.textoAnonimo, 'los rechazados no cambiaron nada');
 
   console.log('\n--- Revisar y volver a borrador ---');
   r = await request('POST', `${an(doc1)}/revisar`, null, a.token);
@@ -490,7 +490,7 @@ ejecutar(async (admin, creados) => {
       esperar(r, 200, 'A descarta el NOMBRE_PROBABLE');
       ok(r.data && r.data.riesgos.length === 0, 'el riesgo descartado ya no aparece en riesgos');
       ok(r.data && r.data.estado === 'borrador', 'descartar un riesgo devuelve el documento a borrador');
-      ok(r.data && Object.keys(r.data).sort().join() === 'cobertura,entidades,estado,revisadoEn,revisadoPor,riesgos,textoAnonimo,version', 'la respuesta conserva los mismos campos');
+      ok(r.data && Object.keys(r.data).sort().join() === 'automatica,cobertura,entidades,estado,revisadoEn,revisadoPor,riesgos,textoAnonimo,version', 'la respuesta conserva los mismos campos');
       ok(r.data && r.data.textoAnonimo.includes('Tapiq'), 'el texto anónimo no cambia al descartar');
       r = await request('GET', an(dR), null, a.token);
       ok(r.data && r.data.riesgos.length === 0, 'GET sigue sin el riesgo');
@@ -512,6 +512,76 @@ ejecutar(async (admin, creados) => {
     }
     await request('DELETE', '/casos/' + casoE, null, admin);
     sql("DELETE FROM auditoria_documentos WHERE caso_id='" + casoE + "'");
+  }
+
+  console.log('\n--- Revisión automática al subir (Fase 9) ---');
+  {
+    r = await request('POST', '/casos', { titulo: 'ZZ-CHECK caso revisión automática', clienteId }, a.token);
+    const casoAuto = r.data && r.data.id;
+    if (casoAuto) {
+      const baseA = `/casos/${casoAuto}/documentos`;
+      const esperarEstado = async (id, maxMs = 20000) => {
+        const limite = Date.now() + maxMs;
+        let d = null;
+        while (Date.now() < limite) {
+          const lista = await request('GET', baseA, null, a.token);
+          d = Array.isArray(lista.data) ? lista.data.find((x) => x.id === id) : null;
+          if (d && (d.estadoAnonimizacion !== 'sin_anonimizar' || d.anonimizacion.error)) return d;
+          await new Promise((res) => setTimeout(res, 500));
+        }
+        return d;
+      };
+      const subir = async (nombre, texto) => {
+        const s = await subirArchivo(baseA, { nombre, tipo: 'text/plain', contenido: Buffer.from(texto, 'utf8') }, {}, a.token);
+        return s;
+      };
+      r = await subir('limpio.txt', `La señora ${NOMBRE_CLIENTE} solicita un régimen de visitas para los hijos menores y la fijación de asistencia familiar mensual.\n`);
+      esperar(r, 201, 'A sube un documento con un nombre conocido y sin riesgos');
+      ok(!!r.data && r.data.estadoAnonimizacion === 'sin_anonimizar' && !!r.data.anonimizacion && r.data.anonimizacion.automatica === false && r.data.anonimizacion.error === null, 'la subida responde enseguida: sin_anonimizar, automatica false, error null');
+      const dLimpio = r.data && r.data.id;
+      const rev = await esperarEstado(dLimpio);
+      ok(!!rev && rev.estadoAnonimizacion === 'revisado' && rev.anonimizacion.automatica === true && rev.anonimizacion.error === null, `en segundo plano queda revisado y automático (${rev && rev.estadoAnonimizacion})`);
+      r = await request('GET', `${baseA}/${dLimpio}/anonimizacion`, null, a.token);
+      ok(r.status === 200 && r.data.estado === 'revisado' && r.data.automatica === true && r.data.revisadoPor === 'Revisión automática', 'GET anonimizacion: revisado por «Revisión automática»');
+      r = await request('GET', `/casos/${casoAuto}`, null, a.token);
+      ok(r.data && r.data.documentos.every((d) => d.anonimizacion && typeof d.anonimizacion.automatica === 'boolean' && d.anonimizacion.error === null), 'GET /casos/:id trae anonimizacion.automatica y error');
+      esperar(await request('GET', `${baseA}/${dLimpio}/anonimizacion`, null, b.token), 404, 'B no ve la anonimización automática de A');
+      ok(sql(`SELECT count(*) FROM auditoria_documentos WHERE caso_id = '${casoAuto}' AND accion = 'revision_automatica'`)?.[0]?.[0] === '1', 'auditoría: revision_automatica');
+      // Sin ninguna persona detectada no se revisa sola.
+      r = await subir('sin-personas.txt', 'Resumen: se solicita un régimen de visitas y la fijación de asistencia familiar mensual.\n');
+      const sinP = await esperarEstado(r.data && r.data.id);
+      ok(!!sinP && sinP.estadoAnonimizacion === 'borrador' && sinP.anonimizacion.automatica === false, `sin personas detectadas queda en borrador (${sinP && sinP.estadoAnonimizacion})`);
+      // Un nombre en MAYÚSCULAS no registrado no se revisa solo.
+      r = await subir('mayusculas.txt', `DEMANDANTE: JUSTINA HUANCA TICONA, con domicilio en Calle Junín N° 45. La señora ${NOMBRE_CLIENTE} solicita visitas.\n`);
+      const may = await esperarEstado(r.data && r.data.id);
+      r = await request('GET', `${baseA}/${may.id}/anonimizacion`, null, a.token);
+      ok(r.status === 200 && !/justina|huanca|ticona/i.test(r.data.textoAnonimo), '«DEMANDANTE: JUSTINA HUANCA TICONA» sale seudonimizado (el motor lo detecta; nunca queda en claro)');
+      r = await subir('desconocido.txt', `La señora ${NOMBRE_CLIENTE} solicita visitas. Informó el perito KEVLARIX MONTUFAR ZAPANAL en la audiencia.\n`);
+      const des = await esperarEstado(r.data && r.data.id);
+      ok(!!des && des.estadoAnonimizacion === 'borrador' && des.anonimizacion.automatica === false, `un nombre en MAYÚSCULAS que el motor no conoce no se revisa solo (${des && des.estadoAnonimizacion})`);
+      // Con un riesgo residual queda en borrador y no se revisa solo.
+      r = await subir('riesgo.txt', TEXTO_1);
+      const rie = await esperarEstado(r.data && r.data.id);
+      ok(!!rie && rie.estadoAnonimizacion !== 'revisado' && rie.anonimizacion.automatica === false, `un documento con riesgo no se revisa solo (${rie && rie.estadoAnonimizacion})`);
+      // Un caso en admisión tampoco se revisa solo.
+      r = await request('POST', '/admisiones', {}, a.token);
+      const admId = r.data && r.data.id;
+      if (admId) {
+        const s = await subirArchivo(`/casos/${admId}/documentos`, { nombre: 'adm.txt', tipo: 'text/plain', contenido: Buffer.from(`La señora ${NOMBRE_CLIENTE} solicita visitas.\n`) }, {}, a.token);
+        await new Promise((res) => setTimeout(res, 4000));
+        const lista = await request('GET', `/casos/${admId}/documentos`, null, a.token);
+        const d = Array.isArray(lista.data) ? lista.data.find((x) => x.id === (s.data && s.data.id)) : null;
+        ok(!!d && d.estadoAnonimizacion !== 'revisado' && d.anonimizacion.automatica === false, `en una admisión no se revisa sola (${d && d.estadoAnonimizacion})`);
+        await request('DELETE', `/admisiones/${admId}`, null, a.token);
+      }
+      // Un ajuste manual invalida la revisión automática.
+      r = await request('GET', `${baseA}/${dLimpio}/anonimizacion`, null, a.token);
+      const ent = r.data && r.data.entidades && r.data.entidades[0];
+      if (ent) {
+        r = await request('PUT', `${baseA}/${dLimpio}/anonimizacion/ajustes`, { quitar: [{ inicio: ent.inicio, fin: ent.fin }] }, a.token);
+        ok(r.status === 200 && r.data.estado === 'borrador' && r.data.automatica === false, 'un ajuste manual devuelve el documento a borrador y quita la marca automática');
+      }
+    }
   }
 
   // Limpieza de seguridad por si alguna comprobación anterior falló.

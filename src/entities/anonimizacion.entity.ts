@@ -45,6 +45,10 @@ export class Anonimizacion {
   @Column({ type: "integer", name: "version_mapa", default: 0 })
   versionMapa: number;
 
+  /** TRUE si el documento se marcó como revisado solo (sin riesgos residuales) al subirlo. */
+  @Column({ type: "boolean", name: "revision_automatica", default: false })
+  revisionAutomatica: boolean;
+
   @Column({ type: "uuid", name: "revisado_por_usuario_id", nullable: true })
   revisadoPorUsuarioId: string | null;
 
