@@ -1,5 +1,7 @@
 import { PATRON_SEUDONIMO } from "../anonimizacion/motor/tipos";
 import { TipoEscrito } from "../../entities/ia-flujo.entity";
+import { ArticuloRecuperado } from "../ia/redaccion-tipos";
+import { NormasService } from "../normas/normas.service";
 
 /** Máximo de artículos que se pasan al Redactor. */
 export const MAX_ARTICULOS = 8;
@@ -54,4 +56,17 @@ export function consultaDeArticulos(tipo: TipoEscrito, textosAnonimos: string[])
     consulta = siguiente;
   }
   return consulta.length >= 2 ? consulta : null;
+}
+
+/** Artículos del corpus (públicos) pertinentes para un tipo de escrito y unos textos anonimizados. */
+export async function recuperarArticulos(
+  normas: NormasService,
+  tipo: TipoEscrito,
+  textosAnonimos: string[],
+): Promise<ArticuloRecuperado[]> {
+  const q = consultaDeArticulos(tipo, textosAnonimos);
+  if (!q) return [];
+  const hallados = (await normas.buscar({ q })).slice(0, MAX_ARTICULOS);
+  const completos = await normas.textosDeArticulos(hallados.map((h) => h.id));
+  return completos.map((a) => ({ ...a, texto: a.texto.slice(0, MAX_TEXTO_ARTICULO) }));
 }

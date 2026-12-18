@@ -7,6 +7,7 @@ import {
   RespuestaLlm,
 } from "./llm-provider";
 import { admisionFalsa } from "./salida-admision-falsa";
+import { analistaFalso } from "./salida-analisis-falsa";
 import { contraparteFalsa, juezFalso, redactorFalso } from "./salida-redaccion-falsa";
 
 export const ESCENARIOS_FALSO = ["ok", "fallo", "lento", "invalido", "inventa", "exigente"] as const;
@@ -118,7 +119,9 @@ export class ProveedorFalso implements LlmProvider {
       const salida =
         "tipoProceso" in props && "camposFaltantes" in props
           ? admisionFalsa(documentos, inventar)
-          : "secciones" in props && "petitorio" in props
+          : "tipoDocumento" in props && "perspectivas" in props
+            ? analistaFalso(mensajeUsuario, inventar)
+            : "secciones" in props && "petitorio" in props
             ? redactorFalso(mensajeUsuario, inventar)
             : "argumentos" in props && "debilidades" in props
               ? contraparteFalsa(mensajeUsuario)

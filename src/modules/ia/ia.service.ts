@@ -68,7 +68,7 @@ export class IaService {
     if (!esAgente(dto.agente)) throw new BadRequestException("El agente no existe");
     const agente: NombreAgente = dto.agente;
     if ((AGENTES[agente] as ConfigAgente).soloEnFlujo) {
-      throw new BadRequestException(`El agente ${agente} solo se usa dentro de un flujo de redacción (POST /casos/:casoId/redaccion)`);
+      throw new BadRequestException(`El agente ${agente} no se lanza por esta ruta: usa la de redacción (POST /casos/:casoId/redaccion) o la de análisis del documento`);
     }
     if (dto.documentoIds.length > AGENTES[agente].maxDocumentos) {
       throw new BadRequestException(

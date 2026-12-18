@@ -1,5 +1,7 @@
 import { NombreAgente } from "./agentes";
 import {
+  ArticuloRecuperado,
+  ContextoAnalisis,
   ContextoFlujo,
   textoDeBorrador,
   textoDeEvaluacion,
@@ -26,6 +28,7 @@ export function envolverBloque(etiqueta: string, texto: string, sufijo: string):
 export const ETIQUETAS_FLUJO = [
   "documento",
   "instrucciones",
+  "analisis",
   "articulos",
   "borrador",
   "informe_contraparte",
@@ -42,7 +45,7 @@ export function fraseEtiquetasFlujo(sufijo: string): string {
 }
 
 /** Artículos legales (públicos) como líneas «Norma: … | Artículo: … | Texto: …». */
-function textoDeArticulos(ctx: ContextoFlujo): string {
+function textoDeArticulos(ctx: { articulos: ArticuloRecuperado[] }): string {
   return ctx.articulos
     .map(
       (a, i) =>
@@ -60,6 +63,7 @@ function textoDeArticulos(ctx: ContextoFlujo): string {
 export function textoParaEscanear(ctx: ContextoFlujo, sinCitas: (t: string) => string): string {
   const partes: string[] = [];
   if (ctx.instrucciones) partes.push(ctx.instrucciones);
+  if (ctx.analisis) partes.push(ctx.analisis);
   if (ctx.borrador) partes.push(sinCitas(textoDeBorrador(ctx.borrador)));
   if (ctx.informe) partes.push(sinCitas(textoDeInforme(ctx.informe)));
   if (ctx.evaluacion) partes.push(sinCitas(textoDeEvaluacion(ctx.evaluacion)));
@@ -82,6 +86,7 @@ export function mensajeUsuarioFlujo(p: {
   const bloques: string[] = [];
   if (ctx.instrucciones) bloques.push(envolverBloque("instrucciones", ctx.instrucciones, sufijo));
   for (const t of p.textosDocumentos) bloques.push(envolverBloque("documento", t, sufijo));
+  if (ctx.analisis && p.agente === "redactor") bloques.push(envolverBloque("analisis", ctx.analisis, sufijo));
   if (p.agente === "redactor" && ctx.articulos.length > 0) {
     bloques.push(envolverBloque("articulos", textoDeArticulos(ctx), sufijo));
   }
@@ -93,4 +98,22 @@ export function mensajeUsuarioFlujo(p: {
     bloques.push(envolverBloque("evaluacion_juez", textoDeEvaluacion(ctx.evaluacion), sufijo));
   }
   return `Vuelta: ${p.vuelta}\n${p.instruccion}\nTipo de escrito: ${ctx.tipoEscrito}\n\n${bloques.join("\n\n")}`;
+}
+
+/**
+ * Mensaje de usuario de la tarea del analista (Fase 8): la instrucción, el tipo de proceso del catálogo (público) y los
+ * bloques de datos: el documento anonimizado y los artículos recuperados del corpus (públicos).
+ */
+export function mensajeUsuarioAnalisis(p: {
+  instruccion: string;
+  textoDocumento: string;
+  ctx: ContextoAnalisis;
+  sufijo: string;
+}): string {
+  const bloques = [envolverBloque("documento", p.textoDocumento, p.sufijo)];
+  if (p.ctx.articulos.length > 0) bloques.push(envolverBloque("articulos", textoDeArticulos(p.ctx), p.sufijo));
+  const proceso = p.ctx.tipoProceso
+    ? p.ctx.tipoProceso.replace(INVISIBLES, "").replace(/[<＜>＞]/g, "").replace(/\s+/g, " ").trim().slice(0, 100) || "no consta"
+    : "no consta";
+  return `${p.instruccion}\nTipo de proceso: ${proceso}\n\n${bloques.join("\n\n")}`;
 }

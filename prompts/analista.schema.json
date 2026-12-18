@@ -1,0 +1,111 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tipoDocumento",
+    "resumen",
+    "peticiones",
+    "plazos",
+    "normasCitadas",
+    "vicios",
+    "perspectivas",
+    "respuestaSugerida",
+    "urgencia"
+  ],
+  "properties": {
+    "tipoDocumento": {
+      "type": "string",
+      "enum": ["demanda", "contestacion", "notificacion", "resolucion", "memorial", "otro"]
+    },
+    "resumen": { "type": "string", "maxLength": 3000 },
+    "peticiones": {
+      "type": "array",
+      "maxItems": 20,
+      "items": { "type": "string", "maxLength": 1000 }
+    },
+    "plazos": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["descripcion", "plazo", "fundamento"],
+        "properties": {
+          "descripcion": { "type": "string", "maxLength": 500 },
+          "plazo": { "type": "string", "maxLength": 200 },
+          "fundamento": { "type": ["string", "null"], "maxLength": 300 }
+        }
+      }
+    },
+    "normasCitadas": {
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["norma", "articulo"],
+        "properties": {
+          "norma": { "type": "string", "maxLength": 200 },
+          "articulo": { "type": "string", "maxLength": 30 }
+        }
+      }
+    },
+    "vicios": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["descripcion", "gravedad"],
+        "properties": {
+          "descripcion": { "type": "string", "maxLength": 1000 },
+          "gravedad": { "type": "string", "enum": ["leve", "grave"] }
+        }
+      }
+    },
+    "perspectivas": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["abogado", "contraparte", "juez"],
+      "properties": {
+        "abogado": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["fortalezas", "debilidades", "estrategia"],
+          "properties": {
+            "fortalezas": { "type": "array", "maxItems": 15, "items": { "type": "string", "maxLength": 800 } },
+            "debilidades": { "type": "array", "maxItems": 15, "items": { "type": "string", "maxLength": 800 } },
+            "estrategia": { "type": "array", "maxItems": 15, "items": { "type": "string", "maxLength": 800 } }
+          }
+        },
+        "contraparte": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["argumentosProbables"],
+          "properties": {
+            "argumentosProbables": { "type": "array", "maxItems": 15, "items": { "type": "string", "maxLength": 800 } }
+          }
+        },
+        "juez": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["observaciones", "riesgos"],
+          "properties": {
+            "observaciones": { "type": "array", "maxItems": 15, "items": { "type": "string", "maxLength": 800 } },
+            "riesgos": { "type": "array", "maxItems": 15, "items": { "type": "string", "maxLength": 800 } }
+          }
+        }
+      }
+    },
+    "respuestaSugerida": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tipoEscrito", "puntosClave"],
+      "properties": {
+        "tipoEscrito": { "type": "string", "enum": ["contestacion", "memorial", "recurso", "otro", "ninguna"] },
+        "puntosClave": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 190 } }
+      }
+    },
+    "urgencia": { "type": "string", "enum": ["baja", "media", "alta"] }
+  }
+}

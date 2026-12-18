@@ -304,7 +304,7 @@ ejecutar(async (admin, creados) => {
     ok(!!tareas && tareas.map((t) => `${t[0]}:${t[1]}:${t[2]}`).join(',') === 'redactor:0:completada,contraparte:0:completada,juez:0:completada,redactor:1:completada,contraparte:1:completada,juez:1:completada', `seis tareas en orden, todas completadas (${tareas && tareas.map((t) => t[0] + t[1]).join(',')})`);
     const auditoriaTareas = sql(`SELECT count(*) FROM ia_auditoria WHERE caso_id = '${casoA}' AND resultado = 'ok' AND agente IN ('redactor','contraparte','juez') AND tarea_id IN (SELECT id FROM ia_tareas WHERE flujo_id = '${flujoId}')`);
     ok(!!auditoriaTareas && auditoriaTareas[0][0] === '6', 'las seis tareas pasaron por la cola y quedaron en la auditoría');
-    const huellas = sql(`SELECT count(*) FROM ia_auditoria WHERE caso_id = '${casoA}' AND agente IN ('redactor','contraparte','juez') AND huella_prompt IS NOT NULL AND prompt_version = 'v1' AND tokens_entrada > 0`);
+    const huellas = sql(`SELECT count(*) FROM ia_auditoria WHERE caso_id = '${casoA}' AND agente IN ('redactor','contraparte','juez') AND huella_prompt IS NOT NULL AND prompt_version IN ('v1','v2') AND tokens_entrada > 0`);
     ok(!!huellas && huellas[0][0] === '6', 'cada tarea registró su huella, su versión de prompt y sus tokens');
     ok(sql(`SELECT count(*) FROM (SELECT 1 FROM ia_tareas WHERE flujo_id = '${flujoId}' GROUP BY agente, flujo_vuelta HAVING count(*) > 1) x`)?.[0]?.[0] === '0', 'ningún paso se encoló dos veces');
     const duplicada = sql(`INSERT INTO ia_tareas (caso_id, agente, documento_ids, estado, prompt_version, flujo_id, flujo_vuelta) VALUES ('${casoA}', 'juez', '[]', 'fallida', 'v1', '${flujoId}', 0) RETURNING id`);

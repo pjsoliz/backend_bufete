@@ -41,6 +41,9 @@ import { verificarCitas } from "./verificador-citas";
 export const ADVERTENCIA_CITAS =
   "Hay citas legales sin verificar o derogadas: confírmalas contra la norma oficial antes de usar el escrito";
 
+export const ADVERTENCIA_ORIGEN_ANALISIS =
+  "Orientación sugerida por el análisis automático del documento recibido: revísala";
+
 const noVerificada = (c: CitaVerificada): boolean => c.estado !== "verificada";
 
 /**
@@ -261,6 +264,9 @@ export class BorradoresService {
       advertencias.push(ADVERTENCIA_DATOS_AJENOS);
     }
     if (b.citas.some(noVerificada)) advertencias.push(ADVERTENCIA_CITAS);
+    // Flujo encadenado desde un análisis: sus sugerencias salieron de un documento de la otra parte, sin revisión previa.
+    const origen: unknown[] = await this.dataSource.query("SELECT 1 FROM ia_analisis WHERE flujo_id = $1 LIMIT 1", [flujo.id]);
+    if (origen.length > 0) advertencias.push(ADVERTENCIA_ORIGEN_ANALISIS);
     const versiones = await this.borradores.find({ where: { flujoId: b.flujoId }, order: { version: "ASC" } });
     return {
       ...this.aResumen(b, flujo),

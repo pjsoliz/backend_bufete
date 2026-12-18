@@ -24,5 +24,6 @@ import { RedaccionService } from "./redaccion.service";
   ],
   controllers: [RedaccionController, BorradoresController],
   providers: [RedaccionService, BorradoresService, OrquestadorService],
+  exports: [RedaccionService],
 })
 export class RedaccionModule {}

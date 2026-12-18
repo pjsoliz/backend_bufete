@@ -62,6 +62,11 @@ export interface ContextoFlujo {
   borrador: ContenidoBorrador | null;
   informe: InformeContraparte | null;
   evaluacion: EvaluacionJuez | null;
+  /**
+   * Sugerencias del análisis automático del documento recibido (puntos clave del analista, anónimos). Son DATOS de
+   * una salida de IA sobre un documento de la otra parte, no instrucciones del abogado: van en su propio bloque.
+   */
+  analisis?: string | null;
 }
 
 export const TIPOS_ESCRITO = ["demanda", "contestacion", "memorial", "recurso", "otro"] as const;
@@ -110,4 +115,65 @@ export function esContextoFlujo(v: unknown): v is ContextoFlujo {
   if (v === null || typeof v !== "object") return false;
   const o = v as Record<string, unknown>;
   return typeof o.tipoEscrito === "string" && Array.isArray(o.articulos) && "borrador" in o && "informe" in o;
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * Análisis del documento recibido (Fase 8). Todo lo que viene del agente `analista` es texto ANÓNIMO.
+ * ------------------------------------------------------------------------------------------------------------- */
+
+export const TIPOS_DOCUMENTO = ["demanda", "contestacion", "notificacion", "resolucion", "memorial", "otro"] as const;
+export const TIPOS_RESPUESTA = ["contestacion", "memorial", "recurso", "otro", "ninguna"] as const;
+export const URGENCIAS = ["baja", "media", "alta"] as const;
+
+export type TipoDocumento = (typeof TIPOS_DOCUMENTO)[number];
+export type TipoRespuesta = (typeof TIPOS_RESPUESTA)[number];
+export type Urgencia = (typeof URGENCIAS)[number];
+
+/** Salida del agente `analista`. */
+export interface SalidaAnalista {
+  tipoDocumento: TipoDocumento;
+  resumen: string;
+  peticiones: string[];
+  plazos: { descripcion: string; plazo: string; fundamento: string | null }[];
+  normasCitadas: CitaDeclarada[];
+  vicios: { descripcion: string; gravedad: "leve" | "grave" }[];
+  perspectivas: {
+    abogado: { fortalezas: string[]; debilidades: string[]; estrategia: string[] };
+    contraparte: { argumentosProbables: string[] };
+    juez: { observaciones: string[]; riesgos: string[] };
+  };
+  respuestaSugerida: { tipoEscrito: TipoRespuesta; puntosClave: string[] };
+  urgencia: Urgencia;
+}
+
+/** Entrada anónima de la tarea del analista, guardada en `ia_tareas.contexto` (nada personal: catálogo y corpus). */
+export interface ContextoAnalisis {
+  /** Nombre del tipo de caso del catálogo, si se conoce. */
+  tipoProceso: string | null;
+  articulos: ArticuloRecuperado[];
+}
+
+/** ¿El valor guardado en `ia_tareas.contexto` de un analista tiene la forma esperada? */
+export function esContextoAnalisis(v: unknown): v is ContextoAnalisis {
+  if (v === null || typeof v !== "object") return false;
+  const o = v as Record<string, unknown>;
+  return (o.tipoProceso === null || typeof o.tipoProceso === "string") && Array.isArray(o.articulos);
+}
+
+/** Todos los textos de un análisis, para buscar citas «Art. N de la Ley N» dentro del texto. */
+export function textoDeAnalisis(a: SalidaAnalista): string {
+  const partes: string[] = [a.resumen, ...a.peticiones];
+  for (const p of a.plazos) partes.push(p.descripcion, p.plazo, p.fundamento ?? "");
+  for (const v of a.vicios) partes.push(v.descripcion);
+  const p = a.perspectivas;
+  partes.push(
+    ...p.abogado.fortalezas,
+    ...p.abogado.debilidades,
+    ...p.abogado.estrategia,
+    ...p.contraparte.argumentosProbables,
+    ...p.juez.observaciones,
+    ...p.juez.riesgos,
+    ...a.respuestaSugerida.puntosClave,
+  );
+  return partes.join("\n");
 }
