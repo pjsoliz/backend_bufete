@@ -390,6 +390,50 @@ Cliente:
   ],
 };
 
+/* ---------------- Caso E: currículum bilingüe (inglés y español) con términos técnicos ---------------- */
+// Regresión: el escáner no debe marcar cargos, títulos ni términos técnicos como nombres, y «Julio 2021» (mes) no es
+// una persona aunque el cliente del caso se llame Julio.
+const CASO_E = {
+  nombre: "Caso E (currículum en inglés y español)",
+  conocidos: ["Julio Marcelo Terrazas Villca"],
+  documentos: [
+    {
+      nombre: "Currículum bilingüe",
+      texto: `Julio Marcelo Terrazas Villca
+Systems Engineer | Full Stack Developer
+Email: marcelo.terrazas@example.com | Phone: +591 71234567
+
+PROFESSIONAL SUMMARY
+Systems Engineer with 8 years of experience building APIs RESTful and Security Systems for banks.
+
+WORK EXPERIENCE
+Senior Developer - Banco Andino Solutions
+June 2023 - Noviembre 2023
+Julio 2021 - Junio 2023
+Desarrollo de APIs RESTful y Security Systems. Technical Lead of the Cloud Team.
+Project Manager, Data Analyst, Quality Assurance. Experiencia como Jefe de Proyecto.
+
+EDUCATION
+University Simon Bolivar, Engineering Degree in Systems Engineering
+Graduation Date: December 2015
+Master en Seguridad Informática, Curso Avanzado de Machine Learning, Google Cloud Platform
+
+LANGUAGES
+English: Upper Intermediate
+Español: Nativo
+Ingeniero de Sistemas, Gerente General.
+`,
+      sembrados: [
+        ["Julio Marcelo Terrazas Villca", "PERSONA"],
+        ["marcelo.terrazas@example.com", "CORREO"],
+        ["+591 71234567", "TELEFONO"],
+        ["Banco Andino Solutions", "INSTITUCION"],
+      ],
+      noDatos: ["Systems Engineer", "Full Stack Developer", "Julio 2021", "June 2023", "Security Systems", "Upper Intermediate", "Graduation Date"],
+    },
+  ],
+};
+
 const ocurrencias = (texto, valor) => {
   const r = [];
   for (let i = texto.indexOf(valor); i !== -1; i = texto.indexOf(valor, i + 1)) r.push([i, i + valor.length]);
@@ -404,7 +448,7 @@ const fugas = [];
 const inconsistencias = [];
 const resultados = []; // para medir el escáner de riesgo residual
 
-const CASOS = [CASO_A, CASO_B, CASO_C, CASO_D];
+const CASOS = [CASO_A, CASO_B, CASO_C, CASO_D, CASO_E];
 for (const caso of CASOS) {
   console.log(`\n=== ${caso.nombre} ===`);
   let mapa = mapaVacio();

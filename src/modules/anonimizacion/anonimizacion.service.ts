@@ -54,6 +54,14 @@ const MAX_PALABRAS_NOMBRE = 6;
 const MAX_LARGO_NOMBRE = 80;
 /** Tope de valores «no es dato» guardados en el mapa de un caso. */
 const MAX_NO_ES_DATO = 5000;
+/**
+ * Prefijo de las claves de `noEsDato` que guardan un riesgo del escáner descartado por el abogado: `RIESGO|valor
+ * normalizado`. El valor sale del TEXTO ANÓNIMO (no del original) y vive en el mapa cifrado del caso. El motor nunca
+ * lo usa (sus categorías son otras); solo el escáner de riesgo residual.
+ */
+const PREFIJO_RIESGO = "RIESGO|";
+/** Riesgos que el abogado puede descartar; el resto (correo, teléfono, dígitos, seudónimo desconocido) se anonimiza. */
+const RIESGOS_DESCARTABLES = new Set(["NOMBRE_PROBABLE", "NOMBRE_DICCIONARIO"]);
 /** Tope de caracteres de un documento que se anonimiza. */
 export const MAX_CARACTERES_ANONIMIZAR = 1_000_000;
 /** Intentos de guardar un cálculo hecho fuera de la transacción; el último calcula bajo el bloqueo. */
@@ -80,8 +88,9 @@ interface Resultado {
 function mapaGano(antes: MapaSeudonimos, despues: MapaSeudonimos): boolean {
   const propia = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
   if (Object.keys(despues.entradas).some((k) => !esClaveDeEdad(k) && !propia(antes.entradas, k))) return true;
-  const a = new Set(antes.noEsDato);
-  const d = new Set(despues.noEsDato);
+  // Los riesgos descartados (`RIESGO|...`) no cambian ningún texto anónimo: no desactualizan otros documentos.
+  const a = new Set(antes.noEsDato.filter((k) => !k.startsWith(PREFIJO_RIESGO)));
+  const d = new Set(despues.noEsDato.filter((k) => !k.startsWith(PREFIJO_RIESGO)));
   return a.size !== d.size || [...d].some((x) => !a.has(x));
 }
 
@@ -199,10 +208,11 @@ export class AnonimizacionService implements OnModuleInit {
     const clave = this.clave();
     const agregar = dto.agregar ?? [];
     const quitar = dto.quitar ?? [];
-    if (agregar.length + quitar.length === 0) {
+    const descartar = dto.descartarRiesgos ?? [];
+    if (agregar.length + quitar.length + descartar.length === 0) {
       throw new BadRequestException("No hay ajustes que aplicar");
     }
-    if (agregar.length + quitar.length > MAX_AJUSTES_POR_PETICION) {
+    if (agregar.length + quitar.length + descartar.length > MAX_AJUSTES_POR_PETICION) {
       throw new BadRequestException(
         `Máximo ${MAX_AJUSTES_POR_PETICION} ajustes por petición`,
       );
@@ -219,6 +229,8 @@ export class AnonimizacionService implements OnModuleInit {
       }
     }
     for (const a of agregar) this.validarAgregado(texto, a);
+    // Riesgos que se descartan: posiciones sobre el texto ANONIMIZADO actual; el valor sale de ese texto (anónimo).
+    const base = descartar.length > 0 ? await this.valoresARiesgoDescartar(casoId, documentoId, descartar) : null;
 
     await this.recalcular({
       casoId,
@@ -229,6 +241,16 @@ export class AnonimizacionService implements OnModuleInit {
       calcular: async (l) => {
         if (!l.previa) throw new NotFoundException("La anonimización aún no se generó");
         const plan = this.planificarAjustes(texto, l.previa, l.mapa, agregar, quitar);
+        if (base) {
+          // Si el texto anónimo cambió desde que se validaron las posiciones, no se adivina: se pide reintentar.
+          if (l.previa.textoAnonimo !== base.textoAnonimo) {
+            throw new ConflictException("El documento cambió desde que lo abriste; revísalo de nuevo");
+          }
+          for (const valor of base.valores) plan.noEsDato.add(PREFIJO_RIESGO + valor);
+          if (plan.noEsDato.size > MAX_NO_ES_DATO) {
+            throw new BadRequestException("Demasiados valores marcados como «no es dato» en este caso");
+          }
+        }
         const entrada = (): EntradaMotor => ({
           documentoId,
           texto,
@@ -253,6 +275,36 @@ export class AnonimizacionService implements OnModuleInit {
     });
     this.logger.log(`Ajustes del documento ${documentoId} aplicados por el usuario ${usuarioId}`);
     return this.leer(casoId, documentoId);
+  }
+
+  /**
+   * Valida los riesgos a descartar contra los riesgos ACTUALES del texto anónimo y devuelve su valor normalizado.
+   * 400 si una posición no coincide exactamente con un riesgo actual o si el riesgo no es descartable.
+   */
+  private async valoresARiesgoDescartar(
+    casoId: string,
+    documentoId: string,
+    descartar: { inicio: number; fin: number }[],
+  ): Promise<{ textoAnonimo: string; valores: Set<string> }> {
+    const fila = await this.anonimizacionRepository.findOne({ where: { documentoId } });
+    if (!fila) throw new NotFoundException("La anonimización aún no se generó");
+    const riesgos = await this.riesgosDelTexto(casoId, fila.textoAnonimo);
+    const valores = new Set<string>();
+    for (const d of descartar) {
+      const riesgo = riesgos.find((r) => r.inicio === d.inicio && r.fin === d.fin);
+      if (!riesgo) {
+        throw new BadRequestException(
+          "Solo se puede descartar un riesgo actual: el rango debe coincidir exactamente con uno de `riesgos`",
+        );
+      }
+      if (!RIESGOS_DESCARTABLES.has(riesgo.categoria)) {
+        throw new BadRequestException(
+          "Este riesgo no se puede descartar: debe anonimizarse (solo se descartan NOMBRE_PROBABLE y NOMBRE_DICCIONARIO)",
+        );
+      }
+      valores.add(normalizarValor(fila.textoAnonimo.slice(d.inicio, d.fin)));
+    }
+    return { textoAnonimo: fila.textoAnonimo, valores };
   }
 
   async revisar(
@@ -644,11 +696,24 @@ export class AnonimizacionService implements OnModuleInit {
    */
   async riesgosDelTexto(casoId: string, textoAnonimo: string): Promise<RiesgoResidual[]> {
     const validos = await this.seudonimosDelCaso(casoId);
-    return escanearRiesgoResidual(textoAnonimo, validos).map((h) => ({
+    const descartados = await this.riesgosDescartados(casoId);
+    return escanearRiesgoResidual(textoAnonimo, validos, descartados).map((h) => ({
       categoria: h.categoria,
       inicio: h.inicio,
       fin: h.fin,
     }));
+  }
+
+  /** Valores normalizados que el abogado descartó como riesgo en este caso (claves `RIESGO|valor` de `noEsDato`). */
+  private async riesgosDescartados(casoId: string): Promise<Set<string>> {
+    const clave = this.clave();
+    const fila = await this.dataSource.manager.findOne(CasoSeudonimos, { where: { casoId } });
+    const valores = new Set<string>();
+    if (!fila) return valores;
+    for (const k of this.leerMapa(fila, clave).noEsDato) {
+      if (k.startsWith(PREFIJO_RIESGO)) valores.add(k.slice(PREFIJO_RIESGO.length));
+    }
+    return valores;
   }
 
   /** Nombre legible: el del abogado vinculado o, si no hay, el del usuario (o su correo). */

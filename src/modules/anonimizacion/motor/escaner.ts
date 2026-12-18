@@ -1,6 +1,9 @@
 import { APELLIDOS, CONECTORES, EXCLUIDOS, NOMBRES, SEDES_VISIBLES, TOPONIMOS } from "./diccionarios";
-import { escaparRegExp, normalizarIndexado } from "./normalizar";
+import { escaparRegExp, normalizarIndexado, normalizarValor } from "./normalizar";
+import { esMesEnFecha, esPalabraComun } from "./palabras-comunes";
 import { FORMA_SEUDONIMO, HallazgoResidual } from "./tipos";
+
+const esNombreDelDiccionario = (norm: string): boolean => NOMBRES.has(norm) || APELLIDOS.has(norm);
 
 /**
  * Escáner de riesgo residual: función pura sobre el TEXTO ANÓNIMO. Busca lo que el motor pudo dejar pasar:
@@ -42,10 +45,13 @@ function marcar(mascara: Uint8Array, regex: RegExp, texto: string): void {
 /**
  * `seudonimosValidos` (opcional): los seudónimos del mapa del caso. Si se pasa, un seudónimo con forma correcta que no
  * está en el mapa se marca como riesgo (`SEUDONIMO_DESCONOCIDO`): pudo ser escrito a mano para colar un dato.
+ * `descartados` (opcional): valores normalizados (`normalizarValor`) que el abogado descartó en este caso; un
+ * `NOMBRE_PROBABLE` o `NOMBRE_DICCIONARIO` con exactamente ese valor no se devuelve. Los demás riesgos no se descartan.
  */
 export function escanearRiesgoResidual(
   textoAnonimo: string,
   seudonimosValidos?: ReadonlySet<string>,
+  descartados?: ReadonlySet<string>,
 ): HallazgoResidual[] {
   const largo = textoAnonimo.length;
   const tn = normalizarIndexado(textoAnonimo);
@@ -112,9 +118,13 @@ export function escanearRiesgoResidual(
     palabras.push({ inicio: m.index, fin, norm, valida: !excluida && visible, par: !excluida && visible && !todoMayusculas });
   }
   const probables: { inicio: number; fin: number }[] = [];
-  let tramo: { inicio: number; fin: number }[] = [];
+  let tramo: { inicio: number; fin: number; norm: string }[] = [];
   const cerrar = (): void => {
-    if (tramo.length >= 2) {
+    // Un tramo con una palabra común (cargo, título, término técnico, mes...) no es un nombre, salvo que otra
+    // palabra del tramo sea un nombre o apellido del diccionario.
+    const tramoComun =
+      tramo.some((p) => esPalabraComun(p.norm)) && !tramo.some((p) => esNombreDelDiccionario(p.norm));
+    if (tramo.length >= 2 && !tramoComun) {
       const inicio = tramo[0].inicio;
       const fin = tramo[tramo.length - 1].fin;
       probables.push({ inicio, fin });
@@ -136,10 +146,18 @@ export function escanearRiesgoResidual(
 
   for (const p of palabras) {
     if (!p.valida || p.norm.length < 3) continue;
-    if (!NOMBRES.has(p.norm) && !APELLIDOS.has(p.norm)) continue;
+    if (!esNombreDelDiccionario(p.norm)) continue;
+    if (esMesEnFecha(tn, p.inicio, p.fin)) continue;
     if (probables.some((r) => r.inicio <= p.inicio && p.fin <= r.fin)) continue;
     agregar("NOMBRE_DICCIONARIO", p.inicio, p.fin);
   }
 
-  return hallazgos.sort((a, b) => a.inicio - b.inicio || a.fin - b.fin);
+  const vigentes = descartados && descartados.size > 0
+    ? hallazgos.filter(
+        (h) =>
+          !((h.categoria === "NOMBRE_PROBABLE" || h.categoria === "NOMBRE_DICCIONARIO") &&
+            descartados.has(normalizarValor(textoAnonimo.slice(h.inicio, h.fin)))),
+      )
+    : hallazgos;
+  return vigentes.sort((a, b) => a.inicio - b.inicio || a.fin - b.fin);
 }

@@ -6,6 +6,7 @@ import {
   TOPONIMOS,
 } from "./diccionarios";
 import { escaparRegExp, normalizarValor } from "./normalizar";
+import { esMesEnFecha } from "./palabras-comunes";
 import {
   Candidato,
   Categoria,
@@ -612,6 +613,8 @@ function candidatosDeVariantes(
       if (!item) continue;
       // Una palabra suelta (solo un apellido o un nombre) exige inicial mayúscula en el original.
       if (item.suelta && !/\p{Lu}/u.test(ctx.texto[m.index])) continue;
+      // «Julio 2021» o «15 de julio» es un mes, aunque «Julio» sea también un nombre de pila conocido.
+      if (item.suelta && esMesEnFecha(ctx.tn, m.index, m.index + m[0].length)) continue;
       salida.push(
         candidato(m.index, m.index + m[0].length, "PERSONA", prioridad, item.clave),
       );
@@ -692,6 +695,7 @@ export function detectarDelMapa(ctx: Contexto, mapa: MapaSeudonimos): Candidato[
     for (const m of ctx.tn.matchAll(re)) {
       const clave = porValor.get(m[0].replace(/\s+/g, " "));
       if (!clave) continue;
+      if (esMesEnFecha(ctx.tn, m.index, m.index + m[0].length)) continue;
       const categoria = clave.slice(0, clave.indexOf("|")) as Categoria;
       salida.push(
         candidato(m.index, m.index + m[0].length, categoria, P.mapa, clave),

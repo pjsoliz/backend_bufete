@@ -6,6 +6,7 @@
  * Incluye: agregados que solapan (rango unión), quitar solo de rangos exactos, validación de agregados,
  * revisión ligada a la versión (409), revisados que vuelven a borrador, «no es dato» por categoría,
  * edades de menores fuera del mapa, corchetes literales y tope de tamaño (413).
+ * Descartar riesgos: solo NOMBRE_PROBABLE y NOMBRE_DICCIONARIO; 400 si no coincide o no es descartable; 404 a otro abogado.
  * Crea registros temporales "ZZ-CHECK ..." y los elimina al terminar. Todos los datos son inventados.
  * Requiere la migración 004_anonimizacion.sql y ANONIMIZACION_CLAVE en el servidor.
  * Uso (con el backend corriendo): node scripts/crud-check-anonimizacion.js
@@ -463,6 +464,51 @@ ejecutar(async (admin, creados) => {
         ok(riesgos.some((x) => r.data.textoAnonimo.slice(x.inicio, x.fin).includes('Tapiq')), 'las posiciones apuntan al texto anonimizado');
         ok(!contiene(riesgos, 'Tapiq'), 'riesgos no contiene el valor');
       }
+    }
+
+    // Descartar riesgos: solo NOMBRE_PROBABLE y NOMBRE_DICCIONARIO; el resto se anonimiza.
+    console.log('\n--- Descartar riesgos ---');
+    const TEXTO_TEL = 'Contactar al +591 7 123 456 por favor, ref 987654.\n';
+    const dT = await subir('telefono.txt', TEXTO_TEL);
+    if (dR && dT) {
+      const ajR = an(dR) + '/ajustes';
+      const rr = (await request('GET', an(dR), null, a.token)).data;
+      const nombre = rr.riesgos.find((x) => x.categoria === 'NOMBRE_PROBABLE');
+      ok(!!nombre, 'hay un NOMBRE_PROBABLE que descartar');
+      // Se revisa antes para comprobar que descartar invalida «revisado».
+      esperar(await request('POST', an(dR) + '/revisar', {}, a.token), 200, 'A marca el documento como revisado');
+      // Una posición inventada.
+      esperar(await request('PUT', ajR, { descartarRiesgos: [{ inicio: 0, fin: 3 }] }, a.token), 400, 'descartar una posición que no es un riesgo');
+      esperar(await request('PUT', ajR, { descartarRiesgos: [{ inicio: nombre.inicio, fin: nombre.fin - 1 }] }, a.token), 400, 'descartar un rango que no coincide exactamente');
+      esperar(await request('PUT', ajR, { descartarRiesgos: [{ inicio: 5, fin: 1 }] }, a.token), 400, 'rango invertido');
+      // Otro abogado: 404.
+      esperar(await request('PUT', ajR, { descartarRiesgos: [{ inicio: nombre.inicio, fin: nombre.fin }] }, b.token), 404, 'B descarta un riesgo de A');
+      // El caso aún tiene el riesgo.
+      ok((await request('GET', an(dR), null, a.token)).data.riesgos.length > 0, 'tras los intentos fallidos el riesgo sigue');
+      // Descartarlo.
+      r = await request('PUT', ajR, { descartarRiesgos: [{ inicio: nombre.inicio, fin: nombre.fin }] }, a.token);
+      esperar(r, 200, 'A descarta el NOMBRE_PROBABLE');
+      ok(r.data && r.data.riesgos.length === 0, 'el riesgo descartado ya no aparece en riesgos');
+      ok(r.data && r.data.estado === 'borrador', 'descartar un riesgo devuelve el documento a borrador');
+      ok(r.data && Object.keys(r.data).sort().join() === 'cobertura,entidades,estado,revisadoEn,revisadoPor,riesgos,textoAnonimo,version', 'la respuesta conserva los mismos campos');
+      ok(r.data && r.data.textoAnonimo.includes('Tapiq'), 'el texto anónimo no cambia al descartar');
+      r = await request('GET', an(dR), null, a.token);
+      ok(r.data && r.data.riesgos.length === 0, 'GET sigue sin el riesgo');
+      // Sigue descartado tras regenerar (el valor vive en el mapa del caso).
+      r = await request('POST', an(dR), null, a.token);
+      ok(r.data && r.data.riesgos.length === 0, 'regenerar conserva el descarte');
+      // Un texto sin descartes en el mismo caso sigue marcando otros riesgos distintos.
+      const guardado = sql("SELECT mapa_cifrado FROM caso_seudonimos WHERE caso_id='" + casoE + "'");
+      if (guardado) ok(!guardado.join('|').includes('tapiq'), 'el valor descartado no está en claro en la base');
+
+      r = await request('POST', an(dT), null, a.token);
+      esperar(r, 201, 'A anonimiza un texto con un teléfono que el motor no detecta');
+      const tel = r.data && r.data.riesgos.find((x) => x.categoria === 'TELEFONO');
+      const dig = r.data && r.data.riesgos.find((x) => x.categoria === 'DIGITOS');
+      ok(!!tel, 'hay un riesgo TELEFONO');
+      if (tel) esperar(await request('PUT', an(dT) + '/ajustes', { descartarRiesgos: [{ inicio: tel.inicio, fin: tel.fin }] }, a.token), 400, 'descartar un TELEFONO');
+      if (dig) esperar(await request('PUT', an(dT) + '/ajustes', { descartarRiesgos: [{ inicio: dig.inicio, fin: dig.fin }] }, a.token), 400, 'descartar DIGITOS');
+      ok((await request('GET', an(dT), null, a.token)).data.riesgos.length > 0, 'los riesgos no descartables siguen');
     }
     await request('DELETE', '/casos/' + casoE, null, admin);
     sql("DELETE FROM auditoria_documentos WHERE caso_id='" + casoE + "'");

@@ -50,6 +50,17 @@ export class AjustesDto {
   @ValidateNested({ each: true })
   @Type(() => AjusteQuitarDto)
   quitar?: AjusteQuitarDto[];
+
+  /**
+   * Riesgos del escáner que el abogado descarta («no es dato»): posiciones sobre el TEXTO ANONIMIZADO actual; cada una
+   * debe coincidir exactamente con un riesgo `NOMBRE_PROBABLE` o `NOMBRE_DICCIONARIO` actual.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_AJUSTES_POR_PETICION)
+  @ValidateNested({ each: true })
+  @Type(() => AjusteQuitarDto)
+  descartarRiesgos?: AjusteQuitarDto[];
 }
 
 /** Lo único que la API expone de una anonimización: nunca el mapa de seudónimos ni el valor de los datos. */
