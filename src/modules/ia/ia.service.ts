@@ -16,12 +16,12 @@ import { Caso } from "../../entities/caso.entity";
 import { IaTarea } from "../../entities/ia-tarea.entity";
 import { AnonimizacionService } from "../anonimizacion/anonimizacion.service";
 import { DocumentosService } from "../documentos/documentos.service";
-import { AGENTES, ConfigAgente, esAgente, etiquetaVersion, NombreAgente } from "./agentes";
+import { AGENTES, AGENTES_RESULTADO_OCULTO, ConfigAgente, esAgente, etiquetaVersion, NombreAgente } from "./agentes";
 import { CrearTareaDto, TareaIaVista } from "./dto/crear-tarea.dto";
 import { GuardiaBloqueoError, GuardiaEnvioService } from "./guardia-envio.service";
 import { leerConfigIa, MAX_CARACTERES_TAREA, MAX_TAREAS_ACTIVAS_USUARIO } from "./ia-config";
 import { IaAuditoriaService } from "./ia-auditoria.service";
-import { esEscenarioFalso } from "./proveedores/proveedor-falso";
+import { escenarioDeCabecera } from "./escenario";
 import { rehidratar } from "./rehidratar";
 
 /** Aviso (genérico, sin revelar el seudónimo) cuando el resultado trae seudónimos que no se enviaron. */
@@ -58,22 +58,6 @@ export class IaService {
     private readonly casos: Repository<Caso>,
   ) {}
 
-  /**
-   * Escenario de prueba (`x-ia-escenario`): solo se acepta con `IA_PROVEEDOR=falso` y `NODE_ENV` explícito en
-   * development/test, o con `IA_PERMITIR_ESCENARIOS=true`. Con `NODE_ENV` sin definir se ignora. En cualquier otro
-   * caso se ignora sin avisar. Con valor inválido (donde sí se acepta) responde 400.
-   */
-  private escenarioPermitido(cabecera: string | string[] | undefined): string | null {
-    const valor = Array.isArray(cabecera) ? cabecera[0] : cabecera;
-    if (valor === undefined || valor === "") return null;
-    const cfg = leerConfigIa(this.config);
-    if (!cfg.escenariosPermitidos) return null;
-    if (!esEscenarioFalso(valor)) {
-      throw new BadRequestException("x-ia-escenario debe ser ok, fallo, lento, invalido o inventa");
-    }
-    return valor;
-  }
-
   async crear(
     casoId: string,
     dto: CrearTareaDto,
@@ -83,12 +67,15 @@ export class IaService {
   ): Promise<TareaIaVista> {
     if (!esAgente(dto.agente)) throw new BadRequestException("El agente no existe");
     const agente: NombreAgente = dto.agente;
+    if ((AGENTES[agente] as ConfigAgente).soloEnFlujo) {
+      throw new BadRequestException(`El agente ${agente} solo se usa dentro de un flujo de redacción (POST /casos/:casoId/redaccion)`);
+    }
     if (dto.documentoIds.length > AGENTES[agente].maxDocumentos) {
       throw new BadRequestException(
         `El agente admite como máximo ${AGENTES[agente].maxDocumentos} documentos`,
       );
     }
-    const escenario = this.escenarioPermitido(cabeceraEscenario);
+    const escenario = escenarioDeCabecera(this.config, cabeceraEscenario);
     // 404 si el caso no es del abogado; luego, un agente restringido solo corre sobre el estado que exige.
     await this.documentos.asegurarCaso(casoId, alcance);
     const estadoRequerido = (AGENTES[agente] as ConfigAgente).soloEnEstado;
@@ -192,7 +179,7 @@ export class IaService {
   private async auditarVista(filas: IaTarea[], usuarioId: string): Promise<void> {
     const proveedor = leerConfigIa(this.config).proveedor;
     for (const t of filas) {
-      if (t.estado !== "completada" || t.resultado == null) continue;
+      if (t.estado !== "completada" || t.resultado == null || AGENTES_RESULTADO_OCULTO.includes(t.agente)) continue;
       await this.auditoria.registrarVistaResultado({
         tareaId: t.id,
         usuarioId,
@@ -219,8 +206,8 @@ export class IaService {
     if (t.resultado != null && inverso) {
       // Solo se rehidratan los seudónimos que se enviaron en esta tarea; los demás quedan como [X_n] y se avisa.
       const r = rehidratar(t.resultado, inverso, new Set(t.seudonimosEnviados ?? []));
-      // La propuesta de admisión (datos reales de las partes) solo sale por `GET /admisiones/:id/propuesta`.
-      if (t.agente !== "admision") resultado = r.valor;
+      // La propuesta de admisión sale por `/admisiones/:id/propuesta` y los borradores por `/casos/:id/borradores`.
+      if (!AGENTES_RESULTADO_OCULTO.includes(t.agente)) resultado = r.valor;
       if (r.inventados) advertencias.push(ADVERTENCIA_DATOS_AJENOS);
     }
     return {

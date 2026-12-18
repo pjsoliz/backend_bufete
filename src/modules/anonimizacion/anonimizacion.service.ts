@@ -10,6 +10,7 @@ import {
   UnprocessableEntityException,
   OnModuleInit,
 } from "@nestjs/common";
+import { createHmac } from "node:crypto";
 import { ConfigService } from "@nestjs/config";
 import { InjectRepository } from "@nestjs/typeorm";
 import { DataSource, EntityManager, Repository } from "typeorm";
@@ -311,6 +312,35 @@ export class AnonimizacionService implements OnModuleInit {
       ajustes: previa?.ajustes ? (previa.ajustes as Ajustes) : { agregar: [], quitar: [] },
     });
     return salida.textoAnonimo;
+  }
+
+  /**
+   * Anonimiza un texto libre (por ejemplo las instrucciones del abogado a un agente) con el mismo motor, el mapa
+   * actual del caso y los nombres que el sistema ya conoce, SIN `documentoId`. NO escribe nada: ni el mapa ni
+   * ninguna fila. Así un dato nuevo del texto (que no está en los documentos del caso) recibe un seudónimo que no
+   * existe en el mapa y `riesgosDelTexto` lo marca como `SEUDONIMO_DESCONOCIDO`; el llamador debe rechazar el texto.
+   * Evita invalidar los documentos ya revisados y que un seudónimo sin dueño se reutilice más tarde.
+   */
+  async anonimizarTextoLibre(casoId: string, texto: string): Promise<string> {
+    const clave = this.clave();
+    this.comprobarTamano(texto);
+    const fila = await this.dataSource.manager.findOne(CasoSeudonimos, { where: { casoId } });
+    const salida = await this.motor({
+      texto,
+      nombresConocidos: await this.nombresConocidos(this.dataSource.manager, casoId),
+      mapa: fila ? this.leerMapa(fila, clave) : mapaVacio(),
+      ajustes: { agregar: [], quitar: [] },
+    });
+    return salida.textoAnonimo;
+  }
+
+  /**
+   * Huella (HMAC-SHA256, hex) de un texto anónimo ligada a un caso. La clave se deriva de `ANONIMIZACION_CLAVE` (no hay
+   * variable nueva): sirve para comprobar que el texto que el abogado revisó es el que se envía.
+   */
+  huellaDeTextoAnonimo(casoId: string, textoAnonimo: string): string {
+    const derivada = createHmac("sha256", this.clave()).update("huella-texto-anonimo-v1").digest();
+    return createHmac("sha256", derivada).update(`${casoId}\n${textoAnonimo}`).digest("hex");
   }
 
   /**

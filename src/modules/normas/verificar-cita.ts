@@ -77,7 +77,7 @@ export function parsearCita(texto: string): CitaParseada | null {
 }
 
 /** Una norma coincide si su nombre normalizado es igual al citado o uno empieza con el otro seguido de espacio. */
-function coincide(nombreNorma: string, citada: string): boolean {
+export function coincide(nombreNorma: string, citada: string): boolean {
   const a = normalizarNombreNorma(nombreNorma);
   const b = normalizarNombreNorma(citada);
   if (!a || !b) return false;

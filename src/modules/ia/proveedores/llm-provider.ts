@@ -41,7 +41,7 @@ export interface RespuestaLlm {
 export interface OpcionesLlm {
   /** Se activa al agotarse el tiempo: el proveedor debe dejar de trabajar. */
   signal?: AbortSignal;
-  /** Solo pruebas: escenario simulado del proveedor falso (ok | fallo | lento | invalido | inventa). Un proveedor real lo ignora. */
+  /** Solo pruebas: escenario simulado del proveedor falso (ok | fallo | lento | invalido | inventa | exigente). Un proveedor real lo ignora. */
   escenario?: string;
 }
 

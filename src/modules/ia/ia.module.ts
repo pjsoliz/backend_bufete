@@ -7,6 +7,7 @@ import { IaAuditoria } from "../../entities/ia-auditoria.entity";
 import { IaTarea } from "../../entities/ia-tarea.entity";
 import { AnonimizacionModule } from "../anonimizacion/anonimizacion.module";
 import { DocumentosModule } from "../documentos/documentos.module";
+import { NormasModule } from "../normas/normas.module";
 import { GuardiaEnvioService } from "./guardia-envio.service";
 import { IaAuditoriaService } from "./ia-auditoria.service";
 import { IaColaService } from "./ia-cola.service";
@@ -20,9 +21,11 @@ import { ProveedorFalso } from "./proveedores/proveedor-falso";
   imports: [
     DocumentosModule,
     AnonimizacionModule,
+    NormasModule,
     TypeOrmModule.forFeature([IaTarea, IaAuditoria, Anonimizacion, Caso]),
   ],
   controllers: [IaController],
+  exports: [IaColaService, GuardiaEnvioService, IaAuditoriaService],
   providers: [
     IaService,
     IaColaService,

@@ -1,5 +1,6 @@
 import { Logger, ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import { NestExpressApplication } from "@nestjs/platform-express";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { AppModule } from "./app.module";
 
@@ -14,7 +15,10 @@ function origenesPermitidos(): string[] {
 }
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  // Tope del cuerpo JSON (el texto más largo que acepta la API es el de un borrador editado: 100.000 caracteres).
+  app.useBodyParser("json", { limit: "512kb" });
 
   app.enableCors({
     origin: origenesPermitidos(),

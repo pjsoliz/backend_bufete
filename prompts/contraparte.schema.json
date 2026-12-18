@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["argumentos", "excepciones", "pruebasContrarias", "debilidades"],
+  "properties": {
+    "argumentos": { "type": "array", "maxItems": 30, "items": { "type": "string", "maxLength": 2000 } },
+    "excepciones": { "type": "array", "maxItems": 30, "items": { "type": "string", "maxLength": 2000 } },
+    "pruebasContrarias": { "type": "array", "maxItems": 30, "items": { "type": "string", "maxLength": 2000 } },
+    "debilidades": { "type": "array", "maxItems": 30, "items": { "type": "string", "maxLength": 2000 } }
+  }
+}

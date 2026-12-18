@@ -396,7 +396,7 @@ ejecutar(async (admin, creados) => {
       ok(exito && exito.resultado === 'ok' && /^[0-9a-f]{64}$/.test(exito.huella_prompt || '') && exito.tokens_entrada > 0 && exito.tokens_salida > 0 && exito.prompt_version === 'v1' && exito.proveedor === 'falso' && exito.usuario_id === usuarioA, 'tarea completada: resultado ok, huella SHA-256, tokens, versión, proveedor y usuario');
       const codigos = new Set(objetos.map((o) => o.resultado));
       ok(['documento_no_revisado', 'riesgo_residual'].every((c) => codigos.has(c)), 'los bloqueos de la guardia (POST) quedan registrados');
-      ok(objetos.every((o) => Object.keys(o).sort().join() === 'agente,caso_id,duracion_ms,fecha,huella_prompt,id,modelo,prompt_version,proveedor,resultado,tarea_id,tokens_entrada,tokens_salida,usuario_id'), 'ia_auditoria tiene solo las columnas del contrato');
+      ok(objetos.every((o) => Object.keys(o).sort().join() === 'agente,caso_id,duracion_ms,fecha,huella_prompt,id,modelo,prompt_version,proveedor,referencia_id,resultado,tarea_id,tokens_entrada,tokens_salida,usuario_id'), 'ia_auditoria tiene solo las columnas del contrato');
     } else {
       console.log('⚠️  Sin acceso a la base (docker): no se comprobó la auditoría.');
     }

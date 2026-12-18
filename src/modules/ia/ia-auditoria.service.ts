@@ -16,7 +16,9 @@ export interface RegistroIa {
   tokensEntrada?: number;
   tokensSalida?: number;
   duracionMs?: number;
-  /** `ok` o el código del error. */
+  /** Id del recurso (flujo, borrador). */
+  referenciaId?: string | null;
+  /** `ok`, el código del error o la acción (crear_flujo, ver_borrador...). */
   resultado: string;
 }
 
@@ -41,6 +43,7 @@ export class IaAuditoriaService {
       tokensEntrada: r.tokensEntrada ?? 0,
       tokensSalida: r.tokensSalida ?? 0,
       duracionMs: Math.round(r.duracionMs ?? 0),
+      referenciaId: r.referenciaId ?? null,
       resultado: r.resultado,
     });
   }

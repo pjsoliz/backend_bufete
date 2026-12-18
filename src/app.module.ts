@@ -24,6 +24,7 @@ import { AnonimizacionModule } from "./modules/anonimizacion/anonimizacion.modul
 import { IaModule } from "./modules/ia/ia.module";
 import { AdmisionesModule } from "./modules/admisiones/admisiones.module";
 import { NormasModule } from "./modules/normas/normas.module";
+import { RedaccionModule } from "./modules/redaccion/redaccion.module";
 
 // Guards
 import { JwtAuthGuard } from "./auth/guards/jwt-auth.guard";
@@ -62,6 +63,7 @@ import { RolesGuard } from "./auth/guards/roles.guard";
     IaModule,
     AdmisionesModule,
     NormasModule,
+    RedaccionModule,
   ],
   providers: [
     // Aplica @Exclude() de las entidades a todas las respuestas

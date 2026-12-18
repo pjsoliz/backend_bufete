@@ -1,0 +1,68 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "titulo",
+    "secciones",
+    "petitorio",
+    "citas"
+  ],
+  "properties": {
+    "titulo": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "secciones": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "titulo",
+          "contenido"
+        ],
+        "properties": {
+          "titulo": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "contenido": {
+            "type": "string",
+            "maxLength": 8000
+          }
+        }
+      }
+    },
+    "petitorio": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "maxLength": 1500
+      }
+    },
+    "citas": {
+      "type": "array",
+      "maxItems": 60,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "norma",
+          "articulo"
+        ],
+        "properties": {
+          "norma": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "articulo": {
+            "type": "string",
+            "maxLength": 30
+          }
+        }
+      }
+    }
+  }
+}

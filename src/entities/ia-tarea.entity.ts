@@ -46,6 +46,17 @@ export class IaTarea {
   @Column({ type: "text", array: true, name: "seudonimos_enviados", default: () => "'{}'" })
   seudonimosEnviados: string[];
 
+  /** Flujo de redacción al que pertenece (solo redactor, contraparte y juez). */
+  @Column({ type: "uuid", name: "flujo_id", nullable: true })
+  flujoId: string | null;
+
+  @Column({ type: "smallint", name: "flujo_vuelta", nullable: true })
+  flujoVuelta: number | null;
+
+  /** Entrada ANÓNIMA del paso del flujo (tipo de escrito, instrucciones, artículos, borrador anterior...). */
+  @Column({ type: "jsonb", nullable: true })
+  contexto: unknown;
+
   @Column({ type: "uuid", name: "creado_por_usuario_id", nullable: true })
   creadoPorUsuarioId: string | null;
 

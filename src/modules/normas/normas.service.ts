@@ -58,6 +58,25 @@ export class NormasService implements ConsultaCorpus {
     }));
   }
 
+  /** Norma, número y texto de artículos del corpus (públicos), en el mismo orden de `ids`. Para el Redactor. */
+  async textosDeArticulos(
+    ids: string[],
+  ): Promise<{ norma: string; numeroNorma: string | null; articulo: string; texto: string }[]> {
+    if (ids.length === 0) return [];
+    const filas: { id: string; norma: string; numero_norma: string | null; articulo: string; texto: string }[] =
+      await this.dataSource.query(
+        `SELECT a.id, n.nombre AS norma, n.numero AS numero_norma, a.numero_articulo AS articulo, a.texto
+           FROM norma_articulos a JOIN normas n ON n.id = a.norma_id
+          WHERE a.id = ANY($1::uuid[])`,
+        [ids],
+      );
+    const porId = new Map(filas.map((f) => [f.id, f]));
+    return ids
+      .map((id) => porId.get(id))
+      .filter((f): f is NonNullable<typeof f> => f !== undefined)
+      .map((f) => ({ norma: f.norma, numeroNorma: f.numero_norma, articulo: f.articulo, texto: f.texto }));
+  }
+
   async normas(): Promise<NormaCorpus[]> {
     const filas: { id: string; nombre: string; numero: string | null; vigente: boolean; fuente: string | null }[] =
       await this.dataSource.query(

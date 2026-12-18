@@ -43,6 +43,10 @@ export class IaAuditoria {
   @Column({ type: "varchar", length: 40 })
   resultado: string;
 
+  /** Id del recurso al que se refiere la acción (flujo, borrador...). Nunca contenido. */
+  @Column({ type: "uuid", name: "referencia_id", nullable: true })
+  referenciaId: string | null;
+
   @Column({ type: "timestamptz", default: () => "CURRENT_TIMESTAMP" })
   fecha: Date;
 }

@@ -7,8 +7,9 @@ import {
   RespuestaLlm,
 } from "./llm-provider";
 import { admisionFalsa } from "./salida-admision-falsa";
+import { contraparteFalsa, juezFalso, redactorFalso } from "./salida-redaccion-falsa";
 
-export const ESCENARIOS_FALSO = ["ok", "fallo", "lento", "invalido", "inventa"] as const;
+export const ESCENARIOS_FALSO = ["ok", "fallo", "lento", "invalido", "inventa", "exigente"] as const;
 export type EscenarioFalso = (typeof ESCENARIOS_FALSO)[number];
 
 export function esEscenarioFalso(valor: unknown): valor is EscenarioFalso {
@@ -111,14 +112,21 @@ export class ProveedorFalso implements LlmProvider {
         .flatMap((m) => [...m.contenido.matchAll(DOCUMENTO)].map((x) => x[2]))
         .join("\n");
       const props = peticion.esquemaSalida.properties ?? {};
+      const mensajeUsuario = peticion.mensajes.map((m) => m.contenido).join("\n");
       const inventar = escenario === "inventa";
       // El agente se reconoce por la forma de su esquema de salida.
       const salida =
         "tipoProceso" in props && "camposFaltantes" in props
           ? admisionFalsa(documentos, inventar)
-          : "hechos" in props && "partes" in props && "pretension" in props
-            ? resumir(documentos, inventar)
-            : desdeEsquema(peticion.esquemaSalida);
+          : "secciones" in props && "petitorio" in props
+            ? redactorFalso(mensajeUsuario, inventar)
+            : "argumentos" in props && "debilidades" in props
+              ? contraparteFalsa(mensajeUsuario)
+              : "puntuaciones" in props && "correccionesObligatorias" in props
+                ? juezFalso(mensajeUsuario, escenario === "exigente")
+                : "hechos" in props && "partes" in props && "pretension" in props
+                  ? resumir(documentos, inventar)
+                  : desdeEsquema(peticion.esquemaSalida);
       texto = JSON.stringify(salida);
     }
     // Los seudónimos no cuentan como palabras reales; la estimación es solo orientativa (~4 caracteres por token).
