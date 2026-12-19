@@ -37,12 +37,12 @@ import {
 } from "../ia/redaccion-tipos";
 import { rehidratar, seudonimosEn } from "../ia/rehidratar";
 import { NormasService } from "../normas/normas.service";
-import { asegurarCasoDeRedaccion } from "../redaccion/acceso";
+import { asegurarCasoDeAnalisis, asegurarCasoDeRedaccion } from "../redaccion/acceso";
 import { recuperarArticulos } from "../redaccion/articulos";
 import { MAX_INSTRUCCIONES } from "../redaccion/dto/redaccion.dto";
 import { TOPE_FLUJO_SIN_AVANCE_MS } from "../redaccion/orquestador.service";
 import { FlujoPreparado, RedaccionService } from "../redaccion/redaccion.service";
-import { verificarCitas } from "../redaccion/verificador-citas";
+import { textoDeCita, verificarCitas } from "../redaccion/verificador-citas";
 import {
   AnalisisProgreso,
   AnalisisResumen,
@@ -118,7 +118,7 @@ export function esSalidaAnalista(v: unknown): v is SalidaAnalista {
     esTexto(v.resumen) &&
     esListaDeTextos(v.peticiones) &&
     esListaDe(v.plazos, (x) => esTexto(x.descripcion) && esTexto(x.plazo) && (x.fundamento === null || esTexto(x.fundamento))) &&
-    esListaDe(v.normasCitadas, (x) => esTexto(x.norma) && esTexto(x.articulo)) &&
+    esListaDe(v.normasCitadas, (x) => esTexto(x.norma) && esTexto(x.articulo) && (x.explicacion === undefined || esTexto(x.explicacion))) &&
     esListaDe(v.vicios, (x) => esTexto(x.descripcion) && esTexto(x.gravedad)) &&
     esListaDeTextos(ab.fortalezas) &&
     esListaDeTextos(ab.debilidades) &&
@@ -232,9 +232,11 @@ export class AnalisisService implements OnModuleInit, OnModuleDestroy {
     usuario: UsuarioAnalisis,
     opciones: OpcionesAnalisis = {},
   ): Promise<AnalisisVista> {
-    const proponerRespuesta = opciones.proponerRespuesta ?? true;
     const escenario = opciones.escenario ?? null;
-    await asegurarCasoDeRedaccion(this.casos, casoId, usuario.alcance);
+    // Una admisión (documento recién subido, sin caso) se analiza igual, pero sin respuesta propuesta: la redacción
+    // solo aplica a casos confirmados.
+    const { esAdmision } = await asegurarCasoDeAnalisis(this.casos, casoId, usuario.alcance);
+    const proponerRespuesta = esAdmision ? false : (opciones.proponerRespuesta ?? true);
     await this.documentos.asegurarDocumento(casoId, documentoId, usuario.alcance);
     const proveedor = leerConfigIa(this.config).proveedor;
     let texto: string;
@@ -340,7 +342,7 @@ export class AnalisisService implements OnModuleInit, OnModuleDestroy {
   /* ------------------------------------------------------------------ */
 
   async listar(casoId: string, documentoId: string, alcance: Alcance, usuarioId: string): Promise<AnalisisResumen[]> {
-    await asegurarCasoDeRedaccion(this.casos, casoId, alcance);
+    await asegurarCasoDeAnalisis(this.casos, casoId, alcance);
     await this.documentos.asegurarDocumento(casoId, documentoId, alcance);
     await this.cerrarPendientesDelDocumento(documentoId);
     const filas = await this.analisis.find({ where: { casoId, documentoId }, order: { createdAt: "DESC" }, take: MAX_LISTADO });
@@ -365,7 +367,7 @@ export class AnalisisService implements OnModuleInit, OnModuleDestroy {
   }
 
   async obtener(casoId: string, analisisId: string, alcance: Alcance, usuarioId: string): Promise<AnalisisVista> {
-    await asegurarCasoDeRedaccion(this.casos, casoId, alcance);
+    await asegurarCasoDeAnalisis(this.casos, casoId, alcance);
     const fila = await this.analisis.findOne({ where: { id: analisisId, casoId } });
     if (!fila) throw new NotFoundException("Análisis no encontrado");
     const actual = await this.sincronizar(fila);
@@ -596,6 +598,14 @@ export class AnalisisService implements OnModuleInit, OnModuleDestroy {
       const inverso = await this.anonimizacion.mapaInverso(a.casoId);
       const r = rehidratar(tarea.resultado, inverso, new Set(tarea.seudonimosEnviados ?? []));
       resultado = r.valor as SalidaAnalista;
+      // La explicación de una norma que no está verificada contra el corpus no se entrega (puede ser inventada).
+      const verificadas = new Set(a.citas.filter((c) => c.estado === "verificada").map((c) => c.cita));
+      resultado.normasCitadas = resultado.normasCitadas.map((n) => {
+        if (n.explicacion === undefined) return n;
+        if (verificadas.has(textoDeCita(n.norma, n.articulo))) return n;
+        const { explicacion: _omitida, ...sinExplicacion } = n;
+        return sinExplicacion;
+      });
       if (r.inventados) advertencias.push(ADVERTENCIA_DATOS_AJENOS);
     }
     if (a.citas.some((c) => c.estado !== "verificada")) advertencias.push(ADVERTENCIA_CITAS_ANALISIS);

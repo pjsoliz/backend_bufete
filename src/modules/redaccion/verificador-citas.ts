@@ -6,6 +6,11 @@ import { ResultadoCita } from "../normas/verificar-cita";
 /** Máximo de citas distintas que se comprueban por borrador. */
 export const MAX_CITAS_VERIFICADAS = 60;
 
+/** Forma normalizada de una cita declarada (espacios de la norma colapsados, artículo recortado): una sola regla para verificar y para buscar. */
+export function textoDeCita(norma: string, articulo: string): string {
+  return `Art. ${String(articulo).trim()} de la ${String(norma).replace(/\s+/g, " ").trim()}`;
+}
+
 export interface VerificadorDeCita {
   verificarCita(texto: string): Promise<ResultadoCita>;
 }
@@ -33,7 +38,7 @@ export async function verificarCitas(
 
   const resultado: CitaVerificada[] = [];
   for (const c of unicas.values()) {
-    const cita = `Art. ${c.articulo} de la ${c.norma}`;
+    const cita = textoDeCita(c.norma, c.articulo);
     const r = await corpus.verificarCita(cita);
     if (r.estado === "VERIFICADO") {
       resultado.push({

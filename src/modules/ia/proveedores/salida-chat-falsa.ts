@@ -75,8 +75,24 @@ export function especialistaFalso(mensaje: string, inventar: boolean): SalidaEsp
   // La cita inventada va SOLO en `citas` (para probar el verificador y `citasACuidar`): el texto no se funda en ella.
   if (inventar) partes.push(`También intervino ${SEUDONIMO_INVENTADO}.`);
 
-  const accion: SalidaEspecialista["accionSugerida"] = /memorial/.test(normal)
-    ? { tipo: "redactar", tipoEscrito: "memorial", puntosClave: ["Exponer los hechos relevantes del caso.", "Fundar la petición en las normas citadas."] }
+  const pideEscritoSinTipo = /\b(escrito|documento para presentar)\b/.test(normal) && !/memorial|demanda|contestacion|recurso|concilia/.test(normal);
+  if (pideEscritoSinTipo) {
+    partes.push("¿Qué tipo de documento necesitas? Puedo redactar: demanda, contestación, memorial, recurso o propuesta de conciliación.");
+  }
+  const tipoPedido = /memorial/.test(normal)
+    ? "memorial"
+    : /demanda/.test(normal)
+      ? "demanda"
+      : /contestacion/.test(normal)
+        ? "contestacion"
+        : /recurso/.test(normal)
+          ? "recurso"
+          : null;
+
+  const accion: SalidaEspecialista["accionSugerida"] = tipoPedido
+    ? { tipo: "redactar", tipoEscrito: tipoPedido, puntosClave: ["Exponer los hechos relevantes del caso.", "Fundar la petición en las normas citadas."] }
+    : /nuevo asunto|nuevo cliente|crear cliente|admision/.test(normal)
+      ? { tipo: "admision", puntosClave: [] }
     : documentos > 0 && /analiz/.test(normal)
       ? { tipo: "analizar_documento", puntosClave: [] }
       : /revision critica|abogado del diablo/.test(normal)
@@ -97,7 +113,11 @@ export function especialistaFalso(mensaje: string, inventar: boolean): SalidaEsp
     fuentesNoVerificables: /jurisprudencia|auto supremo|sentencia/.test(normal)
       ? ["Jurisprudencia y autos supremos: verifícalos en la fuente oficial (esta versión no los verifica)."]
       : [],
-    faltantes: documentos === 0 ? ["Ningún documento del caso acompaña la consulta."] : [],
+    faltantes: pideEscritoSinTipo
+      ? ["Tipo de documento que necesitas."]
+      : documentos === 0
+        ? ["Ningún documento del caso acompaña la consulta."]
+        : [],
     accionSugerida: accion,
     confianza: "media",
   };

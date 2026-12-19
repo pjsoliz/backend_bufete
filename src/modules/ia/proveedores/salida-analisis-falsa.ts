@@ -45,8 +45,12 @@ export function analistaFalso(mensaje: string, inventar: boolean): SalidaAnalist
     .slice(0, 3)
     .map((o) => o.slice(0, 400));
   const bloque = ARTICULOS.exec(mensaje)?.[2] ?? "";
-  const real = [...bloque.matchAll(LINEA_ARTICULO)].slice(0, 1).map((m) => ({ norma: m[1], articulo: m[2] }));
-  const citadas = [...real, CITA_INVENTADA];
+  const real = [...bloque.matchAll(LINEA_ARTICULO)].slice(0, 1).map((m) => ({
+    norma: m[1],
+    articulo: m[2],
+    explicacion: "Disposición de prueba del proveedor falso: indica por qué importa este artículo al caso.",
+  }));
+  const citadas: SalidaAnalista["normasCitadas"] = [...real, CITA_INVENTADA];
   const resumen = oraciones.length > 0 ? oraciones.join(" ") : "El documento no tiene texto legible.";
   return {
     tipoDocumento: tipo,

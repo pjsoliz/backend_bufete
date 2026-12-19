@@ -1011,6 +1011,16 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
       admision: "SELECT CASE WHEN estado = 'admision' THEN 'pendiente' ELSE 'confirmada' END AS estado FROM casos WHERE id = $1",
     };
     const filas: { estado: string }[] = await this.dataSource.query(consulta[tipo], [id]);
-    return filas[0]?.estado ?? "eliminado";
+    if (filas[0]) return filas[0].estado;
+    if (tipo === "admision") {
+      // Una admisión cerrada por pasos (documentos pasados a otro caso, o solo cliente) ya no tiene fila: se sabe por el rastro.
+      const rastro: { resultado: string }[] = await this.dataSource.query(
+        `SELECT resultado FROM ia_auditoria WHERE caso_id = $1 AND resultado IN ('confirmar_pasos', 'cerrar_admision')
+          ORDER BY fecha DESC LIMIT 1`,
+        [id],
+      );
+      if (rastro[0]) return rastro[0].resultado === "confirmar_pasos" ? "confirmada" : "cerrada";
+    }
+    return "eliminado";
   }
 }

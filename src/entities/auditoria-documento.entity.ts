@@ -9,7 +9,8 @@ export type AccionAuditoria =
   | "ajustar"
   | "revisar"
   | "ver_anonimizacion"
-  | "revision_automatica";
+  | "revision_automatica"
+  | "mover";
 
 /** Rastro de accesos a documentos: solo ids, acción y fecha. Sin claves foráneas a documento ni caso: sobrevive al borrado. */
 @Entity("auditoria_documentos")

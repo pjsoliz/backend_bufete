@@ -46,7 +46,8 @@
         "required": ["norma", "articulo"],
         "properties": {
           "norma": { "type": "string", "maxLength": 200 },
-          "articulo": { "type": "string", "maxLength": 30 }
+          "articulo": { "type": "string", "maxLength": 30 },
+          "explicacion": { "type": "string", "maxLength": 600 }
         }
       }
     },

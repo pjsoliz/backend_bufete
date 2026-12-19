@@ -440,6 +440,11 @@ ALTER TABLE auditoria_documentos DROP CONSTRAINT IF EXISTS auditoria_documentos_
 ALTER TABLE auditoria_documentos ADD CONSTRAINT auditoria_documentos_accion_check
     CHECK (accion IN ('subir', 'ver_texto', 'descargar', 'eliminar', 'anonimizar', 'ajustar', 'revisar', 'ver_anonimizacion', 'revision_automatica'));
 
+-- Acción `mover` en la auditoría de documentos (traspaso desde una admisión): ver migrations/013_auditoria_mover.sql
+ALTER TABLE auditoria_documentos DROP CONSTRAINT IF EXISTS auditoria_documentos_accion_check;
+ALTER TABLE auditoria_documentos ADD CONSTRAINT auditoria_documentos_accion_check
+    CHECK (accion IN ('subir', 'ver_texto', 'descargar', 'eliminar', 'anonimizar', 'ajustar', 'revisar', 'ver_anonimizacion', 'revision_automatica', 'mover'));
+
 -- Revisión crítica, nuevos tipos de escrito y ficha del cliente (Fase 10): ver migrations/012_revision_y_ficha.sql
 CREATE TABLE IF NOT EXISTS ia_revisiones (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),

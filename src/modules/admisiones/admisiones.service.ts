@@ -1,4 +1,7 @@
 import { randomBytes } from "node:crypto";
+import { constants as fsConstants } from "node:fs";
+import { copyFile, mkdir, rm } from "node:fs/promises";
+import { basename, dirname, resolve, sep } from "node:path";
 import {
   BadRequestException,
   ConflictException,
@@ -12,12 +15,14 @@ import { DataSource, EntityManager, Repository } from "typeorm";
 import { Alcance } from "../../common/utils/alcance";
 import { ESTADO_ADMISION } from "../../common/utils/admision";
 import { asegurarAbogadoActivo } from "../../common/utils/asegurar-abogado-activo";
-import { borrarArchivosDeCasos } from "../../common/utils/almacenamiento-documentos";
+import { borrarArchivosDeCasos, carpetaDocumentos } from "../../common/utils/almacenamiento-documentos";
 import {
+  CASOS_CERRADOS,
   asegurarMismoResponsable,
   asignarSiSinResponsable,
 } from "../../common/utils/cliente-responsable";
 import { Abogado } from "../../entities/abogado.entity";
+import { AuditoriaDocumento } from "../../entities/auditoria-documento.entity";
 import { AreaDerecho } from "../../entities/area-derecho.entity";
 import { Caso } from "../../entities/caso.entity";
 import { CasoActuacion } from "../../entities/caso-actuacion.entity";
@@ -42,7 +47,12 @@ import {
   AdmisionCreada,
   AdmisionDetalle,
   AdmisionListada,
+  CasoCandidato,
+  CasoConfirmarDto,
+  CitaConfirmarDto,
   ClienteConfirmarDto,
+  ConfirmarPasosDto,
+  ConfirmarPasosRespuesta,
   ConfirmarAdmisionDto,
   ConfirmarTodoDto,
   ConfirmarTodoRespuesta,
@@ -302,6 +312,12 @@ export class AdmisionesService {
     // Solo los clientes del abogado de la admisión (también para el admin), prefiltrados en SQL.
     const existentes = await this.candidatosDuplicados(cliente, caso.abogadoId);
     const duplicados = buscarDuplicados(cliente, existentes);
+    // El cliente que más coincide y sus casos activos, para ofrecer vincular en vez de crear de nuevo.
+    const principal = duplicados[0] ?? null;
+    const candidatos = {
+      cliente: principal,
+      casos: principal ? await this.casosActivosDelCliente(principal.id, caso.abogadoId) : [],
+    };
     const sugeridos = await sugerirCatalogos(real.tipoProceso, this.areas, this.tiposCaso);
 
     await this.auditoria.insert({
@@ -338,8 +354,20 @@ export class AdmisionesService {
       confianza: real.confianza,
       advertencias,
       duplicados,
+      candidatos,
       cita,
     };
+  }
+
+  /** Casos activos (ni cerrados, ni archivados, ni admisiones) del cliente y del abogado, del más reciente al más antiguo. */
+  private async casosActivosDelCliente(clienteId: string, abogadoId: string): Promise<CasoCandidato[]> {
+    return this.dataSource.query(
+      `SELECT c.id, c.codigo_caso AS "codigoCaso", c.titulo, c.estado, c.prioridad, t.nombre AS "tipoCaso", c.created_at AS "createdAt"
+         FROM casos c LEFT JOIN tipos_caso t ON t.id = c.tipo_caso_id
+        WHERE c.cliente_id = $1 AND c.abogado_id = $2 AND c.estado NOT IN ('cerrado', 'archivado', 'admision')
+        ORDER BY c.created_at DESC LIMIT 20`,
+      [clienteId, abogadoId],
+    );
   }
 
   /**
@@ -482,7 +510,6 @@ export class AdmisionesService {
     alcance: Alcance,
     usuarioId: string,
   ): Promise<{ caso: Caso; cliente: { id: string; nombreCompleto: string; nuevo: boolean } }> {
-    const proveedor = leerConfigIa(this.config).proveedor;
     // Se bloquea la fila: dos confirmaciones simultáneas no pueden crear dos casos (la segunda ve un 404).
     const caso = await em.getRepository(Caso).findOne({
       where: alcance
@@ -492,40 +519,61 @@ export class AdmisionesService {
     });
     if (!caso) throw new NotFoundException("Admisión no encontrada");
     await asegurarAbogadoActivo(em.getRepository(Abogado), caso.abogadoId);
+    await this.validarCatalogo(em, dto.caso);
 
-    if (dto.caso.areaDerechoId && !(await em.exists(AreaDerecho, { where: { id: dto.caso.areaDerechoId } }))) {
+    const cliente = await this.resolverCliente(em, dto.cliente, alcance, caso.abogadoId);
+    await this.completarCaso(em, caso, cliente.id, dto.caso, usuarioId, "confirmar_admision");
+    return { caso, cliente };
+  }
+
+  /** El área y el tipo de caso (si se indican) existen, el tipo está activo y pertenece al área. */
+  private async validarCatalogo(
+    em: EntityManager,
+    datos: { areaDerechoId?: string | null; tipoCasoId?: string | null },
+  ): Promise<void> {
+    if (datos.areaDerechoId && !(await em.exists(AreaDerecho, { where: { id: datos.areaDerechoId } }))) {
       throw new BadRequestException("El área de derecho no existe");
     }
-    if (dto.caso.tipoCasoId) {
-      const tipo = await em.getRepository(TipoCaso).findOne({ where: { id: dto.caso.tipoCasoId } });
+    if (datos.tipoCasoId) {
+      const tipo = await em.getRepository(TipoCaso).findOne({ where: { id: datos.tipoCasoId } });
       if (!tipo) throw new BadRequestException("El tipo de caso no existe");
       if (!tipo.activo) throw new BadRequestException("El tipo de caso no está activo");
-      if (dto.caso.areaDerechoId && tipo.areaDerechoId !== dto.caso.areaDerechoId) {
+      if (datos.areaDerechoId && tipo.areaDerechoId !== datos.areaDerechoId) {
         throw new BadRequestException("El tipo de caso no pertenece al área de derecho elegida");
       }
     }
+  }
 
-    const cliente = await this.resolverCliente(em, dto.cliente, alcance, caso.abogadoId);
-
-    const codigo = await this.casosService.asignarCodigoDefinitivo(em, caso.id, {
-      titulo: dto.caso.titulo.trim(),
-      descripcion: dto.caso.descripcion?.trim() || null,
-      clienteId: cliente.id,
-      areaDerechoId: dto.caso.areaDerechoId ?? null,
-      tipoCasoId: dto.caso.tipoCasoId ?? null,
+  /**
+   * Convierte la admisión (ya bloqueada) en un caso normal del cliente: código definitivo, valores iniciales de
+   * `CasosService.create`, actuación sin datos personales y auditoría. Devuelve el código asignado.
+   */
+  private async completarCaso(
+    em: EntityManager,
+    admision: Caso,
+    clienteId: string,
+    datos: CasoConfirmarDto,
+    usuarioId: string,
+    resultadoAuditoria: string,
+  ): Promise<string> {
+    const codigo = await this.casosService.asignarCodigoDefinitivo(em, admision.id, {
+      titulo: datos.titulo.trim(),
+      descripcion: datos.descripcion?.trim() || null,
+      clienteId,
+      areaDerechoId: datos.areaDerechoId ?? null,
+      tipoCasoId: datos.tipoCasoId ?? null,
       // Mismo estado y valores iniciales que `CasosService.create`.
       estado: "en_evaluacion",
       etapaProcesal: "inicio",
-      prioridad: dto.caso.prioridad ?? "media",
-      nurej: dto.caso.nurej?.trim() || null,
-      juzgado: dto.caso.juzgado?.trim() || null,
+      prioridad: datos.prioridad ?? "media",
+      nurej: datos.nurej?.trim() || null,
+      juzgado: datos.juzgado?.trim() || null,
       fechaInicio: getFechaHoraBolivia().hoyStr,
     });
-
     // Sin datos personales en la descripción: solo el código del caso.
     await em.getRepository(CasoActuacion).save(
       em.getRepository(CasoActuacion).create({
-        casoId: caso.id,
+        casoId: admision.id,
         tipo: "creacion",
         titulo: "Caso creado desde admisión",
         descripcion: `Caso ${codigo} creado desde una admisión confirmada por el abogado.`,
@@ -535,12 +583,12 @@ export class AdmisionesService {
     await em.getRepository(IaAuditoria).insert({
       tareaId: null,
       usuarioId,
-      casoId: caso.id,
+      casoId: admision.id,
       agente: "admision",
-      proveedor,
-      resultado: "confirmar_admision",
+      proveedor: leerConfigIa(this.config).proveedor,
+      resultado: resultadoAuditoria,
     });
-    return { caso, cliente };
+    return codigo;
   }
 
   /**
@@ -563,6 +611,35 @@ export class AdmisionesService {
     if (!areaDerechoId || !tipoCasoId) {
       throw new BadRequestException("Para agendar la cita indica el área de derecho y el tipo de caso");
     }
+    return this.crearCita(em, cita, {
+      abogadoId: caso.abogadoId,
+      clienteId,
+      areaDerechoId,
+      tipoCasoId,
+      casoId: caso.id,
+      urgenciaPorDefecto: dto.caso.prioridad ?? "media",
+    }, alcance, usuarioId);
+  }
+
+  /**
+   * Crea la cita (tipo y oficina por defecto si no vienen) con las reglas de `CitasService`; un choque de horario
+   * responde 409 `cita_no_disponible`. `casoId` es null si la cita no se liga a ningún caso.
+   */
+  private async crearCita(
+    em: EntityManager,
+    cita: CitaConfirmarDto,
+    destino: {
+      abogadoId: string;
+      clienteId: string;
+      areaDerechoId: string;
+      tipoCasoId: string;
+      casoId: string | null;
+      urgenciaPorDefecto: string;
+    },
+    alcance: Alcance,
+    usuarioId: string,
+  ): Promise<{ id: string; fecha: string; hora: string }> {
+    const { abogadoId, clienteId, areaDerechoId, tipoCasoId, casoId } = destino;
     if (cita.tipoCitaId && !(await em.exists(TipoCita, { where: { id: cita.tipoCitaId, activo: true } }))) {
       throw new BadRequestException("El tipo de cita no existe o no está activo");
     }
@@ -570,13 +647,13 @@ export class AdmisionesService {
       throw new BadRequestException("La oficina no existe o no está activa");
     }
     const tipoCitaId = cita.tipoCitaId ?? (await this.tipoCitaInicial());
-    const oficinaId = cita.oficinaId ?? (await this.oficinaPorDefecto(em, caso.abogadoId));
+    const oficinaId = cita.oficinaId ?? (await this.oficinaPorDefecto(em, abogadoId));
     if (!tipoCitaId || !oficinaId) {
       throw new BadRequestException("No hay un tipo de cita o una oficina activos para agendar la cita");
     }
     const datos: CreateCitaDto = {
       clienteId,
-      abogadoId: caso.abogadoId,
+      abogadoId,
       areaDerechoId,
       tipoCasoId,
       tipoCitaId,
@@ -584,12 +661,12 @@ export class AdmisionesService {
       fecha: cita.fecha,
       hora: cita.hora,
       descripcion: cita.descripcion?.trim() || undefined,
-      urgencia: cita.urgencia ?? dto.caso.prioridad ?? "media",
+      urgencia: cita.urgencia ?? destino.urgenciaPorDefecto,
       origen: "panel_web",
       creadoPorUsuarioId: usuarioId,
     };
     try {
-      const idCita = await this.citasService.crearEnTransaccion(em, datos, caso.abogadoId, alcance, caso.id);
+      const idCita = await this.citasService.crearEnTransaccion(em, datos, abogadoId, alcance, casoId);
       return { id: idCita, fecha: cita.fecha, hora: cita.hora };
     } catch (error) {
       if (error instanceof ConflictException) {
@@ -612,6 +689,303 @@ export class AdmisionesService {
       [abogadoId],
     );
     return filas[0]?.id ?? null;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Confirmación por pasos (cliente, caso y cita, cada uno opcional)    */
+  /* ------------------------------------------------------------------ */
+
+  /**
+   * Cierra una admisión a partir del análisis, eligiendo por separado qué crear o vincular:
+   * - cliente: uno existente del abogado o uno nuevo (obligatorio: sin cliente se descarta la admisión con DELETE);
+   * - caso: nuevo (la admisión pasa a ser ese caso), existente (los documentos pasan a ese caso, que debe ser del
+   *   abogado y del cliente elegido) u omitido (el cliente se crea o vincula y la admisión se cierra con sus documentos);
+   * - cita: opcional, ligada al caso elegido.
+   * Todo ocurre en UNA transacción: si algo falla no se crea nada. La admisión se consume: repetir la llamada da 404.
+   * Al pasar documentos a un caso existente su anonimización se descarta (el mapa de seudónimos es por caso): hay que
+   * anonimizarlos y revisarlos de nuevo allí.
+   */
+  async confirmarPasos(
+    id: string,
+    dto: ConfirmarPasosDto,
+    alcance: Alcance,
+    usuarioId: string,
+  ): Promise<ConfirmarPasosRespuesta> {
+    this.validarPasos(dto);
+    const copiados: string[] = [];
+    let resultado: { respuesta: ConfirmarPasosRespuesta; borrarCarpeta: boolean; movidos: string[] };
+    try {
+      resultado = await this.dataSource.transaction((em) =>
+        this.confirmarPasosEnTransaccion(em, id, dto, alcance, usuarioId, copiados),
+      );
+    } catch (error) {
+      // La transacción no se confirmó: las copias de archivos hechas para ella sobran.
+      await this.borrarCopias(copiados);
+      throw error;
+    }
+    if (resultado.borrarCarpeta) await borrarArchivosDeCasos([id]);
+    // Los documentos pasados a un caso existente pierden su anonimización: se relanza la automática en segundo plano.
+    if (resultado.movidos.length > 0 && resultado.respuesta.caso) {
+      this.documentos.relanzarAnonimizacion(resultado.respuesta.caso.id, resultado.movidos, usuarioId);
+    }
+    this.logger.log(
+      `Admisión ${id} cerrada por pasos por el usuario ${usuarioId} (caso: ${dto.caso?.modo ?? "omitir"}, cita: ${resultado.respuesta.cita ? "sí" : "no"})`,
+    );
+    return resultado.respuesta;
+  }
+
+  private validarPasos(dto: ConfirmarPasosDto): void {
+    const { cliente, caso } = dto;
+    if (cliente.modo === "existente" && cliente.datos !== undefined) {
+      throw new BadRequestException("Un cliente existente se indica solo con clienteId");
+    }
+    if (cliente.modo === "nuevo" && cliente.clienteId !== undefined) {
+      throw new BadRequestException("Un cliente nuevo se indica solo con datos");
+    }
+    if (caso?.modo === "existente" && caso.datos !== undefined) {
+      throw new BadRequestException("Un caso existente se indica solo con casoId");
+    }
+    if (caso?.modo === "nuevo" && caso.casoId !== undefined) {
+      throw new BadRequestException("Un caso nuevo se indica solo con datos");
+    }
+    if (caso?.modo === "omitir" && (caso.casoId !== undefined || caso.datos !== undefined)) {
+      throw new BadRequestException("Si se omite el caso no se indican casoId ni datos");
+    }
+    if (caso?.modo === "existente" && cliente.modo !== "existente") {
+      throw new BadRequestException("Para agregar los documentos a un caso existente elige un cliente existente");
+    }
+  }
+
+  private async confirmarPasosEnTransaccion(
+    em: EntityManager,
+    id: string,
+    dto: ConfirmarPasosDto,
+    alcance: Alcance,
+    usuarioId: string,
+    copiados: string[],
+  ): Promise<{ respuesta: ConfirmarPasosRespuesta; borrarCarpeta: boolean; movidos: string[] }> {
+    // Se bloquea la fila: dos confirmaciones simultáneas no pueden consumir la misma admisión.
+    const admision = await em.getRepository(Caso).findOne({
+      where: alcance ? { id, estado: ESTADO_ADMISION, abogadoId: alcance } : { id, estado: ESTADO_ADMISION },
+      lock: { mode: "pessimistic_write" },
+    });
+    if (!admision) throw new NotFoundException("Admisión no encontrada");
+    await asegurarAbogadoActivo(em.getRepository(Abogado), admision.abogadoId);
+
+    const pasoCaso = dto.caso ?? { modo: "omitir" as const };
+    // Validaciones previas a crear nada (todo es una transacción, pero así los errores 400 salen antes).
+    if (pasoCaso.modo === "nuevo" && pasoCaso.datos) await this.validarCatalogo(em, pasoCaso.datos);
+    if (dto.cita) {
+      const { areaDerechoId, tipoCasoId } = dto.cita.datos;
+      if ((areaDerechoId && !tipoCasoId) || (!areaDerechoId && tipoCasoId)) {
+        throw new BadRequestException("Indica el área de derecho y el tipo de caso de la cita juntos");
+      }
+      await this.validarCatalogo(em, dto.cita.datos);
+    }
+
+    const cliente = await this.resolverCliente(
+      em,
+      dto.cliente.modo === "existente" ? { id: dto.cliente.clienteId } : { nuevo: dto.cliente.datos },
+      alcance,
+      admision.abogadoId,
+    );
+
+    let caso: ConfirmarPasosRespuesta["caso"] = null;
+    let areaDerechoId: string | null = dto.cita?.datos.areaDerechoId ?? null;
+    let tipoCasoId: string | null = dto.cita?.datos.tipoCasoId ?? null;
+    let urgenciaPorDefecto = "media";
+    let documentosMovidos = 0;
+    let idsMovidos: string[] = [];
+    let documentosDescartados = 0;
+    let borrarCarpeta = false;
+    let admisionEstado: ConfirmarPasosRespuesta["admision"] = "confirmada";
+
+    if (pasoCaso.modo === "nuevo" && pasoCaso.datos) {
+      const datos = pasoCaso.datos;
+      const codigo = await this.completarCaso(em, admision, cliente.id, datos, usuarioId, "confirmar_pasos");
+      caso = { id: admision.id, codigoCaso: codigo, titulo: datos.titulo.trim(), estado: "en_evaluacion", nuevo: true };
+      areaDerechoId ??= datos.areaDerechoId ?? null;
+      tipoCasoId ??= datos.tipoCasoId ?? null;
+      urgenciaPorDefecto = datos.prioridad ?? "media";
+    } else {
+      let destino: Caso | null = null;
+      if (pasoCaso.modo === "existente") {
+        // Solo un caso (no admisión) del mismo abogado de la admisión: cualquier otro responde 404.
+        // Se bloquea el caso destino: un cierre o archivado simultáneo no puede colarse durante el traspaso.
+        destino = await em.getRepository(Caso).findOne({
+          where: { id: pasoCaso.casoId, abogadoId: admision.abogadoId },
+          lock: { mode: "pessimistic_write" },
+        });
+        if (!destino || destino.estado === ESTADO_ADMISION) throw new NotFoundException("Caso no encontrado");
+        if (destino.clienteId !== cliente.id) {
+          throw new BadRequestException("El caso elegido no es del cliente elegido");
+        }
+        if (CASOS_CERRADOS.includes(destino.estado)) {
+          throw new BadRequestException("El caso elegido está cerrado o archivado: elige un caso activo");
+        }
+        // Bloquea el mapa de la admisión: una anonimización en curso termina (o espera) antes del traspaso.
+        await em.query(`SELECT 1 FROM caso_seudonimos WHERE caso_id = $1 FOR UPDATE`, [admision.id]);
+        const traspaso = await this.pasarDocumentos(em, admision.id, destino.id, usuarioId, copiados);
+        documentosMovidos = traspaso.movidos;
+        idsMovidos = traspaso.ids;
+        documentosDescartados = traspaso.repetidos;
+        caso = { id: destino.id, codigoCaso: destino.codigoCaso, titulo: destino.titulo, estado: destino.estado, nuevo: false };
+        areaDerechoId ??= destino.areaDerechoId ?? null;
+        tipoCasoId ??= destino.tipoCasoId ?? null;
+        urgenciaPorDefecto = destino.prioridad ?? "media";
+      } else {
+        admisionEstado = "cerrada";
+        const descartados: { id: string }[] = await em.query(`SELECT id FROM caso_documentos WHERE caso_id = $1`, [admision.id]);
+        documentosDescartados = descartados.length;
+        await this.auditarDocumentos(em, "eliminar", descartados.map((d) => d.id), admision.id, usuarioId);
+      }
+      // La admisión ya cumplió su función: se borra (con su mapa, tareas y análisis) y, después, su carpeta de archivos.
+      await em.getRepository(Caso).delete({ id: admision.id, estado: ESTADO_ADMISION });
+      // Una anonimización que escribió con el mapa viejo antes de borrar la admisión no debe sobrevivir en el documento movido.
+      if (idsMovidos.length > 0) await em.query(`DELETE FROM anonimizaciones WHERE documento_id = ANY($1::uuid[])`, [idsMovidos]);
+      borrarCarpeta = true;
+    }
+
+    let cita: ConfirmarPasosRespuesta["cita"] = null;
+    if (dto.cita) {
+      if (!areaDerechoId || !tipoCasoId) {
+        throw new BadRequestException("Para agendar la cita indica el área de derecho y el tipo de caso");
+      }
+      cita = await this.crearCita(
+        em,
+        dto.cita.datos,
+        {
+          abogadoId: admision.abogadoId,
+          clienteId: cliente.id,
+          areaDerechoId,
+          tipoCasoId,
+          casoId: caso?.id ?? null,
+          urgenciaPorDefecto,
+        },
+        alcance,
+        usuarioId,
+      );
+    }
+
+    // `confirmar_pasos` (caso nuevo, existente o cliente sin caso) deja el rastro de la admisión; sin ids personales.
+    await em.getRepository(IaAuditoria).insert({
+      tareaId: null,
+      usuarioId,
+      casoId: admision.id,
+      agente: "admision",
+      proveedor: leerConfigIa(this.config).proveedor,
+      referenciaId: caso?.id ?? cita?.id ?? null,
+      resultado: admisionEstado === "cerrada" ? "cerrar_admision" : "confirmar_pasos",
+    });
+    return {
+      respuesta: {
+        admision: admisionEstado,
+        cliente: { id: cliente.id, nombreCompleto: cliente.nombreCompleto, nuevo: cliente.nuevo },
+        caso,
+        cita,
+        documentosMovidos,
+        documentosDescartados,
+      },
+      borrarCarpeta,
+      movidos: idsMovidos,
+    };
+  }
+
+  /**
+   * Pasa los documentos de la admisión al caso `destino`: copia cada archivo a la carpeta del caso (la copia se borra si
+   * la transacción falla), cambia el caso y la ruta del documento y descarta su anonimización (el mapa de seudónimos es
+   * del caso de origen y desaparece con él). Un documento con el mismo archivo ya presente en el caso no se pasa (se
+   * descarta con la admisión). Deja una actuación sin datos personales en el caso.
+   */
+  private async pasarDocumentos(
+    em: EntityManager,
+    admisionId: string,
+    destinoId: string,
+    usuarioId: string,
+    copiados: string[],
+  ): Promise<{ movidos: number; repetidos: number; ids: string[] }> {
+    const docs: { id: string; ruta: string | null; hash: string | null }[] = await em.query(
+      `SELECT id, ruta_archivo AS ruta, hash_sha256 AS hash FROM caso_documentos WHERE caso_id = $1 ORDER BY created_at`,
+      [admisionId],
+    );
+    const existentes: { hash: string | null }[] = await em.query(
+      `SELECT hash_sha256 AS hash FROM caso_documentos WHERE caso_id = $1`,
+      [destinoId],
+    );
+    const hashes = new Set(existentes.map((e) => e.hash).filter((h): h is string => !!h));
+    let movidos = 0;
+    let repetidos = 0;
+    const ids: string[] = [];
+    const repetidosIds: string[] = [];
+    for (const doc of docs) {
+      if (doc.hash && hashes.has(doc.hash)) {
+        repetidos++;
+        repetidosIds.push(doc.id);
+        continue;
+      }
+      let clave: string | null = null;
+      if (doc.ruta) {
+        clave = `${destinoId}/${basename(doc.ruta)}`;
+        const origen = this.rutaDeClave(doc.ruta);
+        const copia = this.rutaDeClave(clave);
+        await mkdir(dirname(copia), { recursive: true });
+        try {
+          // COPYFILE_EXCL: nunca se pisa un archivo que ya exista (y por eso solo se anota para limpiar lo copiado aquí).
+          await copyFile(origen, copia, fsConstants.COPYFILE_EXCL);
+          copiados.push(copia);
+        } catch (error) {
+          // Sin archivo en disco el documento ya era «no disponible»: se pasa igual y se avisa sin contenido.
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          this.logger.warn(`El archivo del documento ${doc.id} no estaba en disco al pasarlo a un caso`);
+        }
+      }
+      await em.query(`UPDATE caso_documentos SET caso_id = $1, ruta_archivo = $2 WHERE id = $3`, [destinoId, clave, doc.id]);
+      await em.query(`DELETE FROM anonimizaciones WHERE documento_id = $1`, [doc.id]);
+      if (doc.hash) hashes.add(doc.hash);
+      ids.push(doc.id);
+      movidos++;
+    }
+    await this.auditarDocumentos(em, "mover", ids, destinoId, usuarioId);
+    await this.auditarDocumentos(em, "eliminar", repetidosIds, admisionId, usuarioId);
+    if (movidos > 0) {
+      await em.getRepository(CasoActuacion).save(
+        em.getRepository(CasoActuacion).create({
+          casoId: destinoId,
+          tipo: "documento",
+          titulo: "Documentos agregados desde una admisión",
+          descripcion: `${movidos} documento(s) pasaron a este caso desde una admisión confirmada por el abogado. Se anonimizan de nuevo en segundo plano; revisa su estado.`,
+          usuarioId,
+        }),
+      );
+    }
+    return { movidos, repetidos, ids };
+  }
+
+  /** Rastro en `auditoria_documentos` (solo ids, acción y usuario), dentro de la transacción. */
+  private async auditarDocumentos(
+    em: EntityManager,
+    accion: "mover" | "eliminar",
+    documentoIds: string[],
+    casoId: string,
+    usuarioId: string,
+  ): Promise<void> {
+    for (const documentoId of documentoIds) {
+      await em.getRepository(AuditoriaDocumento).insert({ accion, documentoId, casoId, usuarioId, version: null });
+    }
+  }
+
+  /** Ruta absoluta de una clave de archivo; rechaza cualquier salida de la carpeta de documentos. */
+  private rutaDeClave(clave: string): string {
+    const base = carpetaDocumentos();
+    const ruta = resolve(base, clave);
+    if (!ruta.startsWith(base + sep)) throw new BadRequestException("Ruta de archivo inválida");
+    return ruta;
+  }
+
+  private async borrarCopias(rutas: string[]): Promise<void> {
+    for (const ruta of rutas) {
+      await rm(ruta, { force: true }).catch(() => this.logger.warn("No se pudo borrar una copia de archivo temporal"));
+    }
   }
 
   /** Descarta la admisión: borra el caso (con sus documentos, mapa y tareas por cascada) y los archivos. */

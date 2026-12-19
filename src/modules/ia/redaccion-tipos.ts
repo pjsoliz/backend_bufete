@@ -152,7 +152,8 @@ export interface SalidaAnalista {
   resumen: string;
   peticiones: string[];
   plazos: { descripcion: string; plazo: string; fundamento: string | null }[];
-  normasCitadas: CitaDeclarada[];
+  /** `explicacion` (analista v2): qué dispone el artículo y por qué importa al caso. */
+  normasCitadas: (CitaDeclarada & { explicacion?: string })[];
   vicios: { descripcion: string; gravedad: "leve" | "grave" }[];
   perspectivas: {
     abogado: { fortalezas: string[]; debilidades: string[]; estrategia: string[] };
@@ -181,6 +182,7 @@ export function esContextoAnalisis(v: unknown): v is ContextoAnalisis {
 export function textoDeAnalisis(a: SalidaAnalista): string {
   const partes: string[] = [a.resumen, ...a.peticiones];
   for (const p of a.plazos) partes.push(p.descripcion, p.plazo, p.fundamento ?? "");
+  for (const n of a.normasCitadas) partes.push(n.explicacion ?? "");
   for (const v of a.vicios) partes.push(v.descripcion);
   const p = a.perspectivas;
   partes.push(

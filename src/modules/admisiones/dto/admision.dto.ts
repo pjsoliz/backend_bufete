@@ -3,6 +3,7 @@ import { Type } from "class-transformer";
 import {
   ArrayMaxSize,
   IsArray,
+  IsDefined,
   IsEmail,
   IsEnum,
   IsIn,
@@ -15,6 +16,7 @@ import {
   MaxLength,
   Matches,
   Min,
+  ValidateIf,
   ValidateNested,
 } from "class-validator";
 import { URGENCIAS } from "../../citas/citas.constants";
@@ -170,7 +172,113 @@ export class ConfirmarTodoDto {
   cita?: CitaConfirmarDto;
 }
 
+/* ---------------- Confirmación por pasos ---------------- */
+
+export const MODOS_CLIENTE_PASOS = ["existente", "nuevo"] as const;
+export const MODOS_CASO_PASOS = ["existente", "nuevo", "omitir"] as const;
+
+/** Paso «cliente»: uno existente del abogado (`clienteId`) o uno nuevo (`datos`). */
+export class PasoClienteDto {
+  @IsIn(MODOS_CLIENTE_PASOS, { message: "El modo del cliente debe ser: existente o nuevo" })
+  modo: (typeof MODOS_CLIENTE_PASOS)[number];
+
+  @ValidateIf((o: PasoClienteDto) => o.modo === "existente")
+  @IsUUID("4", { message: "El ID del cliente debe ser un UUID válido" })
+  clienteId?: string;
+
+  @ValidateIf((o: PasoClienteDto) => o.modo === "nuevo")
+  @IsDefined({ message: "Faltan los datos del cliente nuevo" })
+  @ValidateNested()
+  @Type(() => ClienteNuevoDto)
+  datos?: ClienteNuevoDto;
+}
+
+/** Paso «caso»: uno existente del cliente (`casoId`), uno nuevo (`datos`) u omitirlo. */
+export class PasoCasoDto {
+  @IsIn(MODOS_CASO_PASOS, { message: "El modo del caso debe ser: existente, nuevo u omitir" })
+  modo: (typeof MODOS_CASO_PASOS)[number];
+
+  @ValidateIf((o: PasoCasoDto) => o.modo === "existente")
+  @IsUUID("4", { message: "El ID del caso debe ser un UUID válido" })
+  casoId?: string;
+
+  @ValidateIf((o: PasoCasoDto) => o.modo === "nuevo")
+  @IsDefined({ message: "Faltan los datos del caso nuevo" })
+  @ValidateNested()
+  @Type(() => CasoConfirmarDto)
+  datos?: CasoConfirmarDto;
+}
+
+/** Datos de la cita del paso «cita». El área y el tipo de caso se toman del caso si no se indican. */
+export class CitaPasoDatosDto extends CitaConfirmarDto {
+  @IsUUID("4")
+  @IsOptional()
+  areaDerechoId?: string;
+
+  @IsUUID("4")
+  @IsOptional()
+  tipoCasoId?: string;
+}
+
+export class PasoCitaDto {
+  @IsDefined({ message: "Faltan los datos de la cita" })
+  @ValidateNested()
+  @Type(() => CitaPasoDatosDto)
+  datos: CitaPasoDatosDto;
+}
+
+/**
+ * `POST /admisiones/:id/confirmar-pasos`: cada parte es opcional salvo el cliente. Sin `caso` equivale a
+ * `{modo: 'omitir'}`; sin `cita` (o `null`) no se agenda nada.
+ */
+export class ConfirmarPasosDto {
+  @IsDefined({ message: "Indica el cliente" })
+  @ValidateNested()
+  @Type(() => PasoClienteDto)
+  cliente: PasoClienteDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PasoCasoDto)
+  caso?: PasoCasoDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PasoCitaDto)
+  cita?: PasoCitaDto | null;
+}
+
 /* ---------------- Respuestas ---------------- */
+
+export interface ConfirmarPasosRespuesta {
+  /** `confirmada`: caso nuevo activo o documentos pasados a un caso existente; `cerrada`: sin caso (la admisión y sus documentos se eliminaron). */
+  admision: "confirmada" | "cerrada";
+  cliente: { id: string; nombreCompleto: string; nuevo: boolean };
+  /** Caso nuevo o caso existente al que pasaron los documentos; null si se omitió el caso. */
+  caso: { id: string; codigoCaso: string; titulo: string; estado: string; nuevo: boolean } | null;
+  cita: { id: string; fecha: string; hora: string } | null;
+  /** Documentos que pasaron al caso existente (en un caso nuevo, todos los de la admisión siguen en él). */
+  documentosMovidos: number;
+  /** Documentos eliminados: todos si se omitió el caso; los repetidos si el caso ya tenía el mismo archivo. */
+  documentosDescartados: number;
+}
+
+/** Caso activo del cliente coincidente, para ofrecer agregarle los documentos de la admisión. */
+export interface CasoCandidato {
+  id: string;
+  codigoCaso: string;
+  titulo: string;
+  estado: string;
+  prioridad: string;
+  tipoCaso: string | null;
+  createdAt: Date;
+}
+
+/** Candidatos de la propuesta: el cliente que más coincide y sus casos activos (vacío si no hay coincidencia). */
+export interface CandidatosAdmision {
+  cliente: Duplicado | null;
+  casos: CasoCandidato[];
+}
 
 export interface ConfirmarTodoRespuesta {
   caso: Caso;
@@ -267,6 +375,8 @@ export interface PropuestaAdmision {
   confianza: { tipoProceso: number; partes: number; hechos: number };
   advertencias: string[];
   duplicados: Duplicado[];
+  /** Cliente coincidente (el primero de `duplicados`) y sus casos activos. */
+  candidatos: CandidatosAdmision;
   /** Cita de primera atención sugerida (fecha mencionada si es futura y hábil; si no, el próximo día hábil a las 09:00). */
   cita: PropuestaCita;
 }

@@ -46,7 +46,7 @@ export const AGENTES = {
     soloEnEstado: ESTADO_ADMISION,
   },
   redactor: {
-    version: 4,
+    version: 5,
     maxTokens: 4096,
     temperatura: 0.2,
     maxDocumentos: 10,
@@ -73,7 +73,7 @@ export const AGENTES = {
     soloEnFlujo: true,
   },
   analista: {
-    version: 1,
+    version: 2,
     maxTokens: 4096,
     temperatura: 0,
     maxDocumentos: 1,
@@ -100,7 +100,7 @@ export const AGENTES = {
     soloEnFlujo: true,
   },
   especialista_familia: {
-    version: 2,
+    version: 3,
     maxTokens: 4096,
     temperatura: 0.2,
     maxDocumentos: 3,

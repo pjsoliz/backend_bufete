@@ -228,6 +228,35 @@ export class DocumentosService {
     return aResumen(guardado, "sin_anonimizar", false, null);
   }
 
+  /**
+   * Relanza en segundo plano la anonimización automática de documentos que cambiaron de caso (mismos ganchos y reglas
+   * que al subir). Solo los de texto extraído; el resto queda sin anonimizar.
+   */
+  relanzarAnonimizacion(casoId: string, documentoIds: string[], usuarioId: string): void {
+    void this.relanzarEnSegundoPlano(casoId, documentoIds, usuarioId);
+  }
+
+  private async relanzarEnSegundoPlano(casoId: string, documentoIds: string[], usuarioId: string): Promise<void> {
+    try {
+      const filas: { id: string }[] = await this.documentoRepository.query(
+        `SELECT id FROM caso_documentos WHERE id = ANY($1::uuid[]) AND caso_id = $2 AND estado_texto = 'extraido'`,
+        [documentoIds, casoId],
+      );
+      const ids = filas.map((f) => f.id);
+      if (ids.length === 0) return;
+      // Se limpia el error previo; si no hay ganchos (o luego falta la clave) queda un error visible en el documento.
+      await this.documentoRepository.query(
+        "UPDATE caso_documentos SET error_anonimizacion = $2 WHERE id = ANY($1::uuid[])",
+        [ids, this.alSubir.length === 0 ? "sin_anonimizacion_automatica" : null],
+      );
+      if (this.alSubir.length === 0) return;
+      // Uno tras otro: cada anonimización bloquea el mapa del caso.
+      for (const id of ids) await this.anonimizarEnSegundoPlano(casoId, id, usuarioId);
+    } catch (error) {
+      this.logger.warn(`No se pudo relanzar la anonimización de documentos movidos (${error instanceof Error ? error.name : "error"})`);
+    }
+  }
+
   /** Ejecuta los ganchos de subida; si falla, deja el nombre del error en el documento (visible en `anonimizacion.error`). */
   private async anonimizarEnSegundoPlano(casoId: string, documentoId: string, usuarioId: string): Promise<void> {
     let fallo: string | null = null;
