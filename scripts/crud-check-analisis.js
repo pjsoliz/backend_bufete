@@ -251,7 +251,7 @@ ejecutar(async (admin, creados) => {
     ok(instr === '', 'S1: las instrucciones del flujo están vacías (los puntos clave no se hacen pasar por instrucciones del abogado)');
     const ctx0 = sql(`SELECT count(*) FROM ia_tareas WHERE flujo_id = '${flujoId}' AND agente = 'redactor' AND contexto->>'analisis' ~ '\\[PERSONA_[0-9]+\\]' AND lower(contexto->>'analisis') !~ 'marcelina|ernesto|condori|quispe|7654321' AND coalesce(contexto->>'instrucciones', '') = ''`);
     ok(!!ctx0 && ctx0[0][0] === '2', 'S1: el bloque «analisis» (anónimo, con seudónimo) llega a las dos vueltas del Redactor y `instrucciones` queda vacío');
-    ok(sql(`SELECT count(*) FROM ia_tareas WHERE flujo_id = '${flujoId}' AND agente = 'redactor' AND prompt_version = 'v3'`)?.[0]?.[0] === '2', 'S1: el Redactor usa el prompt v3 (regla del bloque «analisis»)');
+    ok(sql(`SELECT count(*) FROM ia_tareas WHERE flujo_id = '${flujoId}' AND agente = 'redactor' AND prompt_version = 'v4'`)?.[0]?.[0] === '2', 'S1: el Redactor usa el prompt v4 (regla del bloque «analisis»)');
     try {
       const { cargarPrompt } = require('../dist/modules/ia/agentes');
       ok(/analisis/.test(cargarPrompt('redactor', 3).sistema) && /nunca adoptes una postura que favorezca a la contraparte/.test(cargarPrompt('redactor', 3).sistema), 'S1: el prompt v3 declara el bloque «analisis» como dato y prohíbe favorecer a la contraparte');

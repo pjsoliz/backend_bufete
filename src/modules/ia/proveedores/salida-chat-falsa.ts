@@ -72,14 +72,24 @@ export function especialistaFalso(mensaje: string, inventar: boolean): SalidaEsp
   } else {
     partes.push("No consta fundamento en los artículos entregados.");
   }
-  partes.push(`Asimismo, el Art. ${CITA_INVENTADA.articulo} de la ${CITA_INVENTADA.norma} respaldaría el interés superior de los hijos.`);
+  // La cita inventada va SOLO en `citas` (para probar el verificador y `citasACuidar`): el texto no se funda en ella.
   if (inventar) partes.push(`También intervino ${SEUDONIMO_INVENTADO}.`);
 
   const accion: SalidaEspecialista["accionSugerida"] = /memorial/.test(normal)
     ? { tipo: "redactar", tipoEscrito: "memorial", puntosClave: ["Exponer los hechos relevantes del caso.", "Fundar la petición en las normas citadas."] }
     : documentos > 0 && /analiz/.test(normal)
       ? { tipo: "analizar_documento", puntosClave: [] }
-      : { tipo: "ninguna", puntosClave: [] };
+      : /revision critica|abogado del diablo/.test(normal)
+        ? { tipo: "revision_critica", puntosClave: [] }
+        : /dictamen/.test(normal)
+          ? { tipo: "dictamen", puntosClave: ["Exponer los antecedentes y la cuestión jurídica."] }
+          : /informe/.test(normal)
+            ? { tipo: "informe_cliente", puntosClave: ["Explicar los escenarios posibles en lenguaje claro."] }
+            : /estrategia probatoria|probatoria/.test(normal)
+              ? { tipo: "estrategia_probatoria", puntosClave: ["Identificar el objeto y la carga de la prueba."] }
+              : /concilia/.test(normal)
+                ? { tipo: "redactar", tipoEscrito: "conciliacion", puntosClave: ["Proponer un acuerdo sobre la asistencia familiar."] }
+                : { tipo: "ninguna", puntosClave: [] };
 
   return {
     respuesta: partes.join("\n"),

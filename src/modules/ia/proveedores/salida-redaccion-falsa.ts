@@ -22,6 +22,25 @@ const ETIQUETA_TIPO: Record<string, string> = {
   memorial: "memorial",
   recurso: "recurso",
   otro: "escrito",
+  dictamen: "dictamen jurídico",
+  informe_cliente: "informe de viabilidad para el cliente",
+  conciliacion: "propuesta de conciliación",
+  estrategia_probatoria: "estrategia probatoria",
+};
+
+/** Secciones de cada documento de trabajo (Fase 10); los escritos al juez usan Hechos y Fundamentos de derecho. */
+const SECCIONES_INTERNAS: Record<string, string[]> = {
+  dictamen: ["Antecedentes", "Análisis", "Conclusiones"],
+  informe_cliente: ["Resumen del caso", "Qué puede esperar", "Riesgos"],
+  conciliacion: ["Hechos relevantes", "Propuesta", "Beneficios para ambas partes"],
+  estrategia_probatoria: ["Objeto de la prueba", "Carga de la prueba", "Medios de prueba", "Riesgos y alternativas"],
+};
+
+const PETITORIO_INTERNO: Record<string, string[]> = {
+  dictamen: ["Revisar la prueba documental disponible antes de presentar el escrito."],
+  informe_cliente: ["Reunir los documentos pendientes.", "Confirmar la próxima reunión."],
+  conciliacion: ["Acordar el régimen de asistencia familiar.", "Fijar un plazo de respuesta de diez días."],
+  estrategia_probatoria: ["Lista de comprobación: reunir la prueba documental.", "Lista de comprobación: identificar testigos."],
 };
 
 function documentosDe(mensaje: string): string {
@@ -36,7 +55,7 @@ export function vueltaDe(mensaje: string): number {
 
 export function redactorFalso(mensaje: string, inventar: boolean): ContenidoBorrador {
   const vuelta = vueltaDe(mensaje);
-  const tipo = /^Tipo de escrito: (\w{1,20})/m.exec(mensaje)?.[1] ?? "otro";
+  const tipo = /^Tipo de escrito: (\w{1,30})/m.exec(mensaje)?.[1] ?? "otro";
   const oraciones = documentosDe(mensaje)
     .split(/(?<=[.!?])\s+/)
     .map((o) => o.replace(/\s+/g, " ").trim())
@@ -50,10 +69,14 @@ export function redactorFalso(mensaje: string, inventar: boolean): ContenidoBorr
     ...articulos.map((a) => `Conforme al Art. ${a.articulo} de la ${a.norma}, se fundamenta la pretensión.`),
     `Asimismo, el Art. ${CITA_INVENTADA.articulo} de la ${CITA_INVENTADA.norma} respalda el interés superior de los hijos.`,
   ].join("\n");
-  const secciones = [
-    { titulo: "Hechos", contenido: inventar ? `${hechos}\nTambién intervino ${SEUDONIMO_INVENTADO}.` : hechos },
-    { titulo: "Fundamentos de derecho", contenido: fundamentos },
-  ];
+  const contenidoHechos = inventar ? `${hechos}\nTambién intervino ${SEUDONIMO_INVENTADO}.` : hechos;
+  const interno = tipo in SECCIONES_INTERNAS;
+  const secciones = interno
+    ? SECCIONES_INTERNAS[tipo].map((titulo, i) => ({ titulo, contenido: i === 0 ? contenidoHechos : fundamentos }))
+    : [
+        { titulo: "Hechos", contenido: contenidoHechos },
+        { titulo: "Fundamentos de derecho", contenido: fundamentos },
+      ];
   if (vuelta > 0) {
     secciones.push({
       titulo: "Correcciones atendidas",
@@ -63,11 +86,16 @@ export function redactorFalso(mensaje: string, inventar: boolean): ContenidoBorr
   return {
     titulo: `Borrador de ${ETIQUETA_TIPO[tipo] ?? "escrito"}`,
     secciones,
-    petitorio: ["Se admita el presente escrito.", "Se resuelva conforme a derecho."],
+    petitorio: interno ? PETITORIO_INTERNO[tipo] : ["Se admita el presente escrito.", "Se resuelva conforme a derecho."],
     citas: [...articulos, CITA_INVENTADA],
-    // Formato de los tribunales (redactor v3): la suma y los otrosíes; el destinatario sale del juzgado del caso.
-    suma: `SOLICITA ${(ETIQUETA_TIPO[tipo] ?? "escrito").toUpperCase()} (PRUEBA)`,
-    otrosies: ["Se adjunta la prueba documental que consta en el caso.", "Se señala el domicilio procesal del abogado patrocinante."],
+    // Formato de los tribunales (redactor v3): la suma y los otrosíes; el destinatario sale del juzgado del caso. Los
+    // documentos de trabajo (dictamen, informe, conciliación, estrategia) no los llevan.
+    ...(interno
+      ? {}
+      : {
+          suma: `SOLICITA ${(ETIQUETA_TIPO[tipo] ?? "escrito").toUpperCase()} (PRUEBA)`,
+          otrosies: ["Se adjunta la prueba documental que consta en el caso.", "Se señala el domicilio procesal del abogado patrocinante."],
+        }),
   };
 }
 

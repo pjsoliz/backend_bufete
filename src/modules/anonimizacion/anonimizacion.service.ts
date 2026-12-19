@@ -33,6 +33,7 @@ import { cifrar, descifrar, leerClave } from "./cifrado";
 import { clonarMapa, escanearRiesgoResidual, normalizarValor } from "./motor/motor";
 import { DocumentoDemasiadoComplejoError, anonimizarAislado } from "./motor/ejecutar-aislado";
 import { solapan } from "./motor/normalizar";
+import { numeroBaseCI } from "./motor/detectores";
 import { EXCLUIDOS } from "./motor/diccionarios";
 import { RevisarDto } from "./dto/revisar.dto";
 import {
@@ -97,6 +98,8 @@ interface Lectura {
   mapa: MapaSeudonimos;
   previa: Anonimizacion | null;
   nombres: string[];
+  /** CI de los clientes del caso. */
+  cis: string[];
 }
 
 interface Resultado {
@@ -198,6 +201,7 @@ export class AnonimizacionService implements OnModuleInit {
           texto,
           documentoId,
           nombresConocidos: l.nombres,
+          cisConocidos: l.cis,
           mapa: l.mapa,
           ajustes,
         });
@@ -312,6 +316,7 @@ export class AnonimizacionService implements OnModuleInit {
           documentoId,
           texto,
           nombresConocidos: l.nombres,
+          cisConocidos: l.cis,
           mapa: { ...plan.mapa, noEsDato: [...plan.noEsDato] },
           ajustes: plan.ajustes,
         });
@@ -418,6 +423,7 @@ export class AnonimizacionService implements OnModuleInit {
       texto: doc.textoExtraido,
       documentoId,
       nombresConocidos: await this.nombresConocidos(this.dataSource.manager, casoId),
+      cisConocidos: await this.cisConocidos(this.dataSource.manager, casoId),
       mapa: fila ? this.leerMapa(fila, clave) : mapaVacio(),
       ajustes: previa?.ajustes ? (previa.ajustes as Ajustes) : { agregar: [], quitar: [] },
     });
@@ -438,6 +444,7 @@ export class AnonimizacionService implements OnModuleInit {
     const salida = await this.motor({
       texto,
       nombresConocidos: await this.nombresConocidos(this.dataSource.manager, casoId),
+      cisConocidos: await this.cisConocidos(this.dataSource.manager, casoId),
       mapa: fila ? this.leerMapa(fila, clave) : mapaVacio(),
       ajustes: { agregar: [], quitar: [] },
     });
@@ -665,6 +672,7 @@ export class AnonimizacionService implements OnModuleInit {
           mapa: filaLibre ? this.leerMapa(filaLibre, clave) : mapaVacio(),
           previa: previaLibre,
           nombres: await this.nombresConocidos(this.dataSource.manager, casoId),
+          cis: await this.cisConocidos(this.dataSource.manager, casoId),
         };
         previo = { lectura, resultado: await p.calcular(lectura) };
       }
@@ -685,6 +693,7 @@ export class AnonimizacionService implements OnModuleInit {
             mapa: this.leerMapa(fila, clave),
             previa,
             nombres: await this.nombresConocidos(em, casoId),
+            cis: await this.cisConocidos(em, casoId),
           };
           resultado = await p.calcular(lectura);
         }
@@ -759,11 +768,20 @@ export class AnonimizacionService implements OnModuleInit {
   async riesgosDelTexto(casoId: string, textoAnonimo: string): Promise<RiesgoResidual[]> {
     const validos = await this.seudonimosDelCaso(casoId);
     const descartados = await this.riesgosDescartados(casoId);
-    return escanearRiesgoResidual(textoAnonimo, validos, descartados).map((h) => ({
+    const hallazgos: RiesgoResidual[] = escanearRiesgoResidual(textoAnonimo, validos, descartados).map((h) => ({
       categoria: h.categoria,
       inicio: h.inicio,
       fin: h.fin,
     }));
+    // El CI de un cliente del caso es un dato conocido: si aparece en claro es siempre un riesgo.
+    const cis = await this.cisConocidos(this.dataSource.manager, casoId);
+    if (cis.length > 0) {
+      for (const h of hallazgosDeConocidos(textoAnonimo, cis)) {
+        if (!hallazgos.some((x) => h.inicio >= x.inicio && h.fin <= x.fin)) hallazgos.push(h);
+      }
+      hallazgos.sort((a, b) => a.inicio - b.inicio || b.fin - a.fin);
+    }
+    return hallazgos;
   }
 
   /**
@@ -805,12 +823,12 @@ export class AnonimizacionService implements OnModuleInit {
    */
   private async datosConocidosDelAbogado(abogadoId: string): Promise<string[]> {
     const valores = new Set<string>();
-    const clientes: { nombre_completo: string | null; telefono: string | null }[] = await this.dataSource.query(
-      "SELECT nombre_completo, telefono FROM clientes WHERE abogado_id = $1 LIMIT 2000",
+    const clientes: { nombre_completo: string | null; telefono: string | null; ci: string | null }[] = await this.dataSource.query(
+      "SELECT nombre_completo, telefono, ci FROM clientes WHERE abogado_id = $1 LIMIT 2000",
       [abogadoId],
     );
     for (const c of clientes) {
-      for (const v of [c.nombre_completo, c.telefono]) if (v && v.trim().length >= 4) valores.add(v.trim());
+      for (const v of [c.nombre_completo, c.telefono, c.ci]) if (v && v.trim().length >= 4) valores.add(v.trim());
     }
     const admisiones: { id: string }[] = await this.dataSource.query(
       "SELECT id FROM casos WHERE abogado_id = $1 AND estado = 'admision' ORDER BY created_at DESC LIMIT 20",
@@ -855,6 +873,15 @@ export class AnonimizacionService implements OnModuleInit {
     return [caso?.cliente?.nombreCompleto, caso?.abogado?.nombre].filter(
       (n): n is string => typeof n === "string" && n.trim().length > 0,
     );
+  }
+
+  /** CI de los clientes del caso (número y, si hay, con extensión): datos personales que el motor y el escáner conocen. */
+  private async cisConocidos(em: EntityManager, casoId: string): Promise<string[]> {
+    const filas: { ci: string | null }[] = await em.query(
+      "SELECT cl.ci FROM casos c JOIN clientes cl ON cl.id = c.cliente_id WHERE c.id = $1 AND cl.ci IS NOT NULL",
+      [casoId],
+    );
+    return filas.map((f) => (f.ci ?? "").trim()).filter((c) => c.length > 0);
   }
 
   /** Crea la fila del mapa si no existe y la bloquea (SELECT ... FOR UPDATE) hasta el fin de la transacción. */
@@ -943,10 +970,14 @@ const escaparPatron = (v: string): string => v.replace(/[.*+?^${}()|[\]\\]/g, "\
 function hallazgosDeConocidos(texto: string, conocidos: string[]): RiesgoResidual[] {
   const salida: RiesgoResidual[] = [];
   for (const valor of conocidos) {
-    const digitos = valor.replace(/\D/g, "");
-    const numerico = digitos.length >= 6 && digitos.length >= valor.replace(/\s/g, "").length * 0.7;
+    const esCI = /^\d[\d .]*(?:\s?-\s?(?:\d[a-z]|[a-z]\d?))?(?:\s?[a-z]{2})?\s*$/i.test(valor);
+    const digitos = esCI ? numeroBaseCI(valor) : valor.replace(/\D/g, "");
+    const numerico = esCI
+      ? digitos.length >= 5
+      : digitos.length >= 5 && digitos.length >= valor.replace(/\s/g, "").length * 0.7;
     const patron = numerico
-      ? [...digitos].join("[ .-]?")
+      ? [...digitos].join("[ .-]?") +
+        "(?:\\s?-\\s?(?:\\d[a-z]|[a-z]\\d?))?(?:\\s?(?:lp|cb|sc|or|pt|ch|tj|be|pd))?"
       : valor.split(/\s+/).map(escaparPatron).join("\\s+");
     let regex: RegExp;
     try {

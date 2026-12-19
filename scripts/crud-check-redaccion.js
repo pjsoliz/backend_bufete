@@ -306,7 +306,7 @@ ejecutar(async (admin, creados) => {
     ok(!!tareas && tareas.map((t) => `${t[0]}:${t[1]}:${t[2]}`).join(',') === 'redactor:0:completada,contraparte:0:completada,juez:0:completada,redactor:1:completada,contraparte:1:completada,juez:1:completada', `seis tareas en orden, todas completadas (${tareas && tareas.map((t) => t[0] + t[1]).join(',')})`);
     const auditoriaTareas = sql(`SELECT count(*) FROM ia_auditoria WHERE caso_id = '${casoA}' AND resultado = 'ok' AND agente IN ('redactor','contraparte','juez') AND tarea_id IN (SELECT id FROM ia_tareas WHERE flujo_id = '${flujoId}')`);
     ok(!!auditoriaTareas && auditoriaTareas[0][0] === '6', 'las seis tareas pasaron por la cola y quedaron en la auditoría');
-    const huellas = sql(`SELECT count(*) FROM ia_auditoria WHERE caso_id = '${casoA}' AND agente IN ('redactor','contraparte','juez') AND huella_prompt IS NOT NULL AND prompt_version IN ('v1','v2','v3') AND tokens_entrada > 0`);
+    const huellas = sql(`SELECT count(*) FROM ia_auditoria WHERE caso_id = '${casoA}' AND agente IN ('redactor','contraparte','juez') AND huella_prompt IS NOT NULL AND prompt_version IN ('v1','v2','v3','v4') AND tokens_entrada > 0`);
     ok(!!huellas && huellas[0][0] === '6', 'cada tarea registró su huella, su versión de prompt y sus tokens');
     ok(sql(`SELECT count(*) FROM (SELECT 1 FROM ia_tareas WHERE flujo_id = '${flujoId}' GROUP BY agente, flujo_vuelta HAVING count(*) > 1) x`)?.[0]?.[0] === '0', 'ningún paso se encoló dos veces');
     const duplicada = sql(`INSERT INTO ia_tareas (caso_id, agente, documento_ids, estado, prompt_version, flujo_id, flujo_vuelta) VALUES ('${casoA}', 'juez', '[]', 'fallida', 'v1', '${flujoId}', 0) RETURNING id`);
@@ -481,6 +481,23 @@ ejecutar(async (admin, creados) => {
       console.log('⚠️  Sin dist/: no se ejecutó validarDocxZip sobre el Word forense.');
     }
 
+    console.log('\n--- Escritos internos: dictamen y requisitos ---');
+    for (const t of ['dictamen', 'informe_cliente', 'conciliacion', 'estrategia_probatoria']) {
+      r = await request('GET', `/agente/casos/${casoA}/requisitos?tipoEscrito=${t}`, null, a.token);
+      ok(r.status === 200 && r.data.tipoEscrito === t, `requisitos acepta el tipo ${t} (${r.status})`);
+    }
+    esperar(await request('GET', `/agente/casos/${casoA}/requisitos?tipoEscrito=inventado`, null, a.token), 400, 'requisitos rechaza un tipo desconocido');
+    r = await request('POST', rutaRed, { tipoEscrito: 'dictamen', documentoIds: [docA] }, a.token);
+    esperar(r, 202, 'se crea un flujo de dictamen');
+    if (r.data && r.data.id) {
+      const fd = await esperarFlujo(casoA, r.data.id, a.token);
+      ok(!!fd && fd.estado === 'completado' && !!fd.borradorId, 'el flujo de dictamen termina con borrador');
+      d = fd && fd.borradorId ? await descargar(`/casos/${casoA}/borradores/${fd.borradorId}/docx?formato=forense`, a.token) : { status: 0 };
+      const zd = d.status === 200 ? leerZipSeguro(d.buffer) : null;
+      const xd = zd ? zd.partes['word/document.xml'].toString('utf8') : '';
+      ok(!!zd && !xd.includes('SEÑOR JUEZ') && !xd.includes('POR TANTO:') && !xd.includes('NUREJ'), 'el dictamen sale como documento interno (sin encabezado judicial ni POR TANTO)');
+    }
+
     sql(`UPDATE ia_borradores SET contenido_editado = repeat('a', 300001) WHERE id = '${v5.id}'`);
     d = await descargar(`/casos/${casoA}/borradores/${v5.id}/docx`, a.token);
     ok(d.status === 413 && d.buffer.toString('utf8').includes('texto_demasiado_largo'), `un texto que supera el máximo no se trunca: 413 texto_demasiado_largo (obtenido ${d.status})`);
@@ -504,7 +521,7 @@ ejecutar(async (admin, creados) => {
     ok(!!audTodo && contieneReal(audTodo.join(' ')).length === 0 && !audTodo.join(' ').includes(MARCADOR), 'ia_auditoria no guarda contenido ni datos reales');
 
     console.log('\n--- contenido_editado nunca llega a la IA ---');
-    const permitidos = ['entities/ia-borrador.entity.ts', 'modules/redaccion/borradores.service.ts', 'modules/redaccion/dto/redaccion.dto.ts'];
+    const permitidos = ['entities/ia-borrador.entity.ts', 'modules/redaccion/borradores.service.ts', 'modules/redaccion/dto/redaccion.dto.ts', 'modules/revisiones/revisiones.service.ts'];
     const raiz = path.resolve(__dirname, '..', 'src');
     const menciones = archivosTs(raiz)
       .filter((f) => /contenido_?editado/i.test(fs.readFileSync(f, 'utf8')))
@@ -552,6 +569,8 @@ ejecutar(async (admin, creados) => {
     }
 
     console.log('\n--- Flujo fallido (proveedor) ---');
+    // Los prompts más largos (v4) y los flujos de esta prueba agotan el tope diario del usuario de prueba: se reinicia su consumo.
+    sql(`UPDATE ia_auditoria SET tokens_entrada = 0, tokens_salida = 0 WHERE usuario_id = '${a.usuarioId}'`);
     r = await enviarConEscenario('POST', rutaRed, cuerpoOk, a.token, 'fallo');
     esperar(r, 202, 'A crea un flujo con el escenario fallo');
     if (r.data && r.data.id) {

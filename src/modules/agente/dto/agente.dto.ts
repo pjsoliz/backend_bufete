@@ -23,7 +23,7 @@ export const MAX_TEXTO_MENSAJE = 4000;
 /** Cota de sanidad del cuerpo (más allá es 400); entre 4000 y esta cota la respuesta es 413. */
 export const MAX_TEXTO_MENSAJE_COTA = 40_000;
 export const TITULO_POR_DEFECTO = "Nueva conversación";
-export const TIPOS_VINCULO = ["analisis", "flujo", "borrador", "admision"] as const;
+export const TIPOS_VINCULO = ["analisis", "flujo", "borrador", "admision", "revision"] as const;
 
 export class CrearConversacionDto {
   @IsOptional()
@@ -136,7 +136,13 @@ export interface MensajeVista {
   /** Solo en los mensajes del abogado (rehidratado); null en los demás. */
   texto: string | null;
   respuesta: RespuestaVista | null;
+  /** Todas las citas del mensaje con su verificación. */
   citas: CitaVerificada[];
+  /**
+   * Las citas `no_verificada` o `derogada`: el texto de la respuesta no debe tomarse como fundamento de ellas; el front las
+   * lista aparte como «A comprobar».
+   */
+  citasACuidar: CitaVerificada[];
   referencia: { tipo: TipoReferencia; id: string; estado: string } | null;
   advertencias: string[];
 }

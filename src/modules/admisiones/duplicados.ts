@@ -3,13 +3,15 @@
  * usuario: quien llama pasa únicamente esos). Funciones puras, sin acceso a la base.
  */
 
-export type MotivoDuplicado = "telefono" | "correo" | "nombre";
+export type MotivoDuplicado = "ci" | "telefono" | "correo" | "nombre";
 
 export interface ClienteCandidato {
   id: string;
   nombreCompleto: string;
   telefono: string | null;
   email: string | null;
+  /** CI del cliente registrado (opcional). */
+  ci?: string | null;
 }
 
 export interface Duplicado extends ClienteCandidato {
@@ -29,6 +31,12 @@ export function normalizarTelefono(valor: string | null | undefined): string | n
   const digitos = (valor ?? "").replace(/\D/g, "");
   if (digitos.length < DIGITOS_MIN_TELEFONO) return null;
   return digitos.slice(-DIGITOS_COMPARADOS);
+}
+
+/** CI sin separadores ni mayúsculas (`1234567-1A` = `12345671a`); null si trae menos de 5 caracteres. */
+export function normalizarCi(valor: string | null | undefined): string | null {
+  const ci = (valor ?? "").toLowerCase().replace(/[^0-9a-z]/g, "");
+  return ci.length >= 5 ? ci : null;
 }
 
 export function normalizarCorreo(valor: string | null | undefined): string | null {
@@ -55,18 +63,20 @@ export function nombresParecidos(a: string, b: string): boolean {
   return [...corto].every((p) => largo.has(p));
 }
 
-const PRIORIDAD: Record<MotivoDuplicado, number> = { telefono: 0, correo: 1, nombre: 2 };
+const PRIORIDAD: Record<MotivoDuplicado, number> = { ci: 0, telefono: 1, correo: 2, nombre: 3 };
 
 export function buscarDuplicados(
-  propuesto: { nombreCompleto: string; telefono: string | null; email: string | null },
+  propuesto: { nombreCompleto: string; telefono: string | null; email: string | null; ci?: string | null },
   clientes: readonly ClienteCandidato[],
 ): Duplicado[] {
+  const ci = normalizarCi(propuesto.ci);
   const telefono = normalizarTelefono(propuesto.telefono);
   const correo = normalizarCorreo(propuesto.email);
   const encontrados: Duplicado[] = [];
   for (const c of clientes) {
     let motivo: MotivoDuplicado | null = null;
-    if (telefono && normalizarTelefono(c.telefono) === telefono) motivo = "telefono";
+    if (ci && normalizarCi(c.ci) === ci) motivo = "ci";
+    else if (telefono && normalizarTelefono(c.telefono) === telefono) motivo = "telefono";
     else if (correo && normalizarCorreo(c.email) === correo) motivo = "correo";
     else if (nombresParecidos(propuesto.nombreCompleto, c.nombreCompleto)) motivo = "nombre";
     if (motivo) {

@@ -3,7 +3,7 @@ import { CitaVerificada } from "./ia-borrador.entity";
 
 export type RolMensaje = "abogado" | "asistente" | "accion";
 export type EstadoMensaje = "listo" | "procesando" | "fallido";
-export type TipoReferencia = "analisis" | "flujo" | "borrador" | "admision";
+export type TipoReferencia = "analisis" | "flujo" | "borrador" | "admision" | "revision";
 
 /**
  * Mensaje de una conversación. Todo es texto ANÓNIMO: del abogado solo se guarda `textoAnonimo` (el original no se

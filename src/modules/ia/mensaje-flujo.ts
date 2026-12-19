@@ -4,6 +4,7 @@ import {
   ArticuloRecuperado,
   ContextoAnalisis,
   ContextoFlujo,
+  ContextoRevision,
   textoDeBorrador,
   textoDeEvaluacion,
   textoDeInforme,
@@ -117,6 +118,31 @@ export function mensajeUsuarioAnalisis(p: {
     ? p.ctx.tipoProceso.replace(INVISIBLES, "").replace(/[<＜>＞]/g, "").replace(/\s+/g, " ").trim().slice(0, 100) || "no consta"
     : "no consta";
   return `${p.instruccion}\nTipo de proceso: ${proceso}\n\n${bloques.join("\n\n")}`;
+}
+
+/**
+ * Mensaje de usuario de la tarea del revisor crítico (Fase 10): la instrucción, el origen y el tipo de escrito (públicos),
+ * el tipo de proceso del catálogo y los bloques de datos: el texto anonimizado (como `borrador` o como `documento`) y los
+ * artículos recuperados del corpus (públicos).
+ */
+export function mensajeUsuarioRevision(p: {
+  instruccion: string;
+  textoDocumento: string | null;
+  ctx: ContextoRevision;
+  sufijo: string;
+}): string {
+  const bloques: string[] = [];
+  if (p.ctx.origen === "borrador" && p.ctx.texto !== null) bloques.push(envolverBloque("borrador", p.ctx.texto, p.sufijo));
+  if (p.ctx.origen === "documento" && p.textoDocumento !== null) bloques.push(envolverBloque("documento", p.textoDocumento, p.sufijo));
+  if (p.ctx.articulos.length > 0) bloques.push(envolverBloque("articulos", textoDeArticulos(p.ctx), p.sufijo));
+  const limpio = (v: string | null): string =>
+    v ? v.replace(INVISIBLES, "").replace(/[<＜>＞]/g, "").replace(/\s+/g, " ").trim().slice(0, 100) || "no consta" : "no consta";
+  return [
+    p.instruccion,
+    `Origen: ${p.ctx.origen}`,
+    `Tipo de escrito: ${limpio(p.ctx.tipoEscrito)}`,
+    `Tipo de proceso: ${limpio(p.ctx.tipoProceso)}`,
+  ].join("\n") + `\n\n${bloques.join("\n\n")}`;
 }
 
 /** Etiquetas de datos que puede llevar la petición de una tarea de chat. */

@@ -16,6 +16,10 @@ const POR_TIPO: Record<TipoEscrito, string[]> = {
   memorial: ["memorial"],
   recurso: ["recurso"],
   otro: [],
+  dictamen: ["dictamen"],
+  informe_cliente: [],
+  conciliacion: ["conciliación"],
+  estrategia_probatoria: ["prueba"],
 };
 
 const VACIAS = new Set(

@@ -650,8 +650,8 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
   /* ------------------------------------------------------------------ */
 
   /**
-   * Registra en la conversación que el abogado lanzó una acción sugerida (análisis, flujo de redacción, borrador o
-   * admisión). La acción ya la ejecutó él por la ruta correspondiente: aquí solo queda el rastro. 404 si el recurso no
+   * Registra en la conversación que el abogado lanzó una acción sugerida (análisis, flujo de redacción, borrador,
+   * revisión crítica o admisión). La acción ya la ejecutó él por la ruta correspondiente: aquí solo queda el rastro. 404 si el recurso no
    * es del caso de la conversación (o de su abogado, en una admisión).
    */
   async vincular(conversacionId: string, dto: VincularDto, alcance: Alcance, usuarioId: string): Promise<MensajeVista> {
@@ -666,7 +666,12 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
       if (!conversacion.casoId) {
         throw new BadRequestException("Esta conversación no tiene caso: solo puede vincular una admisión");
       }
-      const tabla = { analisis: "ia_analisis", flujo: "ia_flujos", borrador: "ia_borradores" }[tipo];
+      const tabla = {
+        analisis: "ia_analisis",
+        flujo: "ia_flujos",
+        borrador: "ia_borradores",
+        revision: "ia_revisiones",
+      }[tipo];
       const filas: unknown[] = await this.dataSource.query(`SELECT 1 FROM ${tabla} WHERE id = $1 AND caso_id = $2`, [
         referenciaId,
         conversacion.casoId,
@@ -987,6 +992,7 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
       texto,
       respuesta,
       citas,
+      citasACuidar: citas.filter((c) => c.estado !== "verificada"),
       referencia:
         m.referenciaTipo && m.referenciaId
           ? { tipo: m.referenciaTipo, id: m.referenciaId, estado: await this.estadoDeReferencia(m.referenciaTipo, m.referenciaId) }
@@ -1001,6 +1007,7 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
       analisis: "SELECT estado FROM ia_analisis WHERE id = $1",
       flujo: "SELECT estado FROM ia_flujos WHERE id = $1",
       borrador: "SELECT estado FROM ia_borradores WHERE id = $1",
+      revision: "SELECT estado FROM ia_revisiones WHERE id = $1",
       admision: "SELECT CASE WHEN estado = 'admision' THEN 'pendiente' ELSE 'confirmada' END AS estado FROM casos WHERE id = $1",
     };
     const filas: { estado: string }[] = await this.dataSource.query(consulta[tipo], [id]);

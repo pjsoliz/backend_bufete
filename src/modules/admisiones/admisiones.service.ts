@@ -54,7 +54,7 @@ import {
   TareaAdmisionResumen,
 } from "./dto/admision.dto";
 import { parsearFechaMencionada, sugerirFechaCita } from "./cita-sugerida";
-import { ClienteCandidato, buscarDuplicados, normalizarCorreo, normalizarTelefono, palabrasDeNombre } from "./duplicados";
+import { ClienteCandidato, buscarDuplicados, normalizarCi, normalizarCorreo, normalizarTelefono, palabrasDeNombre } from "./duplicados";
 import { sugerirCatalogos } from "./sugerir-catalogos";
 
 /** Aviso cuando algún dato de la propuesta no pudo recuperarse del documento original. */
@@ -639,11 +639,17 @@ export class AdmisionesService {
    * 3 letras o más (una coincidencia real comparte al menos dos palabras del nombre).
    */
   private async candidatosDuplicados(
-    cliente: { nombreCompleto: string; telefono: string | null; email: string | null },
+    cliente: { nombreCompleto: string; telefono: string | null; email: string | null; ci?: string | null },
     abogadoId: string,
   ): Promise<ClienteCandidato[]> {
     const condiciones: string[] = [];
     const parametros: Record<string, string> = { abogadoId };
+    // El agente de admisión aún no extrae la CI; si la propuesta la trae, un cliente con la misma CI es el duplicado más claro.
+    const ci = normalizarCi(cliente.ci);
+    if (ci) {
+      condiciones.push("lower(regexp_replace(COALESCE(c.ci, ''), '[^0-9a-zA-Z]', '', 'g')) = :ci");
+      parametros.ci = ci;
+    }
     const telefono = normalizarTelefono(cliente.telefono);
     if (telefono) {
       condiciones.push("right(regexp_replace(COALESCE(c.telefono, ''), '\\D', '', 'g'), 8) = :telefono");
@@ -662,7 +668,7 @@ export class AdmisionesService {
     if (condiciones.length === 0) return [];
     const filas = await this.clientes
       .createQueryBuilder("c")
-      .select(["c.id", "c.nombreCompleto", "c.telefono", "c.email"])
+      .select(["c.id", "c.nombreCompleto", "c.telefono", "c.email", "c.ci"])
       .where("c.abogado_id = :abogadoId")
       .andWhere(`(${condiciones.join(" OR ")})`)
       .setParameters(parametros)
@@ -673,6 +679,7 @@ export class AdmisionesService {
       nombreCompleto: c.nombreCompleto,
       telefono: c.telefono ?? null,
       email: c.email ?? null,
+      ci: c.ci ?? null,
     }));
   }
 }

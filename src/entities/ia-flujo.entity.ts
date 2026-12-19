@@ -1,6 +1,15 @@
 import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, UpdateDateColumn } from "typeorm";
 
-export type TipoEscrito = "demanda" | "contestacion" | "memorial" | "recurso" | "otro";
+export type TipoEscrito =
+  | "demanda"
+  | "contestacion"
+  | "memorial"
+  | "recurso"
+  | "otro"
+  | "dictamen"
+  | "informe_cliente"
+  | "conciliacion"
+  | "estrategia_probatoria";
 export type EstadoFlujo = "en_curso" | "completado" | "fallido";
 export type PasoFlujo = "redactor" | "contraparte" | "juez";
 
@@ -16,7 +25,7 @@ export class IaFlujo {
   @Column({ type: "uuid", name: "caso_id" })
   casoId: string;
 
-  @Column({ type: "varchar", length: 20, name: "tipo_escrito" })
+  @Column({ type: "varchar", length: 30, name: "tipo_escrito" })
   tipoEscrito: TipoEscrito;
 
   @Column({ type: "jsonb", name: "documento_ids", default: () => "'[]'" })

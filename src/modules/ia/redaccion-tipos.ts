@@ -73,7 +73,20 @@ export interface ContextoFlujo {
   analisis?: string | null;
 }
 
-export const TIPOS_ESCRITO = ["demanda", "contestacion", "memorial", "recurso", "otro"] as const;
+/** Escritos dirigidos al juez (llevan suma, destinatario, NUREJ, «por tanto», otrosíes y firma en el Word forense). */
+export const TIPOS_ESCRITO_JUDICIALES = ["demanda", "contestacion", "memorial", "recurso", "otro"] as const;
+/**
+ * Documentos de trabajo (Fase 10): dictamen jurídico interno, informe de viabilidad para el cliente, propuesta de
+ * conciliación y estrategia probatoria. No van dirigidos al juez: el Word forense los saca como documento interno y no
+ * exigen NUREJ.
+ */
+export const TIPOS_ESCRITO_INTERNOS = ["dictamen", "informe_cliente", "conciliacion", "estrategia_probatoria"] as const;
+export const TIPOS_ESCRITO = [...TIPOS_ESCRITO_JUDICIALES, ...TIPOS_ESCRITO_INTERNOS] as const;
+
+/** ¿El escrito va dirigido al juez? Los de trabajo (dictamen, informe, conciliación, estrategia) no. */
+export function esEscritoJudicial(tipo: string): boolean {
+  return (TIPOS_ESCRITO_JUDICIALES as readonly string[]).includes(tipo);
+}
 export const MAX_VUELTAS = 2;
 
 function lista(titulo: string, items: string[]): string {
@@ -179,5 +192,75 @@ export function textoDeAnalisis(a: SalidaAnalista): string {
     ...p.juez.riesgos,
     ...a.respuestaSugerida.puntosClave,
   );
+  return partes.join("\n");
+}
+
+/* ---------------------------------------------------------------------------------------------------------------
+ * Revisión crítica (Fase 10). Todo lo que viene del agente `revisor_critico` es texto ANÓNIMO.
+ * ------------------------------------------------------------------------------------------------------------- */
+
+export const REVISORES = ["catedratico", "abogado_contrario", "juez"] as const;
+export const SEVERIDADES = ["rojo", "amarillo", "verde"] as const;
+
+export type Revisor = (typeof REVISORES)[number];
+export type Severidad = (typeof SEVERIDADES)[number];
+
+export interface HallazgoRevision {
+  descripcion: string;
+  /** Revisores que lo señalan: rojo = los tres (o un error grave); amarillo = algunos; verde = forma o coherencia. */
+  revisores: Revisor[];
+  severidad: Severidad;
+  /** Fragmento del texto revisado al que se refiere (opcional). */
+  fragmento?: string;
+  sugerencia: string;
+}
+
+/** Salida del agente `revisor_critico`: tres revisores independientes y un coordinador que reúne y clasifica. */
+export interface SalidaRevisor {
+  resumen: string;
+  hallazgos: HallazgoRevision[];
+  fortalezas: string[];
+  veredicto: string;
+}
+
+/**
+ * Entrada anónima de la tarea del revisor, guardada en `ia_tareas.contexto`. Con `origen` `documento` el texto viaja
+ * como documento de la tarea (pasa la guardia); con `borrador` va aquí, ya anónimo.
+ */
+export interface ContextoRevision {
+  tipo: "revision";
+  origen: "borrador" | "documento";
+  /** Tipo de escrito del borrador (público); null si el origen es un documento. */
+  tipoEscrito: string | null;
+  /** Nombre del tipo de caso del catálogo (público). */
+  tipoProceso: string | null;
+  /** Texto ANÓNIMO del borrador a revisar; null si el origen es un documento. */
+  texto: string | null;
+  /** Artículos del corpus (públicos) relacionados con el texto. */
+  articulos: ArticuloRecuperado[];
+  /** Citas «Art. N de la Ley N» que ya traía el texto revisado (se verifican al terminar). */
+  citasDelTexto: CitaDeclarada[];
+  /** Borrador sin editar: seudónimos enviados en el flujo de redacción original (los únicos que se rehidratan). */
+  seudonimosOrigen?: string[];
+}
+
+export function esContextoRevision(v: unknown): v is ContextoRevision {
+  if (v === null || typeof v !== "object") return false;
+  const o = v as Record<string, unknown>;
+  return (
+    o.tipo === "revision" &&
+    (o.origen === "borrador" || o.origen === "documento") &&
+    Array.isArray(o.articulos) &&
+    Array.isArray(o.citasDelTexto) &&
+    (o.texto === null || typeof o.texto === "string") &&
+    (o.tipoEscrito === null || typeof o.tipoEscrito === "string") &&
+    (o.tipoProceso === null || typeof o.tipoProceso === "string")
+  );
+}
+
+/** Todos los textos de una revisión, para buscar citas «Art. N de la Ley N» dentro del texto. */
+export function textoDeRevision(r: SalidaRevisor): string {
+  const partes: string[] = [r.resumen, r.veredicto, ...r.fortalezas];
+  for (const h of r.hallazgos) partes.push(h.descripcion, h.fragmento ?? "", h.sugerencia);
   return partes.join("\n");
 }

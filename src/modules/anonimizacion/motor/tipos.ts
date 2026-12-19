@@ -75,6 +75,8 @@ export interface EntradaMotor {
   documentoId?: string;
   /** Nombres completos que el sistema ya conoce del caso (cliente, abogado). */
   nombresConocidos: string[];
+  /** CI (cédulas) de los clientes del caso: datos personales conocidos que se ocultan aunque no lleven «C.I.» delante. */
+  cisConocidos?: string[];
   mapa: MapaSeudonimos;
   ajustes?: Ajustes;
 }
@@ -109,6 +111,7 @@ export interface Contexto {
   /** 1 donde hay un topónimo (Santa Cruz, La Paz...) que no debe leerse como nombre. */
   bloqueado: Uint8Array;
   nombresConocidos: string[];
+  cisConocidos: string[];
   documentoId?: string;
 }
 

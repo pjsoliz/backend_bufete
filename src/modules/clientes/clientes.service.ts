@@ -12,11 +12,34 @@ import { Abogado } from "../../entities/abogado.entity";
 import { Cliente } from "../../entities/cliente.entity";
 import { Caso } from "../../entities/caso.entity";
 import { borrarArchivosDeCasos } from "../../common/utils/almacenamiento-documentos";
+import { getFechaHoraBolivia } from "../citas/citas.constants";
+import { esFechaReal } from "../citas/citas.service";
 import { CreateClienteDto, UpdateClienteDto } from "./dto/cliente.dto";
 import {
   asegurarSinPendientes,
   reasignarPendientes,
 } from "./reasignar-pendientes";
+
+export const FILTROS_ESTADO_CLIENTE = ["activos", "inactivos", "todos"] as const;
+export type FiltroEstadoCliente = (typeof FILTROS_ESTADO_CLIENTE)[number];
+
+/** Cliente de la lista con su actividad (para ordenar y filtrar Activos/Inactivos). */
+export type ClienteConActividad = Cliente & {
+  /** Casos del cliente que no están cerrados ni archivados. */
+  casosActivos: number;
+  /** Tiene un caso abierto o una cita pendiente o confirmada de hoy en adelante. */
+  activo: boolean;
+  /** Lo más reciente entre el propio cliente, sus casos, actuaciones y citas (ISO); null si no hay. */
+  ultimaActividad: string | null;
+};
+
+/** La fecha de nacimiento debe existir en el calendario, no ser futura ni anterior a 1900. */
+function validarFechaNacimiento(fecha: string | null | undefined): void {
+  if (fecha === null || fecha === undefined) return;
+  if (!esFechaReal(fecha) || fecha < "1900-01-01" || fecha > getFechaHoraBolivia().hoyStr) {
+    throw new BadRequestException("La fecha de nacimiento no es válida (no puede ser futura)");
+  }
+}
 
 @Injectable()
 export class ClientesService {
@@ -28,6 +51,7 @@ export class ClientesService {
   ) {}
 
   async create(dto: CreateClienteDto, alcance: Alcance): Promise<Cliente> {
+    validarFechaNacimiento(dto.fechaNacimiento);
     const abogadoId = alcance ?? dto.abogadoId ?? null;
     if (!alcance && abogadoId) {
       await this.asegurarAbogado(abogadoId);
@@ -37,7 +61,61 @@ export class ClientesService {
     );
   }
 
-  findAll(alcance: Alcance, busqueda?: string): Promise<Cliente[]> {
+  /**
+   * Lista de clientes con `casosActivos` y `ultimaActividad`. Activo = tiene un caso no cerrado ni archivado o una cita
+   * pendiente o confirmada de hoy en adelante. Orden: activos primero y, dentro de cada grupo, la actividad más reciente
+   * primero. `estado`: `activos`, `inactivos` o `todos` (por defecto). El abogado solo cuenta sus propios casos y citas.
+   */
+  async findAll(alcance: Alcance, busqueda?: string, estado: FiltroEstadoCliente = "todos"): Promise<ClienteConActividad[]> {
+    if (!(FILTROS_ESTADO_CLIENTE as readonly string[]).includes(estado)) {
+      throw new BadRequestException("El estado debe ser: activos, inactivos o todos");
+    }
+    const clientes = await this.buscar(alcance, busqueda);
+    if (clientes.length === 0) return [];
+    const { hoyStr, horaStr } = getFechaHoraBolivia();
+    const filas: { id: string; casosActivos: number; citaFutura: boolean; ultimaActividad: Date | null }[] =
+      await this.clienteRepository.query(
+        `SELECT c.id,
+                (SELECT count(*)::int FROM casos k WHERE k.cliente_id = c.id AND k.estado NOT IN ('cerrado', 'archivado', 'admision')
+                    AND ($2::uuid IS NULL OR k.abogado_id = $2)) AS "casosActivos",
+                EXISTS (SELECT 1 FROM citas t WHERE t.cliente_id = c.id AND t.estado IN ('pendiente', 'confirmada')
+                    AND (t.fecha > $3::date OR (t.fecha = $3::date AND t.hora >= $4::time))
+                    AND ($2::uuid IS NULL OR t.abogado_id = $2)) AS "citaFutura",
+                GREATEST(
+                  c.updated_at,
+                  (SELECT max(k.updated_at) FROM casos k WHERE k.cliente_id = c.id AND ($2::uuid IS NULL OR k.abogado_id = $2)),
+                  (SELECT max(a.created_at) FROM caso_actuaciones a JOIN casos k ON k.id = a.caso_id
+                    WHERE k.cliente_id = c.id AND ($2::uuid IS NULL OR k.abogado_id = $2)),
+                  (SELECT max(t.updated_at) FROM citas t WHERE t.cliente_id = c.id AND ($2::uuid IS NULL OR t.abogado_id = $2))
+                ) AS "ultimaActividad"
+           FROM clientes c WHERE c.id = ANY($1::uuid[])`,
+        [clientes.map((c) => c.id), alcance ?? null, hoyStr, horaStr],
+      );
+    const actividad = new Map(filas.map((f) => [f.id, f]));
+    const lista = clientes.map((c) => {
+      const a = actividad.get(c.id);
+      const casosActivos = a?.casosActivos ?? 0;
+      return {
+        activo: casosActivos > 0 || a?.citaFutura === true,
+        cliente: Object.assign(c, {
+          activo: casosActivos > 0 || a?.citaFutura === true,
+          casosActivos,
+          ultimaActividad: a?.ultimaActividad ? new Date(a.ultimaActividad).toISOString() : null,
+        }) as ClienteConActividad,
+      };
+    });
+    return lista
+      .filter((x) => estado === "todos" || (estado === "activos") === x.activo)
+      .sort(
+        (x, y) =>
+          Number(y.activo) - Number(x.activo) ||
+          (y.cliente.ultimaActividad ?? "").localeCompare(x.cliente.ultimaActividad ?? "") ||
+          x.cliente.nombreCompleto.localeCompare(y.cliente.nombreCompleto, "es"),
+      )
+      .map((x) => x.cliente);
+  }
+
+  private buscar(alcance: Alcance, busqueda?: string): Promise<Cliente[]> {
     const base: FindOptionsWhere<Cliente> = alcance
       ? { abogadoId: alcance }
       : {};
@@ -48,6 +126,7 @@ export class ClientesService {
             { ...base, nombreCompleto: patron },
             { ...base, email: patron },
             { ...base, telefono: patron },
+            { ...base, ci: patron },
           ]
         : base;
     return this.clienteRepository.find({
@@ -58,10 +137,14 @@ export class ClientesService {
 
   /** Un cliente ajeno responde 404 para no revelar que existe. */
   async findOne(id: string, alcance: Alcance): Promise<Cliente> {
-    const cliente = await this.clienteRepository.findOne({
-      where: alcance ? { id, abogadoId: alcance } : { id },
-      relations: ["citas"],
-    });
+    // `notas` es `select: false` (no sale cuando el cliente viaja dentro de otra respuesta): aquí se pide a propósito.
+    const consulta = this.clienteRepository
+      .createQueryBuilder("c")
+      .addSelect("c.notas")
+      .leftJoinAndSelect("c.citas", "cita")
+      .where("c.id = :id", { id });
+    if (alcance) consulta.andWhere("c.abogadoId = :alcance", { alcance });
+    const cliente = await consulta.getOne();
     if (!cliente) {
       throw new NotFoundException(`Cliente con ID ${id} no encontrado`);
     }
@@ -76,6 +159,7 @@ export class ClientesService {
     dto: UpdateClienteDto,
     alcance: Alcance,
   ): Promise<Cliente> {
+    validarFechaNacimiento(dto.fechaNacimiento);
     const actual = await this.findOne(id, alcance);
     let nuevoAbogadoId: string | null = null;
     if (dto.abogadoId !== undefined) {

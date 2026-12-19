@@ -3,8 +3,40 @@
  * «bloquea» impide abrir el formulario de redacción; lo que «avisa» solo se muestra.
  */
 
-export const TIPOS_ESCRITO_REQUISITOS = ["demanda", "contestacion", "memorial", "recurso", "otro"] as const;
+import { TIPOS_ESCRITO } from "../ia/redaccion-tipos";
+
+export const TIPOS_ESCRITO_REQUISITOS = TIPOS_ESCRITO;
 export type TipoEscritoRequisitos = (typeof TIPOS_ESCRITO_REQUISITOS)[number];
+
+type Exigencia = GravedadRequisito | null;
+
+/**
+ * Qué exige cada tipo de escrito del juzgado y del NUREJ (número de causa). Los escritos al juez los exigen (la demanda no
+ * tiene aún número de causa); la conciliación y la estrategia probatoria solo los avisan; el dictamen y el informe para el
+ * cliente son documentos internos y no los piden.
+ */
+const EXIGENCIA_JUZGADO: Record<TipoEscritoRequisitos, Exigencia> = {
+  demanda: "bloquea",
+  contestacion: "bloquea",
+  memorial: "bloquea",
+  recurso: "bloquea",
+  otro: "bloquea",
+  dictamen: null,
+  informe_cliente: null,
+  conciliacion: "aviso",
+  estrategia_probatoria: "aviso",
+};
+const EXIGENCIA_NUREJ: Record<TipoEscritoRequisitos, Exigencia> = {
+  demanda: null,
+  contestacion: "bloquea",
+  memorial: "bloquea",
+  recurso: "bloquea",
+  otro: "bloquea",
+  dictamen: null,
+  informe_cliente: null,
+  conciliacion: "aviso",
+  estrategia_probatoria: "aviso",
+};
 
 export type GravedadRequisito = "bloquea" | "aviso";
 
@@ -45,12 +77,14 @@ export function evaluarRequisitos(tipoEscrito: TipoEscritoRequisitos, d: DatosRe
   const revisados = d.documentos.filter((x) => x.revisado);
   const sinRevisar = d.documentos.length - revisados.length;
 
-  if (vacio(d.juzgado)) {
-    faltantes.push({ campo: "juzgado", mensaje: "Falta el juzgado del caso: indícalo en los datos del caso", gravedad: "bloquea" });
+  const juzgado = EXIGENCIA_JUZGADO[tipoEscrito];
+  if (juzgado && vacio(d.juzgado)) {
+    faltantes.push({ campo: "juzgado", mensaje: "Falta el juzgado del caso: indícalo en los datos del caso", gravedad: juzgado });
   }
   // La demanda inicia el proceso: aún no tiene número de causa.
-  if (tipoEscrito !== "demanda" && vacio(d.nurej)) {
-    faltantes.push({ campo: "nurej", mensaje: "Falta el NUREJ (número de causa) del caso", gravedad: "bloquea" });
+  const nurej = EXIGENCIA_NUREJ[tipoEscrito];
+  if (nurej && vacio(d.nurej)) {
+    faltantes.push({ campo: "nurej", mensaje: "Falta el NUREJ (número de causa) del caso", gravedad: nurej });
   }
   if (!d.clienteId) {
     faltantes.push({ campo: "cliente", mensaje: "El caso no tiene cliente", gravedad: "bloquea" });

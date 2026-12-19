@@ -33,6 +33,35 @@ export class Cliente {
   })
   userIdPlataforma: string;
 
+  /** Cédula de identidad (dato personal: el motor de anonimización y el escáner la conocen). */
+  @Column({ type: "varchar", length: 20, nullable: true })
+  ci: string | null;
+
+  /** Extensión de la CI: LP, CB, SC, OR, PT, CH, TJ, BE o PD. */
+  @Column({ type: "varchar", length: 5, name: "ci_extension", nullable: true })
+  ciExtension: string | null;
+
+  @Column({ type: "varchar", length: 255, nullable: true })
+  direccion: string | null;
+
+  /** `YYYY-MM-DD`. */
+  @Column({ type: "date", name: "fecha_nacimiento", nullable: true })
+  fechaNacimiento: string | null;
+
+  /** soltero, casado, divorciado, viudo o union_libre. */
+  @Column({ type: "varchar", length: 20, name: "estado_civil", nullable: true })
+  estadoCivil: string | null;
+
+  @Column({ type: "varchar", length: 100, nullable: true })
+  ocupacion: string | null;
+
+  /**
+   * Notas internas: solo las ve el abogado responsable (y el admin). `select: false`: no salen cuando el cliente viaja
+   * dentro de otra respuesta (citas, casos); `ClientesService` las pide a propósito.
+   */
+  @Column({ type: "text", nullable: true, select: false })
+  notas: string | null;
+
   /** Abogado responsable: solo él (y el admin) ven al cliente. */
   @Column({ type: "uuid", name: "abogado_id", nullable: true })
   abogadoId: string | null;

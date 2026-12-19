@@ -1,34 +1,106 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["respuesta", "citas", "fuentesNoVerificables", "faltantes", "accionSugerida", "confianza"],
+  "required": [
+    "respuesta",
+    "citas",
+    "fuentesNoVerificables",
+    "faltantes",
+    "accionSugerida",
+    "confianza"
+  ],
   "properties": {
-    "respuesta": { "type": "string", "maxLength": 8000 },
+    "respuesta": {
+      "type": "string",
+      "maxLength": 8000
+    },
     "citas": {
       "type": "array",
       "maxItems": 40,
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["norma", "articulo"],
+        "required": [
+          "norma",
+          "articulo"
+        ],
         "properties": {
-          "norma": { "type": "string", "maxLength": 200 },
-          "articulo": { "type": "string", "maxLength": 30 }
+          "norma": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "articulo": {
+            "type": "string",
+            "maxLength": 30
+          }
         }
       }
     },
-    "fuentesNoVerificables": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 400 } },
-    "faltantes": { "type": "array", "maxItems": 10, "items": { "type": "string", "maxLength": 400 } },
+    "fuentesNoVerificables": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "maxLength": 400
+      }
+    },
+    "faltantes": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "string",
+        "maxLength": 400
+      }
+    },
     "accionSugerida": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["tipo", "puntosClave"],
+      "required": [
+        "tipo",
+        "puntosClave"
+      ],
       "properties": {
-        "tipo": { "type": "string", "enum": ["ninguna", "analizar_documento", "redactar", "admision"] },
-        "tipoEscrito": { "type": "string", "enum": ["demanda", "contestacion", "memorial", "recurso", "otro"] },
-        "puntosClave": { "type": "array", "maxItems": 8, "items": { "type": "string", "maxLength": 190 } }
+        "tipo": {
+          "type": "string",
+          "enum": [
+            "ninguna",
+            "analizar_documento",
+            "redactar",
+            "admision",
+            "revision_critica",
+            "dictamen",
+            "informe_cliente",
+            "estrategia_probatoria"
+          ]
+        },
+        "tipoEscrito": {
+          "type": "string",
+          "enum": [
+            "demanda",
+            "contestacion",
+            "memorial",
+            "recurso",
+            "otro",
+            "conciliacion"
+          ]
+        },
+        "puntosClave": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "maxLength": 190
+          }
+        }
       }
     },
-    "confianza": { "type": "string", "enum": ["baja", "media", "alta"] }
+    "confianza": {
+      "type": "string",
+      "enum": [
+        "baja",
+        "media",
+        "alta"
+      ]
+    }
   }
 }

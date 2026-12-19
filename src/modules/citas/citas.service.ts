@@ -5,7 +5,9 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { EntityManager, Repository } from "typeorm";
+import { EntityManager, Not, Repository } from "typeorm";
+import { ESTADO_ADMISION } from "../../common/utils/admision";
+import { Caso } from "../../entities/caso.entity";
 import { asegurarAbogadoActivo } from "../../common/utils/asegurar-abogado-activo";
 import {
   asegurarMismoResponsable,
@@ -46,9 +48,12 @@ export class CitasService {
       throw new BadRequestException("El abogado es requerido");
     }
     // Mismo candado por abogado y día que la admisión ampliada: dos altas simultáneas no toman la misma hora.
-    const id = await this.citaRepository.manager.transaction((em) =>
-      this.crearEnTransaccion(em, createCitaDto, abogadoId, alcance, null),
-    );
+    const id = await this.citaRepository.manager.transaction(async (em) => {
+      if (createCitaDto.casoId) {
+        await this.validarCasoDeCita(em, createCitaDto.casoId, createCitaDto.clienteId, abogadoId, alcance);
+      }
+      return this.crearEnTransaccion(em, createCitaDto, abogadoId, alcance, createCitaDto.casoId ?? null);
+    });
     return await this.findOne(id, alcance);
   }
 
@@ -256,6 +261,17 @@ export class CitasService {
       );
     }
 
+    if (updateCitaDto.casoId) {
+      // El caso debe ser del abogado que quedará con la cita y del cliente de la cita.
+      await this.validarCasoDeCita(
+        this.citaRepository.manager,
+        updateCitaDto.casoId,
+        cita.clienteId,
+        updateCitaDto.abogadoId || cita.abogadoId,
+        alcance,
+      );
+    }
+
     if (updateCitaDto.fecha || updateCitaDto.hora || updateCitaDto.abogadoId) {
       const abogadoId = updateCitaDto.abogadoId || cita.abogadoId;
       const fecha = updateCitaDto.fecha || cita.fecha;
@@ -269,8 +285,18 @@ export class CitasService {
       );
     }
 
+    // Si cambia el abogado y el caso ligado no es del nuevo abogado, la cita se desliga del caso.
+    let desligarCaso = false;
+    if (cambiaAbogado && cita.casoId && updateCitaDto.casoId === undefined) {
+      const caso = await this.citaRepository.manager
+        .getRepository(Caso)
+        .findOne({ where: { id: cita.casoId }, select: { id: true, abogadoId: true } });
+      desligarCaso = !caso || caso.abogadoId !== updateCitaDto.abogadoId;
+    }
+
     // update() y no save(): con las relaciones cargadas, save() ignora el cambio de ids
-    const cambios = soloDefinidos(updateCitaDto);
+    const cambios: Partial<Cita> = soloDefinidos(updateCitaDto);
+    if (desligarCaso) cambios.casoId = null;
     if (Object.keys(cambios).length > 0) {
       await this.citaRepository.update(id, cambios);
     }
@@ -407,6 +433,32 @@ export class CitasService {
 
     this.logger.warn(`Auto-canceladas ${ids.length} citas pendientes vencidas`);
     return { canceladas: ids.length };
+  }
+
+  /**
+   * El caso ligado a una cita: 404 si no existe, es una admisión o es de otro abogado (para un abogado); 400 si no es del
+   * mismo cliente o del mismo abogado que la cita.
+   */
+  private async validarCasoDeCita(
+    manager: EntityManager,
+    casoId: string,
+    clienteId: string,
+    abogadoId: string,
+    alcance: Alcance,
+  ): Promise<void> {
+    const caso = await manager.getRepository(Caso).findOne({
+      where: { id: casoId, estado: Not(ESTADO_ADMISION) },
+      select: { id: true, clienteId: true, abogadoId: true },
+    });
+    if (!caso || (alcance && caso.abogadoId !== alcance)) {
+      throw new NotFoundException("Caso no encontrado");
+    }
+    if (caso.clienteId !== clienteId) {
+      throw new BadRequestException("El caso no es del cliente de la cita");
+    }
+    if (caso.abogadoId !== abogadoId) {
+      throw new BadRequestException("El caso no es del abogado de la cita");
+    }
   }
 
   private async asegurarClientePropio(

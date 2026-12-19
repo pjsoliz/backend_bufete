@@ -12,7 +12,7 @@ import { AuthUser } from "../../auth/auth.types";
 import { CurrentUser, Roles } from "../../auth/decorators/auth.decorators";
 import { alcanceDe } from "../../common/utils/alcance";
 import { Cliente } from "../../entities/cliente.entity";
-import { ClientesService } from "./clientes.service";
+import { ClienteConActividad, ClientesService, FiltroEstadoCliente } from "./clientes.service";
 import { CreateClienteDto, UpdateClienteDto } from "./dto/cliente.dto";
 
 @Controller("clientes")
@@ -32,8 +32,9 @@ export class ClientesController {
   findAll(
     @CurrentUser() user: AuthUser,
     @Query("busqueda") busqueda?: string,
-  ): Promise<Cliente[]> {
-    return this.clientesService.findAll(alcanceDe(user), busqueda);
+    @Query("estado") estado?: string,
+  ): Promise<ClienteConActividad[]> {
+    return this.clientesService.findAll(alcanceDe(user), busqueda, estado as FiltroEstadoCliente | undefined);
   }
 
   @Get(":id")

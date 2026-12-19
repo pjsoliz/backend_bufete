@@ -7,8 +7,28 @@ import { ArticuloRecuperado, CitaDeclarada } from "./redaccion-tipos";
 
 export const ESPECIALIDADES_CLAVES = ["familia"] as const;
 export const INTENCIONES = ["consulta", "analizar_documento", "redactar", "responder_documento", "admision"] as const;
-export const ACCIONES_SUGERIDAS = ["ninguna", "analizar_documento", "redactar", "admision"] as const;
-export const TIPOS_ESCRITO_CHAT = ["demanda", "contestacion", "memorial", "recurso", "otro"] as const;
+/**
+ * Acciones que el especialista puede sugerir (el abogado las lanza con un clic; la IA nunca ejecuta nada). Fase 10:
+ * `revision_critica`, `dictamen`, `informe_cliente` y `estrategia_probatoria` (chips del chat).
+ */
+export const ACCIONES_SUGERIDAS = [
+  "ninguna",
+  "analizar_documento",
+  "redactar",
+  "admision",
+  "revision_critica",
+  "dictamen",
+  "informe_cliente",
+  "estrategia_probatoria",
+] as const;
+export const TIPOS_ESCRITO_CHAT = [
+  "demanda",
+  "contestacion",
+  "memorial",
+  "recurso",
+  "otro",
+  "conciliacion",
+] as const;
 export const CONFIANZAS = ["baja", "media", "alta"] as const;
 
 export type AccionSugeridaTipo = (typeof ACCIONES_SUGERIDAS)[number];

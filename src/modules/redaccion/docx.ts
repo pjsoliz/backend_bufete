@@ -1,4 +1,5 @@
 import { deflateRawSync } from "node:zlib";
+import { esEscritoJudicial } from "../ia/redaccion-tipos";
 
 /**
  * Exportación a Word sin dependencias: un ZIP armado a mano (`zlib.deflateRawSync`, CRC32 propio y directorio
@@ -320,6 +321,8 @@ const RELS_DOCUMENTO_FORENSE =
  */
 export function construirDocxForense(escrito: string, datos: DatosForenses): Buffer {
   const a = analizarEscrito(escrito);
+  // Dictamen, informe para el cliente, conciliación y estrategia probatoria no van dirigidos al juez: sin encabezado judicial.
+  if (!esEscritoJudicial(datos.tipoEscrito)) return construirDocxInterno(a, datos);
   const partes: string[] = [];
 
   const suma = (a.suma || datos.suma?.trim() || (a.titulo ? `SOLICITA ${a.titulo}` : "SOLICITA [SUMA]")).toUpperCase();
@@ -356,7 +359,55 @@ export function construirDocxForense(escrito: string, datos: DatosForenses): Buf
   partes.push(parrafoForense([{ t: datos.abogado?.trim() || "[ABOGADO]", b: true }], "center"));
   partes.push(parrafoForense([{ t: "Abogado" }], "center"));
   partes.push(parrafoForense([{ t: "Matrícula: ________" }], "center"));
+  return empaquetarForense(partes);
+}
 
+/** Encabezado del petitorio de cada documento de trabajo. */
+const ENCABEZADO_PETITORIO_INTERNO: Record<string, string> = {
+  dictamen: "Recomendaciones",
+  informe_cliente: "Pasos siguientes",
+  conciliacion: "Puntos del acuerdo propuesto",
+  estrategia_probatoria: "Lista de comprobación",
+};
+
+const TITULO_INTERNO: Record<string, string> = {
+  dictamen: "DICTAMEN JURÍDICO",
+  informe_cliente: "INFORME DE VIABILIDAD",
+  conciliacion: "PROPUESTA DE CONCILIACIÓN",
+  estrategia_probatoria: "ESTRATEGIA PROBATORIA",
+};
+
+/**
+ * Word de un documento de trabajo (dictamen, informe para el cliente, propuesta de conciliación, estrategia probatoria):
+ * mismo estilo (fuente, márgenes, interlineado) pero SIN suma, destinatario judicial, NUREJ, «por tanto» ni otrosíes.
+ * Lleva título, aviso de borrador, cuerpo, la lista final, lugar y fecha y firma. Es un BORRADOR para el abogado.
+ */
+function construirDocxInterno(a: EscritoAnalizado, datos: DatosForenses): Buffer {
+  const partes: string[] = [];
+  const titulo = TITULO_INTERNO[datos.tipoEscrito] ?? (a.titulo ?? "DOCUMENTO").toUpperCase();
+  partes.push(parrafoForense([{ t: titulo, b: true }], "center"));
+  if (a.titulo && TITULO_INTERNO[datos.tipoEscrito]) partes.push(parrafoForense([{ t: a.titulo, b: true }], "center"));
+  partes.push(parrafoForense([{ t: "Documento de trabajo: borrador para revisión del abogado." }], "center"));
+  partes.push(parrafoVacio());
+  for (const c of a.cuerpo) {
+    partes.push(c.encabezado ? parrafoForense([{ t: c.texto, b: true }], "left") : parrafoForense([{ t: c.texto }], "both"));
+  }
+  if (a.petitorio.length > 0) {
+    partes.push(parrafoVacio());
+    partes.push(parrafoForense([{ t: ENCABEZADO_PETITORIO_INTERNO[datos.tipoEscrito] ?? "Puntos finales", b: true }], "left"));
+    a.petitorio.forEach((p, i) => partes.push(parrafoForense([{ t: `${i + 1}.- ${p}` }], "both")));
+  }
+  partes.push(parrafoVacio());
+  partes.push(parrafoForense([{ t: `[CIUDAD], ${fechaLarga(datos.fecha)}` }], "left"));
+  partes.push(parrafoVacio(), parrafoVacio());
+  partes.push(parrafoForense([{ t: "______________________________" }], "center"));
+  partes.push(parrafoForense([{ t: datos.abogado?.trim() || "[ABOGADO]", b: true }], "center"));
+  partes.push(parrafoForense([{ t: "Abogado" }], "center"));
+  return empaquetarForense(partes);
+}
+
+/** Arma el .docx con el estilo forense a partir de los párrafos ya construidos. */
+function empaquetarForense(partes: string[]): Buffer {
   const m = FORMATO_FORENSE.margenes;
   const documento =
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +

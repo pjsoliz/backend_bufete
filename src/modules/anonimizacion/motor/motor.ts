@@ -1,6 +1,7 @@
 import {
   detectarCausas,
   detectarCI,
+  detectarCIsConocidos,
   detectarCorreos,
   detectarAliasesDePersonas,
   detectarCuentas,
@@ -242,6 +243,7 @@ export function anonimizar(entrada: EntradaMotor): SalidaMotor {
     tn,
     bloqueado: marcarToponimos(tn),
     nombresConocidos: entrada.nombresConocidos,
+    cisConocidos: entrada.cisConocidos ?? [],
     documentoId: entrada.documentoId,
   };
   const noEsDato = new Set(mapa.noEsDato);
@@ -263,6 +265,7 @@ export function anonimizar(entrada: EntradaMotor): SalidaMotor {
   const primeros: Candidato[] = [
     ...detectarNombresConocidos(ctx),
     ...detectarCI(ctx),
+    ...detectarCIsConocidos(ctx),
     ...detectarNIT(ctx),
     ...detectarCorreos(ctx),
     ...detectarTelefonos(ctx),

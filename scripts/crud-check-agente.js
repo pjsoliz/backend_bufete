@@ -47,7 +47,7 @@ const hayReal = (texto) => {
   return VALORES_REALES.filter((v) => t.includes(v));
 };
 
-const CLAVES_MENSAJE = 'advertencias,citas,createdAt,errorCodigo,especialidad,estado,id,referencia,respuesta,rol,texto';
+const CLAVES_MENSAJE = 'advertencias,citas,citasACuidar,createdAt,errorCodigo,especialidad,estado,id,referencia,respuesta,rol,texto';
 const CLAVES_RESPUESTA = 'accionSugerida,confianza,faltantes,fuentesNoVerificables,texto';
 const CLAVES_CONVERSACION = 'casoId,especialidad,id,mensajes,titulo';
 const CLAVES_RESUMEN = 'casoCodigo,casoId,especialidad,id,procesando,titulo,ultimoMensajeEn';
@@ -171,6 +171,8 @@ ejecutar(async (admin, creados) => {
     ok(!!m1 && m1.citas.some((c) => c.estado === 'verificada'), 'una cita del corpus (Ley 603) sale verificada');
     ok(!!m1 && m1.citas.some((c) => c.estado === 'no_verificada' && /999/.test(c.cita)), 'el Art. 999 inventado sale no_verificada');
     ok(!!m1 && m1.advertencias.length >= 1, 'hay advertencia por la cita no verificada');
+    ok(!!m1 && m1.citasACuidar.length >= 1 && m1.citasACuidar.every((c) => c.estado !== 'verificada') && m1.citasACuidar.some((c) => /999/.test(c.cita)), 'citasACuidar lista solo las no verificadas (Art. 999)');
+    ok(!!m1 && !/Art\. 999/.test(m1.respuesta.texto), 'el texto del especialista no se apoya en la cita no verificada');
     ok(!!m1 && m1.respuesta.accionSugerida && typeof m1.respuesta.accionSugerida.tipo === 'string', 'accionSugerida presente');
     r = await request('GET', `/agente/conversaciones/${c1}`, null, a.token);
     ok(r.status === 200 && r.data.especialidad === 'familia' && r.data.mensajes.length === 2 && r.data.mensajes[0].rol === 'abogado', 'GET: la especialidad quedó fijada y hay dos mensajes en orden');
@@ -298,6 +300,8 @@ ejecutar(async (admin, creados) => {
     r = await request('POST', `/agente/conversaciones/${c3}/vinculos`, { tipo: 'flujo', referenciaId: flujo }, a.token);
     esperar(r, 201, 'A vincula el flujo');
     ok(r.data && claves(r.data) === CLAVES_MENSAJE && r.data.rol === 'accion' && r.data.referencia && r.data.referencia.tipo === 'flujo' && r.data.referencia.id === flujo && r.data.referencia.estado === 'en_curso', `mensaje de acción con su referencia (${r.data && JSON.stringify(r.data.referencia)})`);
+    const rev = sql(`INSERT INTO ia_revisiones (caso_id, borrador_id, documento_id, estado, creado_por) VALUES ('${casoA}', NULL, NULL, 'en_curso', '${a.usuarioId}') RETURNING id`);
+    ok(rev === null, 'una revisión sin origen no es válida (CHECK)');
     r = await request('GET', `/agente/conversaciones/${c3}`, null, a.token);
     ok(r.data && r.data.mensajes.some((m) => m.rol === 'accion'), 'el vínculo aparece en la conversación');
     sql(`DELETE FROM ia_flujos WHERE id = '${flujo}'`);

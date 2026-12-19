@@ -1,0 +1,76 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "resumen",
+    "hallazgos",
+    "fortalezas",
+    "veredicto"
+  ],
+  "properties": {
+    "resumen": {
+      "type": "string",
+      "maxLength": 3000
+    },
+    "hallazgos": {
+      "type": "array",
+      "maxItems": 40,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "descripcion",
+          "revisores",
+          "severidad",
+          "sugerencia"
+        ],
+        "properties": {
+          "descripcion": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "revisores": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "string",
+              "enum": [
+                "catedratico",
+                "abogado_contrario",
+                "juez"
+              ]
+            }
+          },
+          "severidad": {
+            "type": "string",
+            "enum": [
+              "rojo",
+              "amarillo",
+              "verde"
+            ]
+          },
+          "fragmento": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "sugerencia": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        }
+      }
+    },
+    "fortalezas": {
+      "type": "array",
+      "maxItems": 15,
+      "items": {
+        "type": "string",
+        "maxLength": 800
+      }
+    },
+    "veredicto": {
+      "type": "string",
+      "maxLength": 1500
+    }
+  }
+}

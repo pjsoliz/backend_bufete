@@ -74,6 +74,11 @@ export class CreateCitaDto {
   @IsUUID("4")
   @IsOptional()
   creadoPorUsuarioId?: string;
+
+  /** Caso al que se liga la cita: del mismo abogado y del mismo cliente (400 si no coincide; 404 si es ajeno). */
+  @IsUUID("4", { message: "El ID del caso debe ser un UUID válido" })
+  @IsOptional()
+  casoId?: string;
 }
 
 export class UpdateCitaDto {
@@ -124,6 +129,11 @@ export class UpdateCitaDto {
   @IsString()
   @IsOptional()
   telefonoContacto?: string;
+
+  /** Liga la cita a un caso del mismo abogado y cliente; `null` la desliga. */
+  @IsUUID("4", { message: "El ID del caso debe ser un UUID válido" })
+  @IsOptional()
+  casoId?: string | null;
 }
 
 export class UpdateEstadoCitaDto {

@@ -93,6 +93,27 @@ export function detectarCI(ctx: Contexto): Candidato[] {
   return salida;
 }
 
+/**
+ * CI de los clientes del caso (dato conocido): se busca el número solo (con separadores opcionales) y, si lo sigue, su
+ * extensión. Complementa a `detectarCI`, que exige «C.I.», un complemento o una extensión.
+ */
+export function detectarCIsConocidos(ctx: Contexto): Candidato[] {
+  const salida: Candidato[] = [];
+  for (const ci of ctx.cisConocidos) {
+    const digitos = numeroBaseCI(ci);
+    if (digitos.length < 5 || digitos.length > 12) continue;
+    const re = new RegExp(`${IZQ}${[...digitos].join("[ .-]?")}(?:\\s?-\\s?(?:\\d[a-z]|[a-z]\\d?))?(?:\\s?${DEPTO})?${DER}`, "gu");
+    for (const m of ctx.tn.matchAll(re)) salida.push(candidato(m.index, m.index + m[0].length, "CI", P.ci));
+  }
+  return salida;
+}
+
+/** Número base de una CI guardada: los dígitos antes del primer guion o letra («1234567-1B» da «1234567»). */
+export function numeroBaseCI(ci: string): string {
+  const m = /\d[\d .]*/.exec(ci);
+  return m ? m[0].replace(/\D/g, "") : "";
+}
+
 export function detectarNIT(ctx: Contexto): Candidato[] {
   const re = new RegExp(
     `${IZQ}nit(?:\\s{1,5}es)?\\s{0,5}(?:[:.]\\s{0,5})?(?:${NUM}\\s{0,5}(?:[:.]\\s{0,5})?)?(?<num>\\d[\\d-]{4,14}\\d)`,

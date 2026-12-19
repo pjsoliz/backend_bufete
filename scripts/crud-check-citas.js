@@ -5,6 +5,7 @@
  * Requiere catálogos cargados (scripts/seed-dev.js) y el backend corriendo.
  * Uso: node scripts/crud-check-citas.js
  */
+const { execFileSync } = require('child_process');
 const { request, ok, esperar, incluye, crearAbogado, ejecutar } = require('./lib/comun');
 
 /** Primer día hábil a partir de dentro de una semana (YYYY-MM-DD). */
@@ -127,4 +128,30 @@ ejecutar(async (admin, creados) => {
   esperar(await request('GET', base, null, b.token), 404, 'B no ve el historial de A');
   esperar(await request('PATCH', `${base}/estado`, { estado: 'pendiente' }, a.token), 400, 'A intenta reactivar una cita de un cliente que ya no es suyo');
   esperar(await request('PUT', ruta, { abogadoId: null }, admin), 400, 'no se puede dejar sin responsable con citas pendientes');
+
+  console.log('\n--- cita con caso que cambia de abogado ---');
+  r = await request('POST', '/clientes', { nombreCompleto: 'ZZ-CHECK cliente caso cita' }, a.token);
+  const clienteCaso = r.data && r.data.id;
+  if (clienteCaso) {
+    creados.clientes.push(clienteCaso);
+    r = await request('POST', '/casos', { titulo: 'ZZ-CHECK caso cita', clienteId: clienteCaso }, a.token);
+    const casoDeA = r.data && r.data.id;
+    r = await request('POST', '/citas', { ...nueva, clienteId: clienteCaso, hora: '15:00', casoId: casoDeA }, a.token);
+    const citaConCaso = r.data && r.data.id;
+    ok(r.status === 201 && r.data.casoId === casoDeA, `cita ligada a un caso de A (${r.status})`);
+    let simulado = true;
+    try {
+      // El cliente sin responsable es el único modo de pasar la cita a otro abogado sin reasignar: se simula en la base.
+      execFileSync('docker', ['exec', 'bufete-postgres', 'psql', '-U', 'postgres', '-d', 'bufete_genesis', '-c', `UPDATE clientes SET abogado_id = NULL WHERE id = '${clienteCaso}'`], { stdio: 'ignore' });
+    } catch {
+      simulado = false;
+      console.log('  (omitido: no hay acceso a docker para dejar al cliente sin responsable)');
+    }
+    if (citaConCaso && simulado) {
+      r = await request('PUT', `/citas/${citaConCaso}`, { abogadoId: b.id }, admin);
+      ok(r.status === 200 && r.data.abogadoId === b.id, `el admin pasa la cita a B (${r.status})`);
+      r = await request('GET', `/citas/${citaConCaso}`, null, admin);
+      ok(r.status === 200 && r.data.casoId === null, 'la cita se desliga del caso que no es del nuevo abogado');
+    }
+  }
 });
