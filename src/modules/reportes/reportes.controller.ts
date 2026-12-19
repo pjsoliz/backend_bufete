@@ -1,8 +1,11 @@
-import { Controller, Get, Query } from "@nestjs/common";
+import { Controller, Get, Query, UseInterceptors } from "@nestjs/common";
 import { AuthUser } from "../../auth/auth.types";
 import { CurrentUser, Roles } from "../../auth/decorators/auth.decorators";
 import { alcanceDe } from "../../common/utils/alcance";
 import { parseIntOr, parseOptionalInt } from "../../common/utils/parse-int";
+import { NoStoreInterceptor } from "../../common/interceptors/no-store.interceptor";
+import { DesempenoService } from "./desempeno.service";
+import { MiDesempeno } from "./desempeno.types";
 import { ReportesService } from "./reportes.service";
 import {
   AbogadoSolicitado,
@@ -14,7 +17,21 @@ import {
 @Controller("reportes")
 @Roles("admin", "abogado")
 export class ReportesController {
-  constructor(private readonly reportesService: ReportesService) {}
+  constructor(
+    private readonly reportesService: ReportesService,
+    private readonly desempenoService: DesempenoService,
+  ) {}
+
+  /** Métricas de desempeño de un abogado. El abogado ve las suyas; el admin indica `abogadoId`. */
+  @Get("mi-desempeno")
+  @UseInterceptors(NoStoreInterceptor)
+  getMiDesempeno(
+    @CurrentUser() user: AuthUser,
+    @Query("abogadoId") abogadoId?: string,
+    @Query("meses") meses?: string,
+  ): Promise<MiDesempeno> {
+    return this.desempenoService.getMiDesempeno(alcanceDe(user), abogadoId, meses);
+  }
 
   @Get("casos-mas-solicitados")
   getCasosMasSolicitados(
