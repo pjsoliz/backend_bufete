@@ -1,5 +1,6 @@
 import {
   IsEnum,
+  IsIn,
   IsNotEmpty,
   IsOptional,
   ValidateIf,
@@ -8,6 +9,7 @@ import {
   Matches,
   MaxLength,
 } from "class-validator";
+import { AMBITOS_ACTUACION, ETAPAS_PROCESALES } from "../etapas";
 
 /**
  * Estados que la API de casos acepta. `admision` (ver `ESTADO_ADMISION`) es solo interno: un caso en admisión
@@ -20,16 +22,6 @@ export const ESTADOS_CASO = [
   "sentencia",
   "cerrado",
   "archivado",
-] as const;
-
-export const ETAPAS_PROCESALES = [
-  "inicio",
-  "demanda",
-  "contestacion",
-  "audiencia_preliminar",
-  "prueba",
-  "alegatos",
-  "resolucion",
 ] as const;
 
 export const PRIORIDADES_CASO = ["alta", "media", "baja"] as const;
@@ -183,6 +175,32 @@ export class CreateActuacionDto {
   @IsString()
   @IsOptional()
   descripcion?: string;
+
+  @IsEnum(AMBITOS_ACTUACION, { message: "El ámbito debe ser juzgado o despacho" })
+  @IsOptional()
+  ambito?: string;
+
+  @IsString()
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "fecha debe tener formato YYYY-MM-DD" })
+  fecha?: string;
+}
+
+export class AvanzarEtapaDto {
+  @IsString()
+  @IsNotEmpty({ message: "La etapa es requerida" })
+  @IsIn(ETAPAS_PROCESALES, { message: "Etapa procesal inválida" })
+  etapa: string;
+
+  @IsString()
+  @IsOptional()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: "fecha debe tener formato YYYY-MM-DD" })
+  fecha?: string;
+
+  @IsString()
+  @IsOptional()
+  @MaxLength(1000)
+  nota?: string;
 }
 
 export class FilterCasosDto {

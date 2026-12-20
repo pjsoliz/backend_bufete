@@ -27,12 +27,15 @@ import { Cliente } from "../../entities/cliente.entity";
 import { Abogado } from "../../entities/abogado.entity";
 import { Cita } from "../../entities/cita.entity";
 import {
+  AvanzarEtapaDto,
   CreateActuacionDto,
   CreateCasoDto,
   FilterCasosDto,
   UpdateCasoDto,
   UpdateEstadoCasoDto,
 } from "./dto/caso.dto";
+import { ControlProcesal, construirControlProcesal } from "./control-procesal";
+import { ETAPAS, nombreEtapa, ordenEtapa } from "./etapas";
 
 @Injectable()
 export class CasosService {
@@ -181,6 +184,7 @@ export class CasosService {
         casoId: guardado.id,
         tipo: "creacion",
         titulo: "Apertura de expediente",
+        etapa: guardado.etapaProcesal,
         descripcion: `Caso ${codigoCaso} registrado para ${cliente.nombreCompleto}.`,
         usuarioId: usuarioId ?? null,
       }),
@@ -287,6 +291,7 @@ export class CasosService {
     if (dto.estado) {
       await this.validarReapertura(caso, dto.estado, abogadoId);
     }
+    const avanzaEtapa = this.validarEtapaNoRetrocede(caso, dto.etapaProcesal);
     // update() y no save(): con las relaciones cargadas, save() ignora el cambio de ids
     const cambios = soloDefinidos(dto);
     if (Object.keys(cambios).length > 0) {
@@ -306,9 +311,13 @@ export class CasosService {
         tipo: "nota",
         titulo: "Expediente actualizado",
         descripcion: "Se modificaron los datos generales del caso.",
+        etapa: dto.etapaProcesal ?? caso.etapaProcesal,
         usuarioId: usuarioId ?? null,
       }),
     );
+    if (avanzaEtapa && dto.etapaProcesal) {
+      await this.registrarCambioEtapa(caso, dto.etapaProcesal, usuarioId);
+    }
 
     return this.findOne(id, alcance);
   }
@@ -322,6 +331,8 @@ export class CasosService {
     const caso = await this.findOne(id, alcance);
     const estadoAnterior = caso.estado;
     await this.validarReapertura(caso, dto.estado, caso.abogadoId);
+    const avanzaEtapa = this.validarEtapaNoRetrocede(caso, dto.etapaProcesal);
+    const etapaAnterior = caso.etapaProcesal;
     caso.estado = dto.estado;
     if (dto.etapaProcesal) {
       caso.etapaProcesal = dto.etapaProcesal;
@@ -334,9 +345,18 @@ export class CasosService {
         tipo: "cambio_estado",
         titulo: `Estado actualizado: ${estadoAnterior} → ${dto.estado}`,
         descripcion: dto.nota?.trim() || null,
+        ambito: "juzgado",
+        etapa: caso.etapaProcesal,
         usuarioId: usuarioId ?? null,
       }),
     );
+    if (avanzaEtapa && dto.etapaProcesal) {
+      await this.registrarCambioEtapa(
+        { ...caso, etapaProcesal: etapaAnterior },
+        dto.etapaProcesal,
+        usuarioId,
+      );
+    }
 
     return this.findOne(id, alcance);
   }
@@ -347,15 +367,148 @@ export class CasosService {
     alcance: Alcance,
     usuarioId?: string,
   ): Promise<CasoActuacion> {
-    await this.findOne(id, alcance);
+    if (dto.tipo === "cambio_etapa" || dto.tipo === "cambio_estado") {
+      throw new BadRequestException("Ese tipo de actuación lo registra el sistema al cambiar la etapa o el estado");
+    }
+    const caso = await this.findOne(id, alcance);
+    const hoy = getFechaHoraBolivia().hoyStr;
+    if (dto.fecha && !this.esFechaValida(dto.fecha)) {
+      throw new BadRequestException("La fecha no es válida");
+    }
+    if (dto.fecha && dto.fecha > hoy) {
+      throw new BadRequestException("La fecha de la actuación no puede ser futura");
+    }
     const actuacion = this.actuacionRepository.create({
       casoId: id,
       tipo: dto.tipo,
       titulo: dto.titulo.trim(),
       descripcion: dto.descripcion?.trim() ?? null,
+      ambito: dto.ambito ?? "despacho",
+      fecha: dto.fecha ?? null,
+      etapa: caso.etapaProcesal,
       usuarioId: usuarioId ?? null,
     });
     return this.actuacionRepository.save(actuacion);
+  }
+
+  /** El caso solo avanza: una etapa anterior a la actual se rechaza; la misma o una posterior se permite. */
+  private validarEtapaNoRetrocede(caso: Caso, etapa?: string): boolean {
+    if (!etapa) return false;
+    const actual = ordenEtapa(caso.etapaProcesal);
+    const nueva = ordenEtapa(etapa);
+    if (nueva < actual) {
+      throw new BadRequestException("La etapa procesal solo puede avanzar");
+    }
+    return nueva > actual;
+  }
+
+  private esFechaValida(fecha: string): boolean {
+    const d = new Date(`${fecha}T00:00:00Z`);
+    return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(fecha);
+  }
+
+  /** Deja constancia del avance hecho por PUT o PATCH (acto del juzgado, fecha de hoy en Bolivia). */
+  private async registrarCambioEtapa(
+    caso: Pick<Caso, "id" | "etapaProcesal">,
+    nueva: string,
+    usuarioId?: string,
+  ): Promise<void> {
+    await this.actuacionRepository.save(
+      this.actuacionRepository.create({
+        casoId: caso.id,
+        tipo: "cambio_etapa",
+        titulo: `Etapa: ${nombreEtapa(caso.etapaProcesal)} → ${nombreEtapa(nueva)}`,
+        descripcion: null,
+        ambito: "juzgado",
+        fecha: getFechaHoraBolivia().hoyStr,
+        etapa: nueva,
+        usuarioId: usuarioId ?? null,
+      }),
+    );
+  }
+
+  /** Línea de tiempo del proceso: etapas con sus fechas, actuaciones y resumen. */
+  async controlProcesal(id: string, alcance: Alcance): Promise<ControlProcesal> {
+    const caso = await this.casoRepository.findOne({
+      where: alcance
+        ? { id, abogadoId: alcance, estado: SIN_ADMISIONES }
+        : { id, estado: SIN_ADMISIONES },
+    });
+    if (!caso) throw new NotFoundException(`Caso con ID ${id} no encontrado`);
+    const fecha = `COALESCE(a.fecha, (a.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'America/La_Paz')::date)`;
+    const filas: {
+      id: string;
+      tipo: string;
+      titulo: string;
+      descripcion: string | null;
+      ambito: "juzgado" | "despacho";
+      fecha: string;
+      etapa: string | null;
+      usuario: string | null;
+      createdAt: Date;
+    }[] = await this.actuacionRepository.query(
+      `SELECT a.id, a.tipo, a.titulo, a.descripcion, a.ambito,
+              to_char(${fecha}, 'YYYY-MM-DD') AS fecha, a.etapa,
+              u.nombre_completo AS usuario, a.created_at AS "createdAt"
+         FROM caso_actuaciones a
+         LEFT JOIN usuarios u ON u.id = a.usuario_id
+        WHERE a.caso_id = $1
+        ORDER BY ${fecha} ASC, a.created_at ASC`,
+      [id],
+    );
+    return construirControlProcesal(caso, filas, getFechaHoraBolivia().hoyStr);
+  }
+
+  /** Avanza el caso a una etapa posterior (se pueden saltar etapas) y deja la actuación del juzgado. */
+  async avanzarEtapa(
+    id: string,
+    dto: AvanzarEtapaDto,
+    alcance: Alcance,
+    usuarioId?: string,
+  ): Promise<ControlProcesal> {
+    const caso = await this.casoRepository.findOne({
+      where: alcance
+        ? { id, abogadoId: alcance, estado: SIN_ADMISIONES }
+        : { id, estado: SIN_ADMISIONES },
+    });
+    if (!caso) throw new NotFoundException(`Caso con ID ${id} no encontrado`);
+    if (CASOS_CERRADOS.includes(caso.estado)) {
+      throw new ConflictException(
+        "El caso está cerrado o archivado: reábrelo antes de avanzar la etapa",
+      );
+    }
+    const nueva = ordenEtapa(dto.etapa);
+    if (nueva < 0) throw new BadRequestException("Etapa procesal inválida");
+    if (nueva <= ordenEtapa(caso.etapaProcesal)) {
+      throw new BadRequestException(
+        "La etapa debe ser posterior a la actual: la etapa procesal solo puede avanzar",
+      );
+    }
+    const hoy = getFechaHoraBolivia().hoyStr;
+    if (dto.fecha && !this.esFechaValida(dto.fecha)) {
+      throw new BadRequestException("La fecha no es válida");
+    }
+    if (dto.fecha && dto.fecha > hoy) {
+      throw new BadRequestException("La fecha no puede ser futura");
+    }
+    const nota = dto.nota?.trim() || null;
+    const etapaNueva = ETAPAS[nueva].clave;
+    await this.casoRepository.manager.transaction(async (em) => {
+      await em.update(Caso, { id }, { etapaProcesal: etapaNueva });
+      await em.save(
+        em.create(CasoActuacion, {
+          casoId: id,
+          tipo: "cambio_etapa",
+          titulo: `Etapa: ${nombreEtapa(caso.etapaProcesal)} → ${nombreEtapa(etapaNueva)}`,
+          descripcion: nota,
+          ambito: "juzgado",
+          fecha: dto.fecha ?? hoy,
+          etapa: etapaNueva,
+          usuarioId: usuarioId ?? null,
+        }),
+      );
+    });
+    return this.controlProcesal(id, alcance);
   }
 
   async remove(id: string): Promise<{ message: string }> {

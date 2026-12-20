@@ -26,6 +26,18 @@ export class CasoActuacion {
   @Column({ type: "text", nullable: true })
   descripcion: string | null;
 
+  /** `juzgado`: acto del tribunal; `despacho`: trabajo interno del bufete. */
+  @Column({ type: "varchar", length: 20, default: "despacho" })
+  ambito: string;
+
+  /** Fecha del acto (YYYY-MM-DD); si es null se usa la de `createdAt` en hora de Bolivia. */
+  @Column({ type: "date", nullable: true })
+  fecha: string | null;
+
+  /** Etapa del caso en el momento del acto. */
+  @Column({ type: "varchar", length: 50, nullable: true })
+  etapa: string | null;
+
   @Column({ type: "uuid", name: "usuario_id", nullable: true })
   usuarioId: string | null;
 

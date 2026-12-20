@@ -8,12 +8,16 @@ import {
   Post,
   Put,
   Query,
+  UseInterceptors,
 } from "@nestjs/common";
 import { CurrentUser, Roles } from "../../auth/decorators/auth.decorators";
 import { AuthUser } from "../../auth/auth.types";
 import { alcanceDe } from "../../common/utils/alcance";
+import { NoStoreInterceptor } from "../../common/interceptors/no-store.interceptor";
 import { CasosService } from "./casos.service";
+import { ControlProcesal } from "./control-procesal";
 import {
+  AvanzarEtapaDto,
   CreateActuacionDto,
   CreateCasoDto,
   FilterCasosDto,
@@ -77,6 +81,24 @@ export class CasosController {
     @CurrentUser() user: AuthUser,
   ): Promise<CasoActuacion> {
     return this.casosService.addActuacion(id, dto, alcanceDe(user), user.id);
+  }
+
+  @Get(":id/control-procesal")
+  @UseInterceptors(NoStoreInterceptor)
+  controlProcesal(
+    @Param("id") id: string,
+    @CurrentUser() user: AuthUser,
+  ): Promise<ControlProcesal> {
+    return this.casosService.controlProcesal(id, alcanceDe(user));
+  }
+
+  @Post(":id/etapa/avanzar")
+  avanzarEtapa(
+    @Param("id") id: string,
+    @Body() dto: AvanzarEtapaDto,
+    @CurrentUser() user: AuthUser,
+  ): Promise<ControlProcesal> {
+    return this.casosService.avanzarEtapa(id, dto, alcanceDe(user), user.id);
   }
 
   @Delete(":id")
