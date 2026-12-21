@@ -45,6 +45,27 @@ Reescribirlo como guía de uso de las funciones actuales (basada en `GUIA_DE_PRU
 ## 10F. Proveedor real (Gemini Flash)
 Conector del proveedor; el usuario crea la clave. Plan gratuito: Google puede usar los datos para entrenar → solo con documentos ficticios; para clientes reales, plan de pago.
 
+## 10F Gemini (implementado)
+Proveedor `gemini` junto al falso (`src/modules/ia/proveedores/proveedor-gemini.ts`). REST `generateContent` con `fetch` nativo, clave en la cabecera `x-goog-api-key`, salida JSON estructurada (`responseJsonSchema` a partir de `prompts/*.schema.json`), temperatura la del agente con tope 0.3, tokens leídos de `usageMetadata` (alimentan los topes diarios).
+
+**Activarlo** (en `.env`, nunca en Git): `IA_PROVEEDOR=gemini`, `GEMINI_API_KEY=<tu clave>`, `GEMINI_SOLO_DATOS_FICTICIOS=true` y reiniciar la API. Sin clave o sin esa confirmación, el arranque falla con un mensaje claro. Con clave de pago: `GEMINI_SOLO_DATOS_FICTICIOS=false` y `GEMINI_PLAN_PAGO=true`. Con Gemini, `IA_REVISION_AUTOMATICA=true` impide arrancar (la revisión debe ser humana).
+
+| Variable | Defecto | Uso |
+|---|---|---|
+| `GEMINI_API_KEY` | (obligatoria) | Clave de Google AI Studio |
+| `GEMINI_MODELO` | `gemini-flash-latest` | Modelo configurable. **Para la auditoría o la tesis, fija una versión estable** (p. ej. `gemini-2.5-flash`): el alias cambia solo con el tiempo |
+| `GEMINI_PRESUPUESTO_RAZONAMIENTO` | 0 | Tokens de razonamiento (`thinkingConfig.thinkingBudget`). `maxOutputTokens` = `maxTokens` del agente + este presupuesto. Si el modelo rechaza 0 (400), el proveedor repite con 128 y lo recuerda |
+| `GEMINI_SOLO_DATOS_FICTICIOS` / `GEMINI_PLAN_PAGO` | (obligatorio) | `true` / vacío con clave gratuita; `false` / `true` con clave de pago |
+| `GEMINI_TIMEOUT_MS` | 60000 | Tiempo máximo de una llamada (si no se define `IA_TIEMPO_MAX_MS`, este también rige la espera de la tarea) |
+
+**Errores** (código de la tarea): 429 `limite_proveedor` (se reintenta respetando `Retry-After`; si indica cuota diaria agotada, no); 401/403 `clave_invalida`; 400 `salida_invalida`; 5xx `error_proveedor` (se reintenta); tiempo agotado `tiempo_agotado` (con Gemini, un solo reintento); `finishReason` SAFETY/RECITATION/PROHIBITED_CONTENT/BLOCKLIST/SPII/IMAGE_SAFETY `bloqueo_seguridad`; MAX_TOKENS `salida_truncada` (no se reintenta); respuesta vacía `respuesta_vacia`; OTHER/LANGUAGE con texto `salida_invalida`. Los tokens del tope diario son los reales de `usageMetadata` (también en intentos fallidos); sin ellos, la entrada estimada. `IA_TIEMPO_MAX_MS` queda sin definir (30 s falso, 60 s Gemini). Los códigos nuevos son aditivos: el frontend (`ia-errores.ts`) debe mostrarles un texto (falta `salida_truncada`). No se registra texto enviado ni recibido.
+
+**Advertencia:** en el nivel gratuito Google puede usar los datos para mejorar sus productos. Usar solo documentos ficticios; para clientes reales, plan de pago. El proveedor solo recibe lo que pasó por la guardia de anonimización. La cabecera `x-ia-escenario` se ignora con Gemini.
+
+**Probar la conexión:** `node scripts/probar-gemini.js` (llamada mínima con texto ficticio; solo corre con `IA_PROVEEDOR=gemini`).
+
+**Volver al falso:** `IA_PROVEEDOR=falso` (o quitar la línea) y reiniciar.
+
 ## Decisiones del usuario (2026-12-18)
 1. **Cliente**: añadir CI + extensión, dirección, fecha de nacimiento, estado civil, ocupación y notas internas (aprobado el cambio de esquema y API, aditivo). La lista de clientes devuelve también `casosActivos` y `ultimaActividad` para ordenar y filtrar Activos/Inactivos.
 2. **Cita**: poder vincularla a un caso al crearla/editarla a mano (`casoId` en el alta y edición; el caso debe ser del mismo cliente y abogado).

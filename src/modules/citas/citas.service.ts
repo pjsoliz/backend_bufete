@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -272,11 +273,16 @@ export class CitasService {
       );
     }
 
-    if (updateCitaDto.fecha || updateCitaDto.hora || updateCitaDto.abogadoId) {
-      const abogadoId = updateCitaDto.abogadoId || cita.abogadoId;
-      const fecha = updateCitaDto.fecha || cita.fecha;
-      const hora = updateCitaDto.hora || cita.hora;
-
+    const abogadoId = updateCitaDto.abogadoId || cita.abogadoId;
+    const fecha = updateCitaDto.fecha || cita.fecha;
+    const hora = updateCitaDto.hora || cita.hora;
+    // Solo si cambia fecha, hora o abogado: así se puede editar (notas, descripción...) una cita que quedó dentro de
+    // un bloqueo creado con «forzar».
+    const cambiaHorario =
+      cambiaAbogado ||
+      String(fecha) !== String(cita.fecha) ||
+      String(hora).substring(0, 5) !== String(cita.hora).substring(0, 5);
+    if (cambiaHorario) {
       await this.disponibilidadService.validateCitaDisponibilidad(
         abogadoId,
         fecha,
@@ -324,12 +330,25 @@ export class CitasService {
     if (reactiva) {
       // Solo el responsable del cliente, y sin pisar otra cita de su agenda
       asegurarMismoResponsable(cita.cliente, cita.abogadoId);
-      await this.disponibilidadService.validateCitaDisponibilidad(
-        cita.abogadoId,
-        cita.fecha,
-        cita.hora,
-        id,
-      );
+      try {
+        await this.disponibilidadService.validateCitaDisponibilidad(
+          cita.abogadoId,
+          cita.fecha,
+          cita.hora,
+          id,
+        );
+      } catch (error) {
+        if (error instanceof ConflictException) {
+          const cuerpo = error.getResponse();
+          if (typeof cuerpo === "object" && cuerpo !== null && (cuerpo as { codigo?: string }).codigo === "horario_bloqueado") {
+            throw new ConflictException({
+              ...cuerpo,
+              message: `No se puede reactivar la cita: ${error.message.charAt(0).toLowerCase()}${error.message.slice(1)}. Elimina el bloqueo o reprograma la cita.`,
+            });
+          }
+        }
+        throw error;
+      }
       await asignarSiSinResponsable(
         this.clienteRepository,
         cita.clienteId,

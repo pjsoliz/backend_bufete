@@ -527,6 +527,26 @@ ALTER TABLE ia_mensajes DROP CONSTRAINT IF EXISTS ia_mensajes_referencia_check;
 ALTER TABLE ia_mensajes ADD CONSTRAINT ia_mensajes_referencia_check
     CHECK (referencia_tipo IS NULL OR referencia_tipo IN ('analisis', 'flujo', 'borrador', 'admision', 'revision'));
 
+-- Bloqueos de horario del abogado: ver migrations/016_bloqueos.sql
+CREATE TABLE IF NOT EXISTS bloqueos_horario (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    abogado_id UUID NOT NULL REFERENCES abogados(id) ON DELETE CASCADE,
+    fecha_inicio DATE NOT NULL,
+    fecha_fin DATE NOT NULL,
+    hora_inicio TIME,
+    hora_fin TIME,
+    motivo VARCHAR(120),
+    creado_por_usuario_id UUID,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    CONSTRAINT bloqueos_horario_fechas_check CHECK (fecha_fin >= fecha_inicio),
+    CONSTRAINT bloqueos_horario_horas_check CHECK (
+        (hora_inicio IS NULL AND hora_fin IS NULL)
+        OR (hora_inicio IS NOT NULL AND hora_fin IS NOT NULL AND hora_fin > hora_inicio)
+    )
+);
+CREATE INDEX IF NOT EXISTS idx_bloqueos_horario_abogado_fechas
+    ON bloqueos_horario (abogado_id, fecha_inicio, fecha_fin);
+
 CREATE TABLE IF NOT EXISTS normas (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     nombre VARCHAR(200) NOT NULL UNIQUE,

@@ -40,6 +40,8 @@ export class DisponibilidadService {
       );
     }
 
+    await this.validarNoBloqueado(abogadoId, fechaString, horaNormalizada, manager);
+
     // Con `manager` la consulta participa en la transacción del llamador (ve lo que ya escribió en ella).
     const repositorio = manager ? manager.getRepository(Cita) : this.citaRepository;
     const citasDelDia = await repositorio.find({
@@ -61,6 +63,35 @@ export class DisponibilidadService {
       throw new ConflictException(
         "Ya existe una cita para este abogado en la fecha y hora especificadas",
       );
+    }
+  }
+
+  /**
+   * El horario no cae en un bloqueo del abogado: uno de todo el día bloquea cualquier hora; uno con horas bloquea
+   * si hora >= inicio y hora < fin, en cada día del rango. Participa en la transacción del llamador si hay `manager`.
+   */
+  private async validarNoBloqueado(
+    abogadoId: string,
+    fecha: string,
+    hora: string,
+    manager?: EntityManager,
+  ): Promise<void> {
+    const ejecutor = manager ?? this.citaRepository.manager;
+    const filas: { motivo: string | null }[] = await ejecutor.query(
+      `SELECT motivo FROM bloqueos_horario
+        WHERE abogado_id = $1 AND $2::date BETWEEN fecha_inicio AND fecha_fin
+          AND (hora_inicio IS NULL OR ($3::time >= hora_inicio AND $3::time < hora_fin))
+        LIMIT 1`,
+      [abogadoId, fecha, hora],
+    );
+    if (filas.length > 0) {
+      const motivo = filas[0].motivo;
+      throw new ConflictException({
+        statusCode: 409,
+        error: "Conflict",
+        codigo: "horario_bloqueado",
+        message: `El abogado bloqueó ese horario${motivo ? ` (${motivo})` : ""}`,
+      });
     }
   }
 }

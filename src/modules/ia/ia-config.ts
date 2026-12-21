@@ -22,6 +22,9 @@ export const MAX_CARACTERES_TAREA = 200_000;
 /** Tamaño máximo de la respuesta del proveedor que se intenta interpretar como JSON. */
 export const MAX_CARACTERES_RESPUESTA = 200_000;
 
+/** Tiempo máximo de UNA llamada a Gemini si no se define GEMINI_TIMEOUT_MS. */
+export const GEMINI_TIMEOUT_DEFECTO_MS = 60_000;
+
 export const ENTORNOS_DE_PRUEBA = ["development", "test"];
 
 function entero(valor: unknown, defecto: number): number {
@@ -45,7 +48,8 @@ export function leerConfigIa(config: ConfigService): ConfigIa {
     String(config.get("IA_PERMITIR_ESCENARIOS")) === "true";
   return {
     proveedor: nombre,
-    tiempoMaxMs: Math.max(1, entero(config.get("IA_TIEMPO_MAX_MS"), 30_000)),
+    // Con Gemini, sin IA_TIEMPO_MAX_MS explícito, la espera por llamada sigue a GEMINI_TIMEOUT_MS (60 s por defecto).
+    tiempoMaxMs: Math.max(1, entero(config.get("IA_TIEMPO_MAX_MS"), nombre === "gemini" ? entero(config.get("GEMINI_TIMEOUT_MS"), GEMINI_TIMEOUT_DEFECTO_MS) : 30_000)),
     reintentos: entero(config.get("IA_REINTENTOS"), 2),
     topeDiarioTokens: entero(config.get("IA_TOPE_DIARIO_TOKENS"), 200_000),
     topeDiarioTokensUsuario: entero(config.get("IA_TOPE_DIARIO_TOKENS_USUARIO"), 50_000),
@@ -54,4 +58,4 @@ export function leerConfigIa(config: ConfigService): ConfigIa {
 }
 
 /** Proveedores admitidos por ahora. */
-export const PROVEEDORES_ADMITIDOS = ["falso"];
+export const PROVEEDORES_ADMITIDOS = ["falso", "gemini"];

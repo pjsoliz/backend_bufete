@@ -45,9 +45,27 @@ export interface OpcionesLlm {
   escenario?: string;
 }
 
-/** Fallo del proveedor (red, cuota, respuesta inválida del servicio...). Se reintenta. */
+/** Códigos de tarea que un proveedor real puede indicar al fallar. */
+export type CodigoErrorProveedor =
+  | "error_proveedor"
+  | "limite_proveedor"
+  | "clave_invalida"
+  | "salida_invalida"
+  | "bloqueo_seguridad"
+  | "respuesta_vacia"
+  | "salida_truncada";
+
+/** Fallo del proveedor (red, cuota, respuesta inválida del servicio...). Por defecto se reintenta. */
 export class ErrorProveedor extends Error {
-  constructor(mensaje = "Error del proveedor de IA") {
+  constructor(
+    mensaje = "Error del proveedor de IA",
+    readonly codigo: CodigoErrorProveedor = "error_proveedor",
+    readonly reintentable = true,
+    /** Espera pedida por el proveedor antes de reintentar (p. ej. Retry-After de un 429). */
+    readonly esperaMs?: number,
+    /** Tokens reales consumidos por la llamada fallida, si el proveedor los informó. */
+    readonly uso?: { tokensEntrada: number; tokensSalida: number },
+  ) {
     super(mensaje);
     this.name = "ErrorProveedor";
   }

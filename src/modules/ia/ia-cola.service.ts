@@ -22,6 +22,7 @@ import {
   TOPE_TOTAL_TAREA_MS,
 } from "./ia-config";
 import {
+  ErrorProveedor,
   LLM_PROVIDER,
   LlmProvider,
   PeticionLlm,
@@ -55,6 +56,11 @@ export type CodigoError =
   | "tiempo_agotado"
   | "salida_invalida"
   | "error_proveedor"
+  | "limite_proveedor"
+  | "clave_invalida"
+  | "bloqueo_seguridad"
+  | "respuesta_vacia"
+  | "salida_truncada"
   | "prompt_no_disponible"
   | "texto_demasiado_largo"
   | (typeof CODIGOS_GUARDIA)[number];
@@ -550,6 +556,7 @@ export class IaColaService implements OnModuleInit, OnModuleDestroy {
 
     const intentosMax = cfg.reintentos + 1;
     const restanteTotal = (): number => TOPE_TOTAL_TAREA_MS - (Date.now() - inicio);
+    let tiemposAgotados = 0;
     for (let intento = 1; intento <= intentosMax; intento++) {
       if (restanteTotal() <= 0) throw new FalloDefinitivo("tiempo_agotado");
       await this.tareas.update({ id: tarea.id }, { intentos: intento });
@@ -557,11 +564,30 @@ export class IaColaService implements OnModuleInit, OnModuleDestroy {
       try {
         respuesta = await this.llamar(peticion, Math.min(cfg.tiempoMaxMs, restanteTotal()), escenario);
       } catch (error) {
-        // La llamada se envió: cuenta como gasto la entrada estimada aunque no haya respuesta.
-        acumulado.tokensEntrada += estimado;
-        const codigo: CodigoError = error instanceof TiempoAgotado ? "tiempo_agotado" : "error_proveedor";
+        const delProveedor = error instanceof ErrorProveedor ? error : undefined;
+        // La llamada se envió: cuenta como gasto lo que el proveedor informó (también si falló) o, si no informó
+        // nada, la entrada estimada.
+        if (delProveedor?.uso) {
+          acumulado.tokensEntrada += delProveedor.uso.tokensEntrada;
+          acumulado.tokensSalida += delProveedor.uso.tokensSalida;
+        } else {
+          acumulado.tokensEntrada += estimado;
+        }
+        const codigo: CodigoError =
+          error instanceof TiempoAgotado ? "tiempo_agotado" : (delProveedor?.codigo ?? "error_proveedor");
+        // Clave inválida, petición inválida o bloqueo de seguridad no se arreglan reintentando.
+        if (delProveedor && !delProveedor.reintentable) throw new FalloDefinitivo(codigo);
         if (intento >= intentosMax) throw new FalloDefinitivo(codigo);
-        const espera = Math.min(ESPERA_BASE_MS * 2 ** (intento - 1), ESPERA_MAX_MS, Math.max(0, restanteTotal()));
+        // Gemini: un tiempo agotado se reintenta como máximo una vez (cada llamada puede durar 60 s).
+        if (error instanceof TiempoAgotado && cfg.proveedor === "gemini" && ++tiemposAgotados >= 2) {
+          throw new FalloDefinitivo(codigo);
+        }
+        let espera = Math.min(ESPERA_BASE_MS * 2 ** (intento - 1), ESPERA_MAX_MS, Math.max(0, restanteTotal()));
+        if (delProveedor?.esperaMs !== undefined) {
+          // Retry-After: si no cabe en el tiempo que le queda a la tarea, reintentar no sirve.
+          if (delProveedor.esperaMs >= restanteTotal()) throw new FalloDefinitivo(codigo);
+          espera = Math.max(espera, delProveedor.esperaMs);
+        }
         await dormir(espera);
         continue;
       }

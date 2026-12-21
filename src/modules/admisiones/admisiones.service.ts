@@ -670,6 +670,9 @@ export class AdmisionesService {
       return { id: idCita, fecha: cita.fecha, hora: cita.hora };
     } catch (error) {
       if (error instanceof ConflictException) {
+        // Un horario bloqueado por el abogado ya trae su propio código: se conserva.
+        const cuerpo = error.getResponse();
+        if (typeof cuerpo === "object" && cuerpo !== null && (cuerpo as { codigo?: string }).codigo === "horario_bloqueado") throw error;
         throw new ConflictException({
           statusCode: 409,
           error: "Conflict",

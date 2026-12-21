@@ -72,8 +72,35 @@ export function validateEnv(
 /** Variables de IA: valores desconocidos impiden arrancar (mejor fallar al inicio que gastar sin control). */
 function validarIa(config: Record<string, unknown>): void {
   const proveedor = config.IA_PROVEEDOR;
-  if (proveedor !== undefined && proveedor !== "" && proveedor !== "falso") {
-    throw new Error("IA_PROVEEDOR solo admite el valor «falso» por ahora");
+  if (proveedor !== undefined && proveedor !== "" && proveedor !== "falso" && proveedor !== "gemini") {
+    throw new Error("IA_PROVEEDOR solo admite los valores «falso» o «gemini»");
+  }
+  if (proveedor === "gemini") {
+    const clave = config.GEMINI_API_KEY;
+    if (typeof clave !== "string" || clave.trim() === "" || clave.trim() === "pon-aqui-tu-clave") {
+      throw new Error("IA_PROVEEDOR=gemini requiere definir GEMINI_API_KEY en el .env");
+    }
+    // El nivel gratuito de Gemini puede usar los datos: o se confirma que son ficticios, o se declara una clave de pago.
+    const ficticios = String(config.GEMINI_SOLO_DATOS_FICTICIOS) === "true";
+    const pagoDeclarado = String(config.GEMINI_SOLO_DATOS_FICTICIOS) === "false" && String(config.GEMINI_PLAN_PAGO) === "true";
+    if (!ficticios && !pagoDeclarado) {
+      throw new Error(
+        "El nivel gratuito de Gemini puede usar los datos: confirma GEMINI_SOLO_DATOS_FICTICIOS=true o usa una clave de pago y pon GEMINI_SOLO_DATOS_FICTICIOS=false junto con GEMINI_PLAN_PAGO=true",
+      );
+    }
+    // La revisión automática de la anonimización solo es válida con el proveedor falso: con uno real la revisión
+    // la hace un abogado, y Gemini nunca debe recibir texto no revisado por una persona.
+    if (String(config.IA_REVISION_AUTOMATICA) === "true") {
+      throw new Error("IA_PROVEEDOR=gemini no es compatible con IA_REVISION_AUTOMATICA=true: la revisión debe ser humana");
+    }
+    const presupuesto = config.GEMINI_PRESUPUESTO_RAZONAMIENTO;
+    if (presupuesto !== undefined && presupuesto !== "" && (!Number.isInteger(Number(presupuesto)) || Number(presupuesto) < 0)) {
+      throw new Error("GEMINI_PRESUPUESTO_RAZONAMIENTO debe ser un número entero mayor o igual que 0");
+    }
+    const tiempo = config.GEMINI_TIMEOUT_MS;
+    if (tiempo !== undefined && tiempo !== "" && (!Number.isInteger(Number(tiempo)) || Number(tiempo) < 1)) {
+      throw new Error("GEMINI_TIMEOUT_MS debe ser un número entero positivo");
+    }
   }
   const enteros: [string, number][] = [
     ["IA_TIEMPO_MAX_MS", 1],
