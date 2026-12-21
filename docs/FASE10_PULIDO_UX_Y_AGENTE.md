@@ -53,7 +53,7 @@ Proveedor `gemini` junto al falso (`src/modules/ia/proveedores/proveedor-gemini.
 | Variable | Defecto | Uso |
 |---|---|---|
 | `GEMINI_API_KEY` | (obligatoria) | Clave de Google AI Studio |
-| `GEMINI_MODELO` | `gemini-flash-latest` | Modelo configurable. **Para la auditoría o la tesis, fija una versión estable** (p. ej. `gemini-2.5-flash`): el alias cambia solo con el tiempo |
+| `GEMINI_MODELO` | `gemini-2.5-flash` | Modelo configurable. `gemini-flash-latest` daba 503 (alta demanda) de forma persistente en el nivel gratuito; alternativa: `gemini-flash-lite-latest` |
 | `GEMINI_PRESUPUESTO_RAZONAMIENTO` | 0 | Tokens de razonamiento (`thinkingConfig.thinkingBudget`). `maxOutputTokens` = `maxTokens` del agente + este presupuesto. Si el modelo rechaza 0 (400), el proveedor repite con 128 y lo recuerda |
 | `GEMINI_SOLO_DATOS_FICTICIOS` / `GEMINI_PLAN_PAGO` | (obligatorio) | `true` / vacío con clave gratuita; `false` / `true` con clave de pago |
 | `GEMINI_TIMEOUT_MS` | 60000 | Tiempo máximo de una llamada (si no se define `IA_TIEMPO_MAX_MS`, este también rige la espera de la tarea) |

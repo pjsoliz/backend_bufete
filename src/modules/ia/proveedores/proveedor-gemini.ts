@@ -10,7 +10,7 @@ import {
 } from "./llm-provider";
 
 export { GEMINI_TIMEOUT_DEFECTO_MS };
-export const GEMINI_MODELO_DEFECTO = "gemini-flash-latest";
+export const GEMINI_MODELO_DEFECTO = "gemini-2.5-flash";
 /** Presupuesto de razonamiento por defecto: 0 = sin razonamiento (más rápido y barato). */
 export const GEMINI_PRESUPUESTO_DEFECTO = 0;
 /** Mínimo que se usa si el modelo rechaza 0 (los modelos que no pueden desactivar el razonamiento). */
@@ -46,6 +46,24 @@ interface RespuestaGemini {
 
 function esObjeto(valor: unknown): valor is EsquemaJson {
   return typeof valor === "object" && valor !== null && !Array.isArray(valor);
+}
+
+/** Restricciones que Gemini convierte en demasiados estados (HTTP 400): se quitan solo de lo que se envía. */
+const CLAVES_OMITIDAS = new Set(["maxLength", "minLength", "maxItems", "minItems", "pattern", "format", "$schema", "$id"]);
+
+/**
+ * Copia del esquema sin límites de longitud ni de cantidad. Gemini sigue guiándose por tipos, enums y campos
+ * obligatorios; la validación completa la hace después la cola con el esquema original.
+ */
+export function esquemaParaGemini(valor: unknown): unknown {
+  if (Array.isArray(valor)) return valor.map((v) => esquemaParaGemini(v));
+  if (!esObjeto(valor)) return valor;
+  const copia: EsquemaJson = {};
+  for (const [clave, v] of Object.entries(valor)) {
+    if (CLAVES_OMITIDAS.has(clave)) continue;
+    copia[clave] = esquemaParaGemini(v);
+  }
+  return copia;
 }
 
 function usoDe(uso: UsoGemini | undefined): { tokensEntrada: number; tokensSalida: number } | undefined {
@@ -103,7 +121,7 @@ export class ProveedorGemini implements LlmProvider {
     // Los esquemas del proyecto usan unión de tipos y additionalProperties: los admite `responseJsonSchema`.
     // Si no hay un esquema utilizable, solo se pide JSON y la validación propia rechaza lo inválido.
     if (esObjeto(peticion.esquemaSalida) && Object.keys(peticion.esquemaSalida).length > 0) {
-      generationConfig.responseJsonSchema = peticion.esquemaSalida;
+      generationConfig.responseJsonSchema = esquemaParaGemini(peticion.esquemaSalida);
     }
     const cuerpo = {
       systemInstruction: { parts: [{ text: peticion.sistema }] },

@@ -14,7 +14,7 @@ if (!clave) {
   console.error('Falta GEMINI_API_KEY.');
   process.exit(2);
 }
-const modelo = (process.env.GEMINI_MODELO || '').trim() || 'gemini-flash-latest';
+const modelo = (process.env.GEMINI_MODELO || '').trim() || 'gemini-2.5-flash';
 const timeout = Number(process.env.GEMINI_TIMEOUT_MS) > 0 ? Number(process.env.GEMINI_TIMEOUT_MS) : 60000;
 
 (async () => {
