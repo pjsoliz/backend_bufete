@@ -1,7 +1,6 @@
 import { Transform } from "class-transformer";
 import {
   IsEmail,
-  IsEnum,
   IsNotEmpty,
   IsIn,
   IsOptional,
@@ -32,17 +31,6 @@ export class CreateClienteDto {
   @IsEmail({}, { message: "El email debe ser válido" })
   @IsOptional()
   email?: string;
-
-  @IsEnum(["telegram", "whatsapp", "panel_web"], {
-    message: "La plataforma debe ser: telegram, whatsapp o panel_web",
-  })
-  @IsOptional()
-  plataforma?: string;
-
-  @IsString()
-  @IsOptional()
-  @MaxLength(100)
-  userIdPlataforma?: string;
 
   /** Solo lo usa el admin; para un abogado se toma del token. */
   @IsUUID("4")
@@ -107,15 +95,6 @@ export class UpdateClienteDto {
   @IsEmail()
   @IsOptional()
   email?: string;
-
-  @IsEnum(["telegram", "whatsapp", "panel_web"])
-  @IsOptional()
-  plataforma?: string;
-
-  @IsString()
-  @IsOptional()
-  @MaxLength(100)
-  userIdPlataforma?: string;
 
   /** Reasignar el abogado responsable (solo admin). */
   @IsUUID("4")

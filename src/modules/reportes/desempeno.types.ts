@@ -26,7 +26,7 @@ export interface MiDesempeno {
   };
   citasPorMes: { mes: string; total: number; atendidas: number; canceladas: number }[];
   casosPorEstado: { estado: string; total: number }[];
-  casosPorTipo: { tipo: string; total: number }[];
+  casosPorArea: { area: string; total: number }[];
   proximasCitas: {
     id: string;
     fecha: string;

@@ -22,17 +22,6 @@ export class Cliente {
   @Column({ type: "varchar", length: 255, nullable: true })
   email: string;
 
-  @Column({ type: "varchar", length: 20, nullable: true })
-  plataforma: string; // 'telegram', 'whatsapp', 'panel_web'
-
-  @Column({
-    type: "varchar",
-    length: 100,
-    name: "user_id_plataforma",
-    nullable: true,
-  })
-  userIdPlataforma: string;
-
   /** Cédula de identidad (dato personal: el motor de anonimización y el escáner la conocen). */
   @Column({ type: "varchar", length: 20, nullable: true })
   ci: string | null;

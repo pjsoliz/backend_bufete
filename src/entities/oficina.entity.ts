@@ -1,6 +1,5 @@
 import { Entity, PrimaryGeneratedColumn, Column, OneToMany } from "typeorm";
 import { Abogado } from "./abogado.entity";
-import { Cita } from "./cita.entity";
 
 @Entity("oficinas")
 export class Oficina {
@@ -22,7 +21,4 @@ export class Oficina {
   // Relaciones
   @OneToMany(() => Abogado, (abogado) => abogado.oficina)
   abogados: Abogado[];
-
-  @OneToMany(() => Cita, (cita) => cita.oficina)
-  citas: Cita[];
 }

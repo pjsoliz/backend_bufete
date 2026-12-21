@@ -151,7 +151,7 @@ async function run() {
     const abogado = await primero('abogados_lista', '/abogados');
     const oficina = await primero('oficinas_lista', '/oficinas', false);
     const area = await primero('areas_derecho_lista', '/areas-derecho');
-    const tipoCaso = await primero('tipos_caso_lista', '/tipos-caso');
+    await primero('tipos_caso_lista', '/tipos-caso');
     await primero('tipos_cita_lista', '/tipos-cita', false);
     const cita = await primero('citas_lista', '/citas');
 
@@ -181,8 +181,8 @@ async function run() {
     await check('reportes_estadisticas_mes', '/reportes/estadisticas-mes', 'GET', '/reportes/estadisticas-mes?mes=5&anio=2026', { token });
 
     // Deben ser rechazadas por validación (400) ANTES de guardar nada.
-    if (cliente && abogado && area && tipoCaso) {
-      const base = { clienteId: cliente.id, abogadoId: abogado.id, areaDerechoId: area.id, tipoCasoId: tipoCaso.id, hora: '10:00' };
+    if (cliente && abogado && area) {
+      const base = { clienteId: cliente.id, abogadoId: abogado.id, areaDerechoId: area.id, hora: '10:00' };
       await check('error_cita_fecha_pasada', '/citas', 'POST', '/citas', { token, body: { ...base, fecha: '2020-01-01' }, expect: 400 });
       await check('error_cita_mas_60_dias', '/citas', 'POST', '/citas', { token, body: { ...base, fecha: '2035-01-01' }, expect: 400 });
       await check('error_cita_fin_de_semana', '/citas', 'POST', '/citas', { token, body: { ...base, fecha: saturday() }, expect: 400 });

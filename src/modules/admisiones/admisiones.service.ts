@@ -27,11 +27,9 @@ import { AreaDerecho } from "../../entities/area-derecho.entity";
 import { Caso } from "../../entities/caso.entity";
 import { CasoActuacion } from "../../entities/caso-actuacion.entity";
 import { Cliente } from "../../entities/cliente.entity";
-import { Oficina } from "../../entities/oficina.entity";
 import { TipoCita } from "../../entities/tipo-cita.entity";
 import { IaAuditoria } from "../../entities/ia-auditoria.entity";
 import { IaTarea } from "../../entities/ia-tarea.entity";
-import { TipoCaso } from "../../entities/tipo-caso.entity";
 import { AnonimizacionService } from "../anonimizacion/anonimizacion.service";
 import { CasosService } from "../casos/casos.service";
 import { getFechaHoraBolivia } from "../citas/citas.constants";
@@ -99,12 +97,11 @@ interface ResultadoAdmision {
   fechasClave: { fecha: string; descripcion: string }[];
   hijos: { cantidad: number | null; edades: string[] };
   bienes: string[];
-  urgencia: "baja" | "media" | "alta";
   juzgado: string | null;
   nurej: string | null;
   camposFaltantes: string[];
-  /** Solo en la versión 2 del prompt de admisión; null o ausente si no hay motivo para agendar. */
-  cita?: { motivo: string; urgencia: "baja" | "media" | "alta"; fechaMencionada: string | null } | null;
+  /** Desde la versión 2 del prompt de admisión; null o ausente si no hay motivo para agendar. */
+  cita?: { motivo: string; fechaMencionada: string | null } | null;
   confianza: { tipoProceso: number; partes: number; hechos: number };
 }
 
@@ -155,7 +152,6 @@ export class AdmisionesService {
     @InjectRepository(IaTarea) private readonly tareas: Repository<IaTarea>,
     @InjectRepository(IaAuditoria) private readonly auditoria: Repository<IaAuditoria>,
     @InjectRepository(AreaDerecho) private readonly areas: Repository<AreaDerecho>,
-    @InjectRepository(TipoCaso) private readonly tiposCaso: Repository<TipoCaso>,
   ) {}
 
   /** Una admisión ajena (o un caso que no es admisión) responde 404 para no revelar que existe. */
@@ -318,7 +314,7 @@ export class AdmisionesService {
       cliente: principal,
       casos: principal ? await this.casosActivosDelCliente(principal.id, caso.abogadoId) : [],
     };
-    const sugeridos = await sugerirCatalogos(real.tipoProceso, this.areas, this.tiposCaso);
+    const sugeridos = await sugerirCatalogos(real.tipoProceso, this.areas);
 
     await this.auditoria.insert({
       tareaId: tarea.id,
@@ -341,10 +337,8 @@ export class AdmisionesService {
         descripcion: real.pretension,
         tipoProceso: real.tipoProceso,
         areaDerechoId: sugeridos.areaDerechoId,
-        tipoCasoId: sugeridos.tipoCasoId,
         juzgado: real.juzgado ? recortar(real.juzgado, 255) : null,
         nurej: real.nurej ? recortar(real.nurej, 100) : null,
-        prioridad: real.urgencia,
       },
       hechos: real.hechos,
       fechasClave: real.fechasClave,
@@ -362,8 +356,8 @@ export class AdmisionesService {
   /** Casos activos (ni cerrados, ni archivados, ni admisiones) del cliente y del abogado, del más reciente al más antiguo. */
   private async casosActivosDelCliente(clienteId: string, abogadoId: string): Promise<CasoCandidato[]> {
     return this.dataSource.query(
-      `SELECT c.id, c.codigo_caso AS "codigoCaso", c.titulo, c.estado, c.prioridad, t.nombre AS "tipoCaso", c.created_at AS "createdAt"
-         FROM casos c LEFT JOIN tipos_caso t ON t.id = c.tipo_caso_id
+      `SELECT c.id, c.codigo_caso AS "codigoCaso", c.titulo, c.estado, a.nombre AS "areaDerecho", c.created_at AS "createdAt"
+         FROM casos c LEFT JOIN areas_derecho a ON a.id = c.area_derecho_id
         WHERE c.cliente_id = $1 AND c.abogado_id = $2 AND c.estado NOT IN ('cerrado', 'archivado', 'admision')
         ORDER BY c.created_at DESC LIMIT 20`,
       [clienteId, abogadoId],
@@ -371,14 +365,14 @@ export class AdmisionesService {
   }
 
   /**
-   * Cita de primera atención sugerida: el motivo y la urgencia vienen de la propuesta (o, si el prompt no los dio, del
+   * Cita de primera atención sugerida: el motivo viene de la propuesta (o, si el prompt no lo dio, del
    * tipo de proceso); la fecha, la mencionada en los documentos si es futura, hábil y libre; si no, el próximo día hábil
    * a las 09:00 sin choque con otra cita del abogado. Solo es una sugerencia: nada se crea aquí.
    */
   private async citaSugerida(
     real: ResultadoAdmision,
     abogadoId: string,
-    sugeridos: { areaDerechoId: string | null; tipoCasoId: string | null },
+    sugeridos: { areaDerechoId: string | null },
     etiqueta: string,
   ): Promise<PropuestaCita> {
     const { hoyStr } = getFechaHoraBolivia();
@@ -391,12 +385,10 @@ export class AdmisionesService {
     const { fecha, hora } = sugerirFechaCita(hoyStr, parsearFechaMencionada(real.cita?.fechaMencionada), ocupadas);
     return {
       descripcion: recortar(real.cita?.motivo?.trim() || `Primera atención: ${etiqueta}`, 500),
-      urgencia: real.cita?.urgencia ?? real.urgencia,
       fechaSugerida: fecha,
       horaSugerida: hora,
       tipoCitaId: await this.tipoCitaInicial(),
       areaDerechoId: sugeridos.areaDerechoId,
-      tipoCasoId: sugeridos.tipoCasoId,
     };
   }
 
@@ -526,21 +518,10 @@ export class AdmisionesService {
     return { caso, cliente };
   }
 
-  /** El área y el tipo de caso (si se indican) existen, el tipo está activo y pertenece al área. */
-  private async validarCatalogo(
-    em: EntityManager,
-    datos: { areaDerechoId?: string | null; tipoCasoId?: string | null },
-  ): Promise<void> {
+  /** El área de derecho (si se indica) existe. */
+  private async validarCatalogo(em: EntityManager, datos: { areaDerechoId?: string | null }): Promise<void> {
     if (datos.areaDerechoId && !(await em.exists(AreaDerecho, { where: { id: datos.areaDerechoId } }))) {
       throw new BadRequestException("El área de derecho no existe");
-    }
-    if (datos.tipoCasoId) {
-      const tipo = await em.getRepository(TipoCaso).findOne({ where: { id: datos.tipoCasoId } });
-      if (!tipo) throw new BadRequestException("El tipo de caso no existe");
-      if (!tipo.activo) throw new BadRequestException("El tipo de caso no está activo");
-      if (datos.areaDerechoId && tipo.areaDerechoId !== datos.areaDerechoId) {
-        throw new BadRequestException("El tipo de caso no pertenece al área de derecho elegida");
-      }
     }
   }
 
@@ -561,11 +542,9 @@ export class AdmisionesService {
       descripcion: datos.descripcion?.trim() || null,
       clienteId,
       areaDerechoId: datos.areaDerechoId ?? null,
-      tipoCasoId: datos.tipoCasoId ?? null,
       // Mismo estado y valores iniciales que `CasosService.create`.
       estado: "en_evaluacion",
       etapaProcesal: "inicio",
-      prioridad: datos.prioridad ?? "media",
       nurej: datos.nurej?.trim() || null,
       juzgado: datos.juzgado?.trim() || null,
       fechaInicio: getFechaHoraBolivia().hoyStr,
@@ -593,8 +572,8 @@ export class AdmisionesService {
 
   /**
    * Cita de primera atención del cliente principal, ligada al caso, con las reglas de `CitasService` (día hábil, no
-   * pasada, 60 días) y sin choque de horario del abogado. El tipo de cita y la oficina, si no vienen, se toman por
-   * defecto («Consulta inicial» y la oficina del abogado).
+   * pasada, 60 días) y sin choque de horario del abogado. El tipo de cita, si no viene, se toma por
+   * defecto («Consulta inicial»).
    */
   private async crearCitaDeAdmision(
     em: EntityManager,
@@ -607,22 +586,19 @@ export class AdmisionesService {
     const cita = dto.cita;
     if (!cita) throw new BadRequestException("Faltan los datos de la cita");
     const areaDerechoId = dto.caso.areaDerechoId;
-    const tipoCasoId = dto.caso.tipoCasoId;
-    if (!areaDerechoId || !tipoCasoId) {
-      throw new BadRequestException("Para agendar la cita indica el área de derecho y el tipo de caso");
+    if (!areaDerechoId) {
+      throw new BadRequestException("Para agendar la cita indica el área de derecho");
     }
     return this.crearCita(em, cita, {
       abogadoId: caso.abogadoId,
       clienteId,
       areaDerechoId,
-      tipoCasoId,
       casoId: caso.id,
-      urgenciaPorDefecto: dto.caso.prioridad ?? "media",
     }, alcance, usuarioId);
   }
 
   /**
-   * Crea la cita (tipo y oficina por defecto si no vienen) con las reglas de `CitasService`; un choque de horario
+   * Crea la cita (tipo por defecto si no viene) con las reglas de `CitasService`; un choque de horario
    * responde 409 `cita_no_disponible`. `casoId` es null si la cita no se liga a ningún caso.
    */
   private async crearCita(
@@ -632,36 +608,27 @@ export class AdmisionesService {
       abogadoId: string;
       clienteId: string;
       areaDerechoId: string;
-      tipoCasoId: string;
       casoId: string | null;
-      urgenciaPorDefecto: string;
     },
     alcance: Alcance,
     usuarioId: string,
   ): Promise<{ id: string; fecha: string; hora: string }> {
-    const { abogadoId, clienteId, areaDerechoId, tipoCasoId, casoId } = destino;
+    const { abogadoId, clienteId, areaDerechoId, casoId } = destino;
     if (cita.tipoCitaId && !(await em.exists(TipoCita, { where: { id: cita.tipoCitaId, activo: true } }))) {
       throw new BadRequestException("El tipo de cita no existe o no está activo");
     }
-    if (cita.oficinaId && !(await em.exists(Oficina, { where: { id: cita.oficinaId, activo: true } }))) {
-      throw new BadRequestException("La oficina no existe o no está activa");
-    }
     const tipoCitaId = cita.tipoCitaId ?? (await this.tipoCitaInicial());
-    const oficinaId = cita.oficinaId ?? (await this.oficinaPorDefecto(em, abogadoId));
-    if (!tipoCitaId || !oficinaId) {
-      throw new BadRequestException("No hay un tipo de cita o una oficina activos para agendar la cita");
+    if (!tipoCitaId) {
+      throw new BadRequestException("No hay un tipo de cita activo para agendar la cita");
     }
     const datos: CreateCitaDto = {
       clienteId,
       abogadoId,
       areaDerechoId,
-      tipoCasoId,
       tipoCitaId,
-      oficinaId,
       fecha: cita.fecha,
       hora: cita.hora,
       descripcion: cita.descripcion?.trim() || undefined,
-      urgencia: cita.urgencia ?? destino.urgenciaPorDefecto,
       origen: "panel_web",
       creadoPorUsuarioId: usuarioId,
     };
@@ -682,16 +649,6 @@ export class AdmisionesService {
       }
       throw error;
     }
-  }
-
-  /** La oficina del abogado si está activa; si no, la primera activa. */
-  private async oficinaPorDefecto(em: EntityManager, abogadoId: string): Promise<string | null> {
-    const filas: { id: string }[] = await em.query(
-      `SELECT o.id FROM oficinas o LEFT JOIN abogados a ON a.oficina_id = o.id AND a.id = $1
-        WHERE o.activo = TRUE ORDER BY (a.id IS NOT NULL) DESC, o.nombre LIMIT 1`,
-      [abogadoId],
-    );
-    return filas[0]?.id ?? null;
   }
 
   /* ------------------------------------------------------------------ */
@@ -779,10 +736,6 @@ export class AdmisionesService {
     // Validaciones previas a crear nada (todo es una transacción, pero así los errores 400 salen antes).
     if (pasoCaso.modo === "nuevo" && pasoCaso.datos) await this.validarCatalogo(em, pasoCaso.datos);
     if (dto.cita) {
-      const { areaDerechoId, tipoCasoId } = dto.cita.datos;
-      if ((areaDerechoId && !tipoCasoId) || (!areaDerechoId && tipoCasoId)) {
-        throw new BadRequestException("Indica el área de derecho y el tipo de caso de la cita juntos");
-      }
       await this.validarCatalogo(em, dto.cita.datos);
     }
 
@@ -795,8 +748,6 @@ export class AdmisionesService {
 
     let caso: ConfirmarPasosRespuesta["caso"] = null;
     let areaDerechoId: string | null = dto.cita?.datos.areaDerechoId ?? null;
-    let tipoCasoId: string | null = dto.cita?.datos.tipoCasoId ?? null;
-    let urgenciaPorDefecto = "media";
     let documentosMovidos = 0;
     let idsMovidos: string[] = [];
     let documentosDescartados = 0;
@@ -808,8 +759,6 @@ export class AdmisionesService {
       const codigo = await this.completarCaso(em, admision, cliente.id, datos, usuarioId, "confirmar_pasos");
       caso = { id: admision.id, codigoCaso: codigo, titulo: datos.titulo.trim(), estado: "en_evaluacion", nuevo: true };
       areaDerechoId ??= datos.areaDerechoId ?? null;
-      tipoCasoId ??= datos.tipoCasoId ?? null;
-      urgenciaPorDefecto = datos.prioridad ?? "media";
     } else {
       let destino: Caso | null = null;
       if (pasoCaso.modo === "existente") {
@@ -834,8 +783,6 @@ export class AdmisionesService {
         documentosDescartados = traspaso.repetidos;
         caso = { id: destino.id, codigoCaso: destino.codigoCaso, titulo: destino.titulo, estado: destino.estado, nuevo: false };
         areaDerechoId ??= destino.areaDerechoId ?? null;
-        tipoCasoId ??= destino.tipoCasoId ?? null;
-        urgenciaPorDefecto = destino.prioridad ?? "media";
       } else {
         admisionEstado = "cerrada";
         const descartados: { id: string }[] = await em.query(`SELECT id FROM caso_documentos WHERE caso_id = $1`, [admision.id]);
@@ -851,8 +798,8 @@ export class AdmisionesService {
 
     let cita: ConfirmarPasosRespuesta["cita"] = null;
     if (dto.cita) {
-      if (!areaDerechoId || !tipoCasoId) {
-        throw new BadRequestException("Para agendar la cita indica el área de derecho y el tipo de caso");
+      if (!areaDerechoId) {
+        throw new BadRequestException("Para agendar la cita indica el área de derecho");
       }
       cita = await this.crearCita(
         em,
@@ -861,9 +808,7 @@ export class AdmisionesService {
           abogadoId: admision.abogadoId,
           clienteId: cliente.id,
           areaDerechoId,
-          tipoCasoId,
           casoId: caso?.id ?? null,
-          urgenciaPorDefecto,
         },
         alcance,
         usuarioId,

@@ -23,8 +23,6 @@ export const ESTADOS_CITA = [
 ] as const;
 export type EstadoCita = (typeof ESTADOS_CITA)[number];
 
-export const URGENCIAS = ["alta", "media", "baja"] as const;
-export type UrgenciaCita = (typeof URGENCIAS)[number];
 
 export const ORIGENES_CITA = ["chatbot", "panel_web", "presencial"] as const;
 export type OrigenCita = (typeof ORIGENES_CITA)[number];

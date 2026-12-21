@@ -58,7 +58,7 @@ export interface DatosRequisitos {
   juzgado: string | null;
   nurej: string | null;
   clienteId: string | null;
-  tipoCasoId: string | null;
+  areaDerechoId: string | null;
   descripcion: string | null;
   documentos: DocumentoRequisitos[];
 }
@@ -96,8 +96,8 @@ export function evaluarRequisitos(tipoEscrito: TipoEscritoRequisitos, d: DatosRe
       gravedad: "bloquea",
     });
   }
-  if (!d.tipoCasoId) {
-    faltantes.push({ campo: "tipoCaso", mensaje: "El caso no tiene tipo de proceso", gravedad: "aviso" });
+  if (!d.areaDerechoId) {
+    faltantes.push({ campo: "areaDerecho", mensaje: "El caso no tiene área de derecho", gravedad: "aviso" });
   }
   if (vacio(d.descripcion)) {
     faltantes.push({ campo: "descripcion", mensaje: "El caso no tiene descripción de los hechos", gravedad: "aviso" });

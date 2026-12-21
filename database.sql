@@ -547,6 +547,22 @@ CREATE TABLE IF NOT EXISTS bloqueos_horario (
 CREATE INDEX IF NOT EXISTS idx_bloqueos_horario_abogado_fechas
     ON bloqueos_horario (abogado_id, fecha_inicio, fecha_fin);
 
+-- Simplificación del modelo: ver migrations/017_simplificar_campos.sql
+-- Columnas SIN USO (no se borran; se podrán eliminar más adelante): citas.tipo_caso_id, citas.oficina_id, citas.urgencia,
+-- casos.tipo_caso_id, casos.prioridad, clientes.plataforma, clientes.user_id_plataforma.
+ALTER TABLE citas ALTER COLUMN tipo_caso_id DROP NOT NULL;
+ALTER TABLE citas ALTER COLUMN oficina_id DROP NOT NULL;
+ALTER TABLE citas ALTER COLUMN urgencia DROP DEFAULT;
+ALTER TABLE casos ALTER COLUMN prioridad DROP NOT NULL;
+ALTER TABLE casos ALTER COLUMN prioridad DROP DEFAULT;
+COMMENT ON COLUMN citas.tipo_caso_id IS 'SIN USO desde 017: se podrá eliminar.';
+COMMENT ON COLUMN citas.oficina_id IS 'SIN USO desde 017: se podrá eliminar.';
+COMMENT ON COLUMN citas.urgencia IS 'SIN USO desde 017: se podrá eliminar.';
+COMMENT ON COLUMN casos.tipo_caso_id IS 'SIN USO desde 017: se podrá eliminar.';
+COMMENT ON COLUMN casos.prioridad IS 'SIN USO desde 017: se podrá eliminar.';
+COMMENT ON COLUMN clientes.plataforma IS 'SIN USO desde 017: se podrá eliminar.';
+COMMENT ON COLUMN clientes.user_id_plataforma IS 'SIN USO desde 017: se podrá eliminar.';
+
 CREATE TABLE IF NOT EXISTS normas (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     nombre VARCHAR(200) NOT NULL UNIQUE,

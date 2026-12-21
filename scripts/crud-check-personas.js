@@ -65,11 +65,12 @@ async function probarClientes(adminToken, abogadoToken) {
     nombreCompleto: 'ZZ-CHECK cliente',
     telefono: '0000000',
     email: 'zz.check.cliente@example.com',
-    plataforma: 'panel_web',
   };
 
   let r = await request('POST', base, nuevo);
   ok(r.status === 401, `POST sin token -> 401 (obtenido ${r.status})`);
+  r = await request('POST', base, { ...nuevo, plataforma: 'panel_web' }, abogadoToken);
+  ok(r.status === 400, `POST con plataforma (ya no existe) -> 400 (obtenido ${r.status})`);
   r = await request('POST', base, {}, abogadoToken);
   ok(r.status === 400, `POST con cuerpo vacío -> 400 (obtenido ${r.status})`);
   r = await request('POST', base, { ...nuevo, email: 'no-es-email' }, abogadoToken);

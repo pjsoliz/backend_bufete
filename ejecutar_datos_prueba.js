@@ -75,10 +75,6 @@ async function run() {
     const resCount = await client.query("SELECT COUNT(*) FROM citas WHERE fecha >= '2026-05-01' AND fecha <= '2026-05-31'");
     console.log(`Verificación: Total de citas en Mayo 2026 en la DB: ${resCount.rows[0].count}`);
 
-    const resUrgencia = await client.query("SELECT urgencia, COUNT(*) as total FROM citas WHERE fecha >= '2026-05-01' AND fecha <= '2026-05-31' GROUP BY urgencia ORDER BY total DESC");
-    console.log('\nDistribución por Urgencia:');
-    resUrgencia.rows.forEach(r => console.log(` - ${r.urgencia}: ${r.total}`));
-
     const resEstado = await client.query("SELECT estado, COUNT(*) as total FROM citas WHERE fecha >= '2026-05-01' AND fecha <= '2026-05-31' GROUP BY estado ORDER BY total DESC");
     console.log('\nDistribución por Estado:');
     resEstado.rows.forEach(r => console.log(` - ${r.estado}: ${r.total}`));

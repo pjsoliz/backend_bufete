@@ -11,9 +11,7 @@ import {
 import { Cliente } from "./cliente.entity";
 import { Abogado } from "./abogado.entity";
 import { AreaDerecho } from "./area-derecho.entity";
-import { TipoCaso } from "./tipo-caso.entity";
 import { TipoCita } from "./tipo-cita.entity";
-import { Oficina } from "./oficina.entity";
 import { Usuario } from "./usuario.entity";
 import { Notificacion } from "./notificacion.entity";
 
@@ -32,14 +30,8 @@ export class Cita {
   @Column({ type: "uuid", name: "area_derecho_id" })
   areaDerechoId: string;
 
-  @Column({ type: "uuid", name: "tipo_caso_id" })
-  tipoCasoId: string | null;
-
   @Column({ type: "uuid", name: "tipo_cita_id", nullable: true })
   tipoCitaId: string | null;
-
-  @Column({ type: "uuid", name: "oficina_id", nullable: true })
-  oficinaId: string;
 
   /** Caso al que está ligada la cita (p. ej. la que nace de una admisión); null si no hay. */
   @Column({ type: "uuid", name: "caso_id", nullable: true })
@@ -60,9 +52,6 @@ export class Cita {
 
   @Column({ type: "varchar", length: 50, default: "pendiente" })
   estado: string; // 'pendiente', 'confirmada', 'completada', 'cancelada', 'no_asistio'
-
-  @Column({ type: "varchar", length: 20, default: "media" })
-  urgencia: string; // 'alta', 'media', 'baja'
 
   @Column({ type: "varchar", length: 50 })
   origen: string; // 'chatbot', 'panel_web', 'presencial'
@@ -118,17 +107,9 @@ export class Cita {
   @JoinColumn({ name: "area_derecho_id" })
   areaDerecho: AreaDerecho;
 
-  @ManyToOne(() => TipoCaso, (tipoCaso) => tipoCaso.citas)
-  @JoinColumn({ name: "tipo_caso_id" })
-  tipoCaso: TipoCaso;
-
   @ManyToOne(() => TipoCita, (tipoCita) => tipoCita.citas)
   @JoinColumn({ name: "tipo_cita_id" })
   tipoCita: TipoCita;
-
-  @ManyToOne(() => Oficina, (oficina) => oficina.citas)
-  @JoinColumn({ name: "oficina_id" })
-  oficina: Oficina;
 
   @ManyToOne(() => Usuario, (usuario) => usuario.citasCreadas, {
     nullable: true,

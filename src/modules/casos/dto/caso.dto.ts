@@ -28,8 +28,6 @@ export const ESTADOS_CASO = [
   "archivado",
 ] as const;
 
-export const PRIORIDADES_CASO = ["alta", "media", "baja"] as const;
-
 export class CreateCasoDto {
   @IsString()
   @IsNotEmpty({ message: "El título del caso es requerido" })
@@ -55,10 +53,6 @@ export class CreateCasoDto {
 
   @IsUUID("4")
   @IsOptional()
-  tipoCasoId?: string;
-
-  @IsUUID("4")
-  @IsOptional()
   citaOrigenId?: string;
 
   @IsEnum(ESTADOS_CASO)
@@ -68,10 +62,6 @@ export class CreateCasoDto {
   @IsEnum(ETAPAS_PROCESALES)
   @IsOptional()
   etapaProcesal?: string;
-
-  @IsEnum(PRIORIDADES_CASO)
-  @IsOptional()
-  prioridad?: string;
 
   @IsString()
   @IsOptional()
@@ -120,10 +110,6 @@ export class UpdateCasoDto {
   @IsOptional()
   areaDerechoId?: string;
 
-  @IsUUID("4")
-  @IsOptional()
-  tipoCasoId?: string;
-
   @IsEnum(ESTADOS_CASO)
   @IsOptional()
   estado?: string;
@@ -131,10 +117,6 @@ export class UpdateCasoDto {
   @IsEnum(ETAPAS_PROCESALES)
   @IsOptional()
   etapaProcesal?: string;
-
-  @IsEnum(PRIORIDADES_CASO)
-  @IsOptional()
-  prioridad?: string;
 
   @IsString()
   @IsOptional()
@@ -215,10 +197,6 @@ export class FilterCasosDto {
   @IsOptional()
   @IsEnum(ESTADOS_CASO)
   estado?: string;
-
-  @IsOptional()
-  @IsEnum(PRIORIDADES_CASO)
-  prioridad?: string;
 
   @IsOptional()
   @IsUUID("4")

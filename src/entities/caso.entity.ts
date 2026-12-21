@@ -11,7 +11,6 @@ import {
 import { Cliente } from "./cliente.entity";
 import { Abogado } from "./abogado.entity";
 import { AreaDerecho } from "./area-derecho.entity";
-import { TipoCaso } from "./tipo-caso.entity";
 import { Cita } from "./cita.entity";
 import { Usuario } from "./usuario.entity";
 import { CasoDocumento } from "./caso-documento.entity";
@@ -41,9 +40,6 @@ export class Caso {
   @Column({ type: "uuid", name: "area_derecho_id", nullable: true })
   areaDerechoId: string | null;
 
-  @Column({ type: "uuid", name: "tipo_caso_id", nullable: true })
-  tipoCasoId: string | null;
-
   @Column({ type: "uuid", name: "cita_origen_id", nullable: true })
   citaOrigenId: string | null;
 
@@ -57,9 +53,6 @@ export class Caso {
     default: "inicio",
   })
   etapaProcesal: string;
-
-  @Column({ type: "varchar", length: 20, default: "media" })
-  prioridad: string;
 
   @Column({ type: "varchar", length: 100, nullable: true })
   nurej: string | null;
@@ -97,10 +90,6 @@ export class Caso {
   @ManyToOne(() => AreaDerecho, { nullable: true })
   @JoinColumn({ name: "area_derecho_id" })
   areaDerecho: AreaDerecho | null;
-
-  @ManyToOne(() => TipoCaso, { nullable: true })
-  @JoinColumn({ name: "tipo_caso_id" })
-  tipoCaso: TipoCaso | null;
 
   @ManyToOne(() => Cita, { nullable: true })
   @JoinColumn({ name: "cita_origen_id" })

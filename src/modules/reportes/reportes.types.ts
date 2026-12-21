@@ -1,6 +1,6 @@
 /** PostgreSQL devuelve los COUNT como texto. */
 export interface CasoSolicitado {
-  tipoCaso: string | null;
+  areaDerecho: string | null;
   total: string;
 }
 
@@ -24,16 +24,10 @@ export interface ConteoPorOrigen {
   total: string;
 }
 
-export interface ConteoPorUrgencia {
-  urgencia: string;
-  total: string;
-}
-
 export interface EstadisticasMes {
   mes: number;
   anio: number;
   totalCitas: number;
   citasPorEstado: ConteoPorEstado[];
   citasPorOrigen: ConteoPorOrigen[];
-  citasPorUrgencia: ConteoPorUrgencia[];
 }

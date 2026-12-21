@@ -116,26 +116,23 @@ export class CitasService {
     const result = await manager.query(
       `
       INSERT INTO citas (
-        id, cliente_id, abogado_id, area_derecho_id, tipo_caso_id,
-        tipo_cita_id, oficina_id, fecha, hora, descripcion,
-        notas_adicionales, urgencia, origen, telefono_contacto,
+        id, cliente_id, abogado_id, area_derecho_id,
+        tipo_cita_id, fecha, hora, descripcion,
+        notas_adicionales, origen, telefono_contacto,
         recordatorio_enviado, estado, creado_por_usuario_id, caso_id, created_at, updated_at
       ) VALUES (
-        gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7::date, $8, $9, $10, $11, $12, $13, false, 'pendiente', $14, $15, NOW(), NOW()
+        gen_random_uuid(), $1, $2, $3, $4, $5::date, $6, $7, $8, $9, $10, false, 'pendiente', $11, $12, NOW(), NOW()
       ) RETURNING id
     `,
       [
         createCitaDto.clienteId,
         abogadoId,
         createCitaDto.areaDerechoId,
-        createCitaDto.tipoCasoId,
         createCitaDto.tipoCitaId || null,
-        createCitaDto.oficinaId || null,
         createCitaDto.fecha,
         createCitaDto.hora,
         createCitaDto.descripcion || null,
         createCitaDto.notasAdicionales || null,
-        createCitaDto.urgencia || "media",
         createCitaDto.origen,
         createCitaDto.telefonoContacto || null,
         createCitaDto.creadoPorUsuarioId || null,
@@ -158,9 +155,7 @@ export class CitasService {
       .leftJoinAndSelect("cita.cliente", "cliente")
       .leftJoinAndSelect("cita.abogado", "abogado")
       .leftJoinAndSelect("cita.areaDerecho", "areaDerecho")
-      .leftJoinAndSelect("cita.tipoCaso", "tipoCaso")
       .leftJoinAndSelect("cita.tipoCita", "tipoCita")
-      .leftJoinAndSelect("cita.oficina", "oficina")
       .leftJoinAndSelect("cita.creadoPorUsuario", "creadoPorUsuario");
 
     if (filterDto.fechaInicio && filterDto.fechaFin) {
@@ -189,12 +184,6 @@ export class CitasService {
       query.andWhere("cita.origen = :origen", { origen: filterDto.origen });
     }
 
-    if (filterDto.urgencia) {
-      query.andWhere("cita.urgencia = :urgencia", {
-        urgencia: filterDto.urgencia,
-      });
-    }
-
     if (filterDto.busqueda) {
       query.andWhere(
         "(cliente.nombreCompleto ILIKE :busqueda OR abogado.nombre ILIKE :busqueda)",
@@ -215,9 +204,7 @@ export class CitasService {
         "cliente",
         "abogado",
         "areaDerecho",
-        "tipoCaso",
         "tipoCita",
-        "oficina",
         "creadoPorUsuario",
         "canceladaPorUsuario",
       ],
@@ -396,7 +383,7 @@ export class CitasService {
     }
     return await this.citaRepository.find({
       where: { abogadoId },
-      relations: ["cliente", "areaDerecho", "tipoCaso", "tipoCita", "oficina"],
+      relations: ["cliente", "areaDerecho", "tipoCita"],
       order: { fecha: "DESC", hora: "DESC" },
     });
   }
@@ -407,7 +394,7 @@ export class CitasService {
     }
     return await this.citaRepository.find({
       where: alcance ? { clienteId, abogadoId: alcance } : { clienteId },
-      relations: ["abogado", "areaDerecho", "tipoCaso", "tipoCita", "oficina"],
+      relations: ["abogado", "areaDerecho", "tipoCita"],
       order: { fecha: "DESC", hora: "DESC" },
     });
   }

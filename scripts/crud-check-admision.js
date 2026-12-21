@@ -219,7 +219,7 @@ ejecutar(async (admin, creados) => {
     if (!tarea1) return;
     esperar(await request('GET', `/casos/${adm}/ia/tareas/${tarea1}`, null, b.token), 404, 'B no ve la tarea de A');
     const t1 = await esperarFinal(adm, tarea1, a.token);
-    ok(!!t1 && t1.estado === 'completada' && t1.agente === 'admision' && t1.promptVersion === 'v2', `la tarea termina completada (${t1 && t1.estado} ${t1 && t1.errorCodigo})`);
+    ok(!!t1 && t1.estado === 'completada' && t1.agente === 'admision' && t1.promptVersion === 'v3', `la tarea termina completada (${t1 && t1.estado} ${t1 && t1.errorCodigo})`);
     r = await request('GET', `/admisiones/${adm}`, null, a.token);
     ok(!!r.data && r.data.ultimaTarea && r.data.ultimaTarea.id === tarea1 && r.data.ultimaTarea.estado === 'completada', 'detalle: última tarea completada');
     ok(!!r.data && r.data.ultimaTarea && !('resultado' in r.data.ultimaTarea), 'detalle: la tarea no lleva resultado');
@@ -252,7 +252,8 @@ ejecutar(async (admin, creados) => {
     ok(p.caso.tipoProceso === 'divorcio', `tipo de proceso (${p.caso.tipoProceso})`);
     ok(/Marcelina Quispe Mamani/.test(p.caso.titulo) && p.caso.titulo.startsWith('Divorcio'), `título propuesto (${p.caso.titulo})`);
     ok(typeof p.caso.juzgado === 'string' && /Juzgado/i.test(p.caso.juzgado), `juzgado real (${p.caso.juzgado})`);
-    ok(['baja', 'media', 'alta'].includes(p.caso.prioridad), `prioridad válida (${p.caso.prioridad})`);
+    ok(claves(p.caso) === 'areaDerechoId,descripcion,juzgado,nurej,tipoProceso,titulo', `claves de caso en la propuesta, sin tipoCasoId ni prioridad (${claves(p.caso)})`);
+    ok(claves(p.cita) === 'areaDerechoId,descripcion,fechaSugerida,horaSugerida,tipoCitaId', `claves de la cita sugerida, sin urgencia ni tipoCasoId (${claves(p.cita)})`);
     ok(p.caso.areaDerechoId === null || typeof p.caso.areaDerechoId === 'string', 'areaDerechoId sugerida o null');
     ok(p.hijos.cantidad === 2 && Array.isArray(p.hijos.edades), `hijos: 2 menores (${p.hijos.cantidad})`);
     ok(p.fechasClave.length >= 1 && p.fechasClave.every((f) => !SEUDONIMO.test(f.fecha)), 'fechas clave rehidratadas');
@@ -286,7 +287,7 @@ ejecutar(async (admin, creados) => {
     r = await request('GET', `/admisiones/${adm}/propuesta`, null, a.token);
     const casosCand = (r.data && r.data.candidatos && r.data.candidatos.casos) || [];
     ok(casosCand.length === 1 && casosCand[0].id === casoActivo, `candidatos.casos: solo el caso activo, no el cerrado (${casosCand.length})`);
-    ok(casosCand.length === 1 && claves(casosCand[0]) === 'codigoCaso,createdAt,estado,id,prioridad,tipoCaso,titulo', `candidatos.casos: claves de cada caso (${claves(casosCand[0])})`);
+    ok(casosCand.length === 1 && claves(casosCand[0]) === 'areaDerecho,codigoCaso,createdAt,estado,id,titulo', `candidatos.casos: claves de cada caso (${claves(casosCand[0])})`);
     r = await request('GET', `/admisiones/${adm}/propuesta`, null, admin);
     ok(r.status === 200 && r.data.candidatos.cliente && r.data.candidatos.cliente.id === dupTel && !JSON.stringify(r.data.candidatos).includes(ajenoTel), 'admin: los candidatos son solo del abogado de la admisión');
 
@@ -344,7 +345,7 @@ ejecutar(async (admin, creados) => {
 
     console.log('\n--- Confirmar: validación y alcance ---');
     const conf = `/admisiones/${adm}/confirmar`;
-    const casoOk = { titulo: 'ZZ-CHECK Divorcio y asistencia', descripcion: 'Descripción de prueba', prioridad: 'alta' };
+    const casoOk = { titulo: 'ZZ-CHECK Divorcio y asistencia', descripcion: 'Descripción de prueba' };
     esperar(await request('POST', conf, { cliente: { nuevo: { nombreCompleto: 'X' } }, caso: casoOk }, null), 401, 'sin token');
     esperar(await request('POST', conf, {}, a.token), 400, 'cuerpo vacío');
     esperar(await request('POST', conf, { caso: casoOk }, a.token), 400, 'sin cliente');
@@ -355,35 +356,11 @@ ejecutar(async (admin, creados) => {
     esperar(await request('POST', conf, { cliente: { nuevo: { nombreCompleto: '' } }, caso: casoOk }, a.token), 400, 'nuevo sin nombre');
     esperar(await request('POST', conf, { cliente: { nuevo: { nombreCompleto: 'X', email: 'no-es-correo' } }, caso: casoOk }, a.token), 400, 'correo inválido');
     esperar(await request('POST', conf, { cliente: { nuevo: { nombreCompleto: 'X' } }, caso: { ...casoOk, titulo: '' } }, a.token), 400, 'título vacío');
-    esperar(await request('POST', conf, { cliente: { nuevo: { nombreCompleto: 'X' } }, caso: { ...casoOk, prioridad: 'urgente' } }, a.token), 400, 'prioridad inválida');
+    esperar(await request('POST', conf, { cliente: { nuevo: { nombreCompleto: 'X' } }, caso: { ...casoOk, prioridad: 'alta' } }, a.token), 400, 'prioridad ya no se acepta');
     esperar(await request('POST', conf, { cliente: { nuevo: { nombreCompleto: 'X' } }, caso: { ...casoOk, estado: 'admision' } }, a.token), 400, 'campo estado no permitido');
     esperar(await request('POST', conf, { cliente: { nuevo: { nombreCompleto: 'X' } }, caso: { ...casoOk, areaDerechoId: ID_FALSO } }, a.token), 400, 'área de derecho inexistente');
-    // Catálogos: tipo inactivo, tipo de otra área y tipo activo del área correcta (se crean y se borran aquí).
-    const tmp = { areas: [], tipos: [] };
-    try {
-      const nuevoArea = await request('POST', '/areas-derecho', { nombre: 'ZZ-CHECK Área 1' }, admin);
-      const nuevoArea2 = await request('POST', '/areas-derecho', { nombre: 'ZZ-CHECK Área 2' }, admin);
-      if (nuevoArea.status === 201) tmp.areas.push(nuevoArea.data.id);
-      if (nuevoArea2.status === 201) tmp.areas.push(nuevoArea2.data.id);
-      if (tmp.areas.length === 2) {
-        const [area1, area2] = tmp.areas;
-        const tInactivo = await request('POST', '/tipos-caso', { areaDerechoId: area1, nombre: 'ZZ-CHECK Tipo inactivo', activo: false }, admin);
-        const tActivo = await request('POST', '/tipos-caso', { areaDerechoId: area1, nombre: 'ZZ-CHECK Tipo activo' }, admin);
-        for (const t of [tInactivo, tActivo]) if (t.status === 201) tmp.tipos.push(t.data.id);
-        if (tmp.tipos.length === 2) {
-          const [idInactivo, idActivo] = tmp.tipos;
-          const nuevo = { nuevo: { nombreCompleto: 'X' } };
-          esperar(await request('POST', conf, { cliente: nuevo, caso: { ...casoOk, tipoCasoId: idInactivo } }, a.token), 400, 'tipo de caso inactivo -> 400');
-          esperar(await request('POST', conf, { cliente: nuevo, caso: { ...casoOk, areaDerechoId: area1, tipoCasoId: idInactivo } }, a.token), 400, 'tipo de caso inactivo con área -> 400');
-          r = await request('POST', conf, { cliente: nuevo, caso: { ...casoOk, areaDerechoId: area2, tipoCasoId: idActivo } }, a.token);
-          esperar(r, 400, 'tipo de caso de otra área -> 400');
-          ok(!!r.data && /área/i.test(String(r.data.message)), 'el mensaje explica que el tipo no pertenece al área');
-        }
-      }
-    } finally {
-      for (const id of tmp.tipos) await request('DELETE', `/tipos-caso/${id}`, null, admin);
-      for (const id of tmp.areas) await request('DELETE', `/areas-derecho/${id}`, null, admin);
-    }
+    // El tipo de caso y la prioridad ya no existen en la API (ValidationPipe con forbidNonWhitelisted -> 400).
+    esperar(await request('POST', conf, { cliente: { nuevo: { nombreCompleto: 'X' } }, caso: { ...casoOk, tipoCasoId: ID_FALSO } }, a.token), 400, 'tipoCasoId ya no se acepta');
     esperar(await request('POST', conf, { cliente: { nuevo: { nombreCompleto: 'X' } }, caso: casoOk }, b.token), 404, 'B no puede confirmar la admisión de A');
     esperar(await request('POST', conf, { cliente: { id: ajenoTel }, caso: casoOk }, a.token), 404, 'A no puede vincular un cliente de B');
     esperar(await request('DELETE', `/admisiones/${adm}`, null, b.token), 404, 'B no puede descartar la admisión de A');
@@ -426,7 +403,7 @@ ejecutar(async (admin, creados) => {
     if (caso.clienteId) creados.clientes.push(caso.clienteId);
     ok(caso.id === adm, 'el caso confirmado es la misma fila (los documentos quedan vinculados)');
     ok(/^CASO-\d{4}-\d{4}$/.test(caso.codigoCaso), `código definitivo (${caso.codigoCaso})`);
-    ok(caso.estado === 'en_evaluacion' && caso.etapaProcesal === 'inicio' && caso.prioridad === 'alta', 'estado inicial normal y datos del formulario');
+    ok(caso.estado === 'en_evaluacion' && caso.etapaProcesal === 'inicio' && !('prioridad' in caso) && !('tipoCaso' in caso), 'estado inicial normal, sin prioridad ni tipo de caso');
     ok(caso.abogadoId === a.id && caso.cliente && caso.cliente.abogadoId === a.id, 'caso y cliente nuevo quedan con el abogado de la admisión');
     ok(caso.juzgado === 'Juzgado de prueba' && caso.nurej === 'NUREJ-ZZ-1', 'juzgado y nurej guardados');
     const hoy = new Date(Date.now() - 4 * 3600 * 1000).toISOString().slice(0, 10);
@@ -458,7 +435,7 @@ ejecutar(async (admin, creados) => {
       esperar(await request('POST', `/admisiones/${adm2}/confirmar`, { cliente: { id: ajenoTel }, caso: casoOk }, admin), 400, 'el admin no puede vincular un cliente de otro abogado');
       r = await request('POST', `/admisiones/${adm2}/confirmar`, { cliente: { id: dupTel }, caso: { titulo: 'ZZ-CHECK con cliente existente' } }, a.token);
       esperar(r, 201, 'A confirma con un cliente existente suyo');
-      ok(!!r.data && r.data.clienteId === dupTel && /^CASO-\d{4}-\d{4}$/.test(r.data.codigoCaso) && r.data.prioridad === 'media', 'caso vinculado al cliente existente, prioridad por defecto media');
+      ok(!!r.data && r.data.clienteId === dupTel && /^CASO-\d{4}-\d{4}$/.test(r.data.codigoCaso), 'caso vinculado al cliente existente');
       ok(!!r.data && r.data.codigoCaso !== caso.codigoCaso, 'cada confirmación recibe un código distinto');
       admisiones.splice(admisiones.findIndex((x) => x.id === adm2), 1);
     }
@@ -467,8 +444,6 @@ ejecutar(async (admin, creados) => {
     {
       const areas = await request('GET', '/areas-derecho', null, admin);
       const area = Array.isArray(areas.data) ? areas.data.find((x) => x.activo !== false) : null;
-      const tipos = area ? await request('GET', `/tipos-caso?areaDerechoId=${area.id}`, null, admin) : null;
-      const tipo = tipos && Array.isArray(tipos.data) ? tipos.data.find((x) => x.activo !== false) : null;
       const diaHabil = (desde) => {
         const d = new Date(Date.now() + desde * 86400000);
         while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() + 1);
@@ -477,15 +452,15 @@ ejecutar(async (admin, creados) => {
       const fecha = diaHabil(21);
       r = await crearAdmision(a.token, {});
       const adm4 = r.data && r.data.id;
-      if (adm4 && area && tipo) {
+      if (adm4 && area) {
         const todo = `/admisiones/${adm4}/confirmar-todo`;
-        const caso4 = { titulo: 'ZZ-CHECK confirmar todo', areaDerechoId: area.id, tipoCasoId: tipo.id };
+        const caso4 = { titulo: 'ZZ-CHECK confirmar todo', areaDerechoId: area.id };
         const cl = { nuevo: { nombreCompleto: 'ZZ-CHECK Todo Principal' } };
         esperar(await request('POST', todo, { cliente: cl, caso: caso4 }, null), 401, 'confirmar-todo sin token');
         esperar(await request('POST', todo, { cliente: cl, caso: caso4 }, b.token), 404, 'B no puede confirmar-todo la admisión de A');
         esperar(await request('POST', todo, { caso: caso4 }, a.token), 400, 'confirmar-todo sin cliente');
         esperar(await request('POST', todo, { cliente: cl, caso: caso4, cita: { fecha: 'mañana', hora: '10:00' } }, a.token), 400, 'cita con fecha inválida');
-        esperar(await request('POST', todo, { cliente: cl, caso: { titulo: 'ZZ-CHECK sin tipo' }, cita: { fecha, hora: '10:00' } }, a.token), 400, 'cita sin área ni tipo de caso');
+        esperar(await request('POST', todo, { cliente: cl, caso: { titulo: 'ZZ-CHECK sin tipo' }, cita: { fecha, hora: '10:00' } }, a.token), 400, 'cita sin área de derecho');
         esperar(await request('POST', todo, { cliente: cl, caso: caso4, cita: { fecha: '2027-02-31', hora: '10:00' } }, a.token), 400, 'cita el 31 de febrero -> 400');
         esperar(await request('POST', todo, { cliente: { id: ajenoTel }, caso: caso4 }, a.token), 404, 'cliente ajeno -> 404');
         esperar(await request('POST', todo, { cliente: cl, clientesAdicionales: [cl], caso: caso4 }, a.token), 400, 'cliente adicional igual al principal -> 400');
@@ -520,7 +495,7 @@ ejecutar(async (admin, creados) => {
           ok(sql(`SELECT count(*) FROM clientes WHERE nombre_completo = 'ZZ-CHECK Choque'`)?.[0]?.[0] === '0', 'tras el choque no se creó ningún cliente');
         }
       } else {
-        ok(false, 'hay un área y un tipo de caso activos para probar confirmar-todo');
+        ok(false, 'hay un área de derecho activa para probar confirmar-todo');
       }
     }
 
@@ -732,8 +707,6 @@ ejecutar(async (admin, creados) => {
     {
       const areas = await request('GET', '/areas-derecho', null, admin);
       const area = Array.isArray(areas.data) ? areas.data.find((x) => x.activo !== false) : null;
-      const tipos = area ? await request('GET', `/tipos-caso?areaDerechoId=${area.id}`, null, admin) : null;
-      const tipo = tipos && Array.isArray(tipos.data) ? tipos.data.find((x) => x.activo !== false) : null;
       const diaHabil = (desde) => {
         const d = new Date(Date.now() + desde * 86400000);
         while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() + 1);
@@ -741,16 +714,16 @@ ejecutar(async (admin, creados) => {
       };
       const fechaCita = diaHabil(23);
       const nu = await admisionConDocumento(a.token, 'caso-nuevo.txt');
-      if (nu && area && tipo) {
-        const casoNuevo = { modo: 'nuevo', datos: { titulo: 'ZZ-CHECK pasos caso nuevo', areaDerechoId: area.id, tipoCasoId: tipo.id, prioridad: 'alta' } };
+      if (nu && area) {
+        const casoNuevo = { modo: 'nuevo', datos: { titulo: 'ZZ-CHECK pasos caso nuevo', areaDerechoId: area.id } };
         const clNuevo = { modo: 'nuevo', datos: { nombreCompleto: 'ZZ-CHECK Pasos Caso Nuevo' } };
         // Rechazos que no dejan nada creado.
         esperar(await pasosOk(nu.id, { cliente: clNuevo, caso: casoNuevo, cita: { datos: { fecha: 'mañana', hora: '10:00' } } }, a.token), 400, 'cita con fecha inválida');
         esperar(await pasosOk(nu.id, { cliente: clNuevo, caso: casoNuevo, cita: { datos: { fecha: '2027-02-31', hora: '10:00' } } }, a.token), 400, 'cita el 31 de febrero');
         esperar(await pasosOk(nu.id, { cliente: clNuevo, caso: casoNuevo, cita: {} }, a.token), 400, 'cita sin datos');
-        esperar(await pasosOk(nu.id, { cliente: clNuevo, caso: casoNuevo, cita: { datos: { fecha: fechaCita, hora: '10:00', areaDerechoId: area.id } } }, a.token), 400, 'cita con área sin tipo');
+        esperar(await pasosOk(nu.id, { cliente: clNuevo, caso: casoNuevo, cita: { datos: { fecha: fechaCita, hora: '10:00', tipoCasoId: ID_FALSO } } }, a.token), 400, 'cita con tipoCasoId (ya no se acepta)');
         esperar(await pasosOk(nu.id, { cliente: clNuevo, caso: { modo: 'nuevo', datos: { titulo: 'x', areaDerechoId: ID_FALSO } } }, a.token), 400, 'área de derecho inexistente');
-        esperar(await pasosOk(nu.id, { cliente: clNuevo, caso: { modo: 'omitir' }, cita: { datos: { fecha: fechaCita, hora: '10:00' } } }, a.token), 400, 'cita sin caso y sin área ni tipo -> 400');
+        esperar(await pasosOk(nu.id, { cliente: clNuevo, caso: { modo: 'omitir' }, cita: { datos: { fecha: fechaCita, hora: '10:00' } } }, a.token), 400, 'cita sin caso y sin área -> 400');
         ok(sql(`SELECT count(*) FROM clientes WHERE nombre_completo = 'ZZ-CHECK Pasos Caso Nuevo'`)?.[0]?.[0] === '0', 'los rechazos no dejaron clientes');
         ok(sql(`SELECT count(*) FROM casos WHERE id = '${nu.id}' AND estado = 'admision'`)?.[0]?.[0] === '1', 'ni consumieron la admisión');
         r = await pasosOk(nu.id, { cliente: clNuevo, caso: casoNuevo, cita: { datos: { fecha: fechaCita, hora: '11:00', descripcion: 'ZZ-CHECK cita pasos' } } }, a.token);
@@ -762,16 +735,16 @@ ejecutar(async (admin, creados) => {
         ok(n.documentosMovidos === 0 && n.documentosDescartados === 0, 'los documentos siguen en el caso nuevo');
         ok(!!n.cita && sql(`SELECT caso_id FROM citas WHERE id = '${n.cita.id}'`)?.[0]?.[0] === nu.id, 'la cita queda ligada al caso nuevo');
         r = await request('GET', `/casos/${nu.id}`, null, a.token);
-        ok(r.status === 200 && r.data.documentos.some((x) => x.id === nu.doc) && r.data.prioridad === 'alta', 'GET /casos/:id: documento y prioridad');
+        ok(r.status === 200 && r.data.documentos.some((x) => x.id === nu.doc) && !('prioridad' in r.data) && !('tipoCaso' in r.data), 'GET /casos/:id: documento, sin prioridad ni tipo de caso');
         ok(sql(`SELECT count(*) FROM anonimizaciones WHERE documento_id = '${nu.doc}'`)?.[0]?.[0] === '1', 'la anonimización del documento se conserva en un caso nuevo (es el mismo caso)');
         casosAuditados.push(nu.id);
         carpetas.push(nu.id);
         admisiones.splice(admisiones.findIndex((x) => x.id === nu.id), 1);
-        // Cliente existente + caso omitido + cita con área y tipo propios (sin caso): la cita queda sin caso.
+        // Cliente existente + caso omitido + cita con área propia (sin caso): la cita queda sin caso.
         const ci = clienteE ? await admisionConDocumento(a.token, 'solo-cita.txt') : null;
         if (ci) {
-          r = await pasosOk(ci.id, { cliente: { modo: 'existente', clienteId: clienteE }, caso: { modo: 'omitir' }, cita: { datos: { fecha: diaHabil(24), hora: '09:30', areaDerechoId: area.id, tipoCasoId: tipo.id } } }, a.token);
-          esperar(r, 201, 'cliente existente + cita sin caso (área y tipo en la cita)');
+          r = await pasosOk(ci.id, { cliente: { modo: 'existente', clienteId: clienteE }, caso: { modo: 'omitir' }, cita: { datos: { fecha: diaHabil(24), hora: '09:30', areaDerechoId: area.id } } }, a.token);
+          esperar(r, 201, 'cliente existente + cita sin caso (área en la cita)');
           ok(!!r.data && !!r.data.cita && r.data.caso === null && r.data.admision === 'cerrada' && r.data.cliente.nuevo === false, 'cita creada, sin caso, admisión cerrada');
           ok(!!r.data && !!r.data.cita && sql(`SELECT caso_id IS NULL, cliente_id = '${clienteE}' FROM citas WHERE id = '${r.data.cita.id}'`)?.[0]?.join() === 't,t', 'la cita no tiene caso y es del cliente elegido');
           admisiones.splice(admisiones.findIndex((x) => x.id === ci.id), 1);
@@ -780,7 +753,7 @@ ejecutar(async (admin, creados) => {
         // Choque de horario: nada se crea y la admisión sigue pendiente.
         const ch = await admisionConDocumento(a.token, 'choque.txt');
         if (ch) {
-          r = await pasosOk(ch.id, { cliente: { modo: 'nuevo', datos: { nombreCompleto: 'ZZ-CHECK Pasos Choque' } }, caso: { modo: 'omitir' }, cita: { datos: { fecha: fechaCita, hora: '11:00', areaDerechoId: area.id, tipoCasoId: tipo.id } } }, a.token);
+          r = await pasosOk(ch.id, { cliente: { modo: 'nuevo', datos: { nombreCompleto: 'ZZ-CHECK Pasos Choque' } }, caso: { modo: 'omitir' }, cita: { datos: { fecha: fechaCita, hora: '11:00', areaDerechoId: area.id } } }, a.token);
           ok(r.status === 409 && r.data && r.data.codigo === 'cita_no_disponible', `choque de horario -> 409 cita_no_disponible (${r.status})`);
           ok(sql(`SELECT count(*) FROM casos WHERE id = '${ch.id}' AND estado = 'admision'`)?.[0]?.[0] === '1', 'tras el choque la admisión sigue pendiente');
           ok(sql(`SELECT count(*) FROM clientes WHERE nombre_completo = 'ZZ-CHECK Pasos Choque'`)?.[0]?.[0] === '0', 'tras el choque no se creó ningún cliente');
@@ -791,13 +764,13 @@ ejecutar(async (admin, creados) => {
         if (ch2) {
           const carpetaDestino = path.join(DIR_DOCUMENTOS, casoDestino);
           const antesArchivos = fs.existsSync(carpetaDestino) ? fs.readdirSync(carpetaDestino).length : 0;
-          r = await pasosOk(ch2.id, { cliente: { modo: 'existente', clienteId: clienteE }, caso: { modo: 'existente', casoId: casoDestino }, cita: { datos: { fecha: fechaCita, hora: '11:00', areaDerechoId: area.id, tipoCasoId: tipo.id } } }, a.token);
+          r = await pasosOk(ch2.id, { cliente: { modo: 'existente', clienteId: clienteE }, caso: { modo: 'existente', casoId: casoDestino }, cita: { datos: { fecha: fechaCita, hora: '11:00', areaDerechoId: area.id } } }, a.token);
           ok(r.status === 409 && r.data && r.data.codigo === 'cita_no_disponible', `caso existente + cita que choca -> 409 (${r.status})`);
           ok(sql(`SELECT count(*) FROM caso_documentos WHERE id = '${ch2.doc}' AND caso_id = '${ch2.id}'`)?.[0]?.[0] === '1', 'el documento sigue en la admisión (transacción deshecha)');
           ok((fs.existsSync(carpetaDestino) ? fs.readdirSync(carpetaDestino).length : 0) === antesArchivos, 'las copias de archivo de la transacción fallida se borraron');
         }
       } else {
-        ok(false, 'hay un área, un tipo de caso y una admisión para probar caso nuevo y cita');
+        ok(false, 'hay un área de derecho y una admisión para probar caso nuevo y cita');
       }
     }
 

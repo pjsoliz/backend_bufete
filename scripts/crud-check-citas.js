@@ -24,9 +24,8 @@ async function primero(ruta, token) {
 ejecutar(async (admin, creados) => {
   const a = await crearAbogado(admin, 'a', creados);
   const b = await crearAbogado(admin, 'b', creados);
-  const tipoCaso = await primero('/tipos-caso', admin);
+  const area = await primero('/areas-derecho', admin);
   const tipoCita = await primero('/tipos-cita', admin);
-  const oficina = await primero('/oficinas', admin);
 
   let r = await request('POST', '/clientes', { nombreCompleto: 'ZZ-CHECK cliente citas' }, a.token);
   const clienteId = r.data && r.data.id;
@@ -36,15 +35,16 @@ ejecutar(async (admin, creados) => {
   console.log('\n--- /citas: altas ---');
   const nueva = {
     clienteId,
-    areaDerechoId: tipoCaso.areaDerechoId,
-    tipoCasoId: tipoCaso.id,
+    areaDerechoId: area.id,
     tipoCitaId: tipoCita.id,
-    oficinaId: oficina.id,
     fecha: diaHabil(),
     hora: '09:00',
   };
   esperar(await request('POST', '/citas', nueva, b.token), 404, 'B agenda con el cliente de A');
   esperar(await request('POST', '/citas', nueva, admin), 400, 'el admin agenda sin indicar abogado');
+  esperar(await request('POST', '/citas', { ...nueva, urgencia: 'alta' }, a.token), 400, 'urgencia ya no se acepta');
+  esperar(await request('POST', '/citas', { ...nueva, tipoCasoId: area.id }, a.token), 400, 'tipoCasoId ya no se acepta');
+  esperar(await request('POST', '/citas', { ...nueva, oficinaId: area.id }, a.token), 400, 'oficinaId ya no se acepta');
   r = await request('POST', '/citas', { ...nueva, abogadoId: b.id }, a.token);
   esperar(r, 201, 'A crea una cita');
   const citaId = r.data && r.data.id;

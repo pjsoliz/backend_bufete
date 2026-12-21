@@ -164,11 +164,9 @@ export class CasosService {
       clienteId: dto.clienteId,
       abogadoId,
       areaDerechoId: dto.areaDerechoId ?? null,
-      tipoCasoId: dto.tipoCasoId ?? null,
       citaOrigenId: dto.citaOrigenId ?? null,
       estado: dto.estado ?? "en_evaluacion",
       etapaProcesal: dto.etapaProcesal ?? "inicio",
-      prioridad: dto.prioridad ?? "media",
       nurej: dto.nurej?.trim() ?? null,
       juzgado: dto.juzgado?.trim() ?? null,
       fechaInicio: dto.fechaInicio ?? hoy,
@@ -203,17 +201,11 @@ export class CasosService {
       .leftJoinAndSelect("caso.cliente", "cliente")
       .leftJoinAndSelect("caso.abogado", "abogado")
       .leftJoinAndSelect("caso.areaDerecho", "areaDerecho")
-      .leftJoinAndSelect("caso.tipoCaso", "tipoCaso")
       // Una admisión es un borrador de `/admisiones`: nunca aparece en los casos.
       .where("caso.estado <> :admision", { admision: ESTADO_ADMISION });
 
     if (filterDto.estado) {
       query.andWhere("caso.estado = :estado", { estado: filterDto.estado });
-    }
-    if (filterDto.prioridad) {
-      query.andWhere("caso.prioridad = :prioridad", {
-        prioridad: filterDto.prioridad,
-      });
     }
     const abogadoId = alcance ?? filterDto.abogadoId;
     if (abogadoId) {
@@ -245,7 +237,6 @@ export class CasosService {
         "cliente",
         "abogado",
         "areaDerecho",
-        "tipoCaso",
         "actuaciones",
       ],
       order: { actuaciones: { createdAt: "DESC" } },

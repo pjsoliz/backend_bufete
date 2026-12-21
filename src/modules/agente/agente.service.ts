@@ -639,8 +639,8 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
     ]);
     let tipoProceso: string | null = null;
     if (conversacion.casoId) {
-      const caso = await this.casos.findOne({ where: { id: conversacion.casoId }, relations: { tipoCaso: true } });
-      tipoProceso = caso?.tipoCaso?.nombre ?? null;
+      const caso = await this.casos.findOne({ where: { id: conversacion.casoId }, relations: { areaDerecho: true } });
+      tipoProceso = caso?.areaDerecho?.nombre ?? null;
     }
     return { tipo: "chat", especialidad: especialidad.clave, historial, articulos, tipoProceso, documentoIds };
   }
@@ -713,7 +713,7 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
       juzgado: caso.juzgado,
       nurej: caso.nurej,
       clienteId: caso.clienteId,
-      tipoCasoId: caso.tipoCasoId,
+      areaDerechoId: caso.areaDerechoId,
       descripcion: caso.descripcion,
       documentos: documentos.map((d) => ({
         id: d.id,

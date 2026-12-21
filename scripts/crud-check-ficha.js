@@ -64,10 +64,9 @@ ejecutar(async (admin, creados) => {
   ok(!incluye(r, id), 'B no ve a los clientes de A');
 
   console.log('\n--- Citas con casoId ---');
-  const tipoCaso = await primero('/tipos-caso', admin);
+  const area = await primero('/areas-derecho', admin);
   const tipoCita = await primero('/tipos-cita', admin);
-  const oficina = await primero('/oficinas', admin);
-  const cuerpo = { clienteId: id, areaDerechoId: tipoCaso.areaDerechoId, tipoCasoId: tipoCaso.id, tipoCitaId: tipoCita.id, oficinaId: oficina.id, fecha: diaHabil(), hora: '10:00', casoId };
+  const cuerpo = { clienteId: id, areaDerechoId: area.id, tipoCitaId: tipoCita.id, fecha: diaHabil(), hora: '10:00', casoId };
   r = await request('POST', '/citas', cuerpo, a.token);
   ok(r.status === 201 && r.data.casoId === casoId, `cita con casoId (${r.status})`);
   r = await request('POST', '/citas', { ...cuerpo, hora: '11:00', casoId: '00000000-0000-4000-8000-000000000000' }, a.token);

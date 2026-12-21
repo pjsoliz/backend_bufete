@@ -4,10 +4,8 @@ import {
   Column,
   ManyToOne,
   JoinColumn,
-  OneToMany,
 } from "typeorm";
 import { AreaDerecho } from "./area-derecho.entity";
-import { Cita } from "./cita.entity";
 
 @Entity("tipos_caso")
 export class TipoCaso {
@@ -30,7 +28,4 @@ export class TipoCaso {
   @ManyToOne(() => AreaDerecho, (areaDerecho) => areaDerecho.tiposCaso)
   @JoinColumn({ name: "area_derecho_id" })
   areaDerecho: AreaDerecho;
-
-  @OneToMany(() => Cita, (cita) => cita.tipoCaso)
-  citas: Cita[];
 }

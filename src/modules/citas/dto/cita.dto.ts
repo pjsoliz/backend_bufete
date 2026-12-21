@@ -7,7 +7,7 @@ import {
   ValidateIf,
   Matches,
 } from "class-validator";
-import { ESTADOS_CITA, URGENCIAS, ORIGENES_CITA } from "../citas.constants";
+import { ESTADOS_CITA, ORIGENES_CITA } from "../citas.constants";
 
 export class CreateCitaDto {
   @IsUUID("4", { message: "El ID del cliente debe ser un UUID válido" })
@@ -23,17 +23,9 @@ export class CreateCitaDto {
   @IsNotEmpty({ message: "El área de derecho es requerida" })
   areaDerechoId: string;
 
-  @IsUUID("4", { message: "El ID del tipo de caso debe ser un UUID válido" })
-  @IsNotEmpty({ message: "El tipo de caso es requerido" })
-  tipoCasoId: string;
-
   @IsUUID("4", { message: "El ID del tipo de cita debe ser un UUID válido" })
   @IsOptional()
   tipoCitaId?: string;
-
-  @IsUUID("4", { message: "El ID de la oficina debe ser un UUID válido" })
-  @IsOptional()
-  oficinaId?: string;
 
   @IsString({ message: "La fecha debe ser un string" })
   @IsNotEmpty({ message: "La fecha es requerida" })
@@ -56,10 +48,6 @@ export class CreateCitaDto {
   @IsString()
   @IsOptional()
   notasAdicionales?: string;
-
-  @IsEnum(URGENCIAS, { message: "La urgencia debe ser: alta, media o baja" })
-  @IsOptional()
-  urgencia?: string;
 
   @IsEnum(ORIGENES_CITA, {
     message: "El origen debe ser: chatbot, panel_web o presencial",
@@ -92,15 +80,7 @@ export class UpdateCitaDto {
 
   @IsUUID("4")
   @IsOptional()
-  tipoCasoId?: string;
-
-  @IsUUID("4")
-  @IsOptional()
   tipoCitaId?: string;
-
-  @IsUUID("4")
-  @IsOptional()
-  oficinaId?: string;
 
   @IsString()
   @IsOptional()
@@ -121,10 +101,6 @@ export class UpdateCitaDto {
   @IsString()
   @IsOptional()
   notasAdicionales?: string;
-
-  @IsEnum(URGENCIAS)
-  @IsOptional()
-  urgencia?: string;
 
   @IsString()
   @IsOptional()
@@ -179,8 +155,4 @@ export class FilterCitasDto {
   @IsOptional()
   @IsEnum(ORIGENES_CITA)
   origen?: string;
-
-  @IsOptional()
-  @IsEnum(URGENCIAS)
-  urgencia?: string;
 }

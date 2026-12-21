@@ -266,10 +266,10 @@ export class AnalisisService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
-    // Contexto del analista: tipo de proceso del catálogo y artículos del corpus (ambos públicos).
-    const caso = await this.casos.findOneOrFail({ where: { id: casoId }, relations: { tipoCaso: true } });
+    // Contexto del analista: área de derecho del catálogo y artículos del corpus (ambos públicos).
+    const caso = await this.casos.findOneOrFail({ where: { id: casoId }, relations: { areaDerecho: true } });
     const contexto: ContextoAnalisis = {
-      tipoProceso: caso.tipoCaso?.nombre ?? null,
+      tipoProceso: caso.areaDerecho?.nombre ?? null,
       articulos: await recuperarArticulos(this.normas, "otro", [texto]),
     };
 

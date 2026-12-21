@@ -250,8 +250,8 @@ export class RevisionesService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
-    // Contexto del revisor: tipo de proceso del catálogo, artículos del corpus y citas del texto (todo público).
-    const caso = await this.casos.findOneOrFail({ where: { id: casoId }, relations: { tipoCaso: true } });
+    // Contexto del revisor: área de derecho del catálogo, artículos del corpus y citas del texto (todo público).
+    const caso = await this.casos.findOneOrFail({ where: { id: casoId }, relations: { areaDerecho: true } });
     const citasDelTexto: CitaDeclarada[] = extraerCitasDeTexto(texto)
       .map((c) => ({ norma: c.norma, articulo: c.articulo }))
       .slice(0, MAX_CITAS_DEL_TEXTO);
@@ -259,7 +259,7 @@ export class RevisionesService implements OnModuleInit, OnModuleDestroy {
       tipo: "revision",
       origen: dto.documentoId ? "documento" : "borrador",
       tipoEscrito,
-      tipoProceso: caso.tipoCaso?.nombre ?? null,
+      tipoProceso: caso.areaDerecho?.nombre ?? null,
       texto: textoDelContexto,
       articulos: await recuperarArticulos(this.normas, "otro", [texto]),
       citasDelTexto,

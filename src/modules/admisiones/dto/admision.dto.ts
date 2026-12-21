@@ -5,7 +5,6 @@ import {
   IsArray,
   IsDefined,
   IsEmail,
-  IsEnum,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -19,9 +18,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from "class-validator";
-import { URGENCIAS } from "../../citas/citas.constants";
 import { Caso } from "../../../entities/caso.entity";
-import { PRIORIDADES_CASO } from "../../casos/dto/caso.dto";
 import { DocumentoResumen } from "../../documentos/dto/documento.dto";
 import { Duplicado } from "../duplicados";
 
@@ -88,14 +85,6 @@ export class CasoConfirmarDto {
   @IsOptional()
   areaDerechoId?: string;
 
-  @IsUUID("4")
-  @IsOptional()
-  tipoCasoId?: string;
-
-  @IsEnum(PRIORIDADES_CASO)
-  @IsOptional()
-  prioridad?: string;
-
   @IsString()
   @IsOptional()
   @MaxLength(255)
@@ -133,18 +122,10 @@ export class CitaConfirmarDto {
   @IsOptional()
   tipoCitaId?: string;
 
-  @IsUUID("4")
-  @IsOptional()
-  oficinaId?: string;
-
   @IsString()
   @IsOptional()
   @MaxLength(2000)
   descripcion?: string;
-
-  @IsIn(URGENCIAS, { message: "La urgencia debe ser: alta, media o baja" })
-  @IsOptional()
-  urgencia?: string;
 }
 
 /** `POST /admisiones/:id/confirmar-todo`: cliente principal, otros clientes, caso y cita en un solo paso. */
@@ -209,15 +190,11 @@ export class PasoCasoDto {
   datos?: CasoConfirmarDto;
 }
 
-/** Datos de la cita del paso «cita». El área y el tipo de caso se toman del caso si no se indican. */
+/** Datos de la cita del paso «cita». El área de derecho se toma del caso si no se indica. */
 export class CitaPasoDatosDto extends CitaConfirmarDto {
   @IsUUID("4")
   @IsOptional()
   areaDerechoId?: string;
-
-  @IsUUID("4")
-  @IsOptional()
-  tipoCasoId?: string;
 }
 
 export class PasoCitaDto {
@@ -269,8 +246,7 @@ export interface CasoCandidato {
   codigoCaso: string;
   titulo: string;
   estado: string;
-  prioridad: string;
-  tipoCaso: string | null;
+  areaDerecho: string | null;
   createdAt: Date;
 }
 
@@ -289,12 +265,10 @@ export interface ConfirmarTodoRespuesta {
 /** Cita de primera atención sugerida en la propuesta (el abogado la confirma o la cambia). */
 export interface PropuestaCita {
   descripcion: string;
-  urgencia: string;
   fechaSugerida: string;
   horaSugerida: string;
   tipoCitaId: string | null;
   areaDerechoId: string | null;
-  tipoCasoId: string | null;
 }
 
 export interface ParteVista extends ParteReal {
@@ -362,10 +336,8 @@ export interface PropuestaAdmision {
     descripcion: string;
     tipoProceso: string;
     areaDerechoId: string | null;
-    tipoCasoId: string | null;
     juzgado: string | null;
     nurej: string | null;
-    prioridad: string;
   };
   hechos: string[];
   fechasClave: { fecha: string; descripcion: string }[];

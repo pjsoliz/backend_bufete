@@ -57,7 +57,7 @@ export class DesempenoService {
     const limiteInactividad = sumarDias(hoyStr, -DIAS_SIN_ACTIVIDAD);
     const q = <T>(sql: string, params: unknown[]): Promise<T[]> => this.dataSource.query(sql, params);
 
-    const [casos, citas, clientes, documentos, ia, porMes, porEstado, porTipo, proximas] = await Promise.all([
+    const [casos, citas, clientes, documentos, ia, porMes, porEstado, porArea, proximas] = await Promise.all([
       q<Record<string, unknown>>(
         `SELECT
            count(*) FILTER (WHERE estado NOT IN ${NO_ACTIVOS})::int AS "activos",
@@ -127,9 +127,9 @@ export class DesempenoService {
         `SELECT estado, count(*)::int AS "total" FROM casos WHERE abogado_id = $1::uuid GROUP BY estado ORDER BY 2 DESC, 1`,
         [abogadoId],
       ),
-      q<{ tipo: string; total: number }>(
-        `SELECT COALESCE(tc.nombre, 'Sin tipo') AS "tipo", count(*)::int AS "total"
-           FROM casos k LEFT JOIN tipos_caso tc ON tc.id = k.tipo_caso_id
+      q<{ area: string; total: number }>(
+        `SELECT COALESCE(ad.nombre, 'Sin área') AS "area", count(*)::int AS "total"
+           FROM casos k LEFT JOIN areas_derecho ad ON ad.id = k.area_derecho_id
           WHERE k.abogado_id = $1::uuid GROUP BY 1 ORDER BY 2 DESC, 1`,
         [abogadoId],
       ),
@@ -183,7 +183,7 @@ export class DesempenoService {
       },
       citasPorMes,
       casosPorEstado: porEstado.map((e) => ({ estado: e.estado, total: num(e.total) })),
-      casosPorTipo: porTipo.map((t) => ({ tipo: t.tipo, total: num(t.total) })),
+      casosPorArea: porArea.map((t) => ({ area: t.area, total: num(t.total) })),
       proximasCitas: proximas,
       recomendaciones: this.recomendar({
         sinActividad: num(c.sinActividad),

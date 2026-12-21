@@ -6,7 +6,6 @@ import { Caso } from "../../entities/caso.entity";
 import { Cliente } from "../../entities/cliente.entity";
 import { IaAuditoria } from "../../entities/ia-auditoria.entity";
 import { IaTarea } from "../../entities/ia-tarea.entity";
-import { TipoCaso } from "../../entities/tipo-caso.entity";
 import { AnonimizacionModule } from "../anonimizacion/anonimizacion.module";
 import { CasosModule } from "../casos/casos.module";
 import { CitasModule } from "../citas/citas.module";
@@ -20,7 +19,7 @@ import { AdmisionesService } from "./admisiones.service";
     AnonimizacionModule,
     CasosModule,
     CitasModule,
-    TypeOrmModule.forFeature([Caso, Cliente, Abogado, IaTarea, IaAuditoria, AreaDerecho, TipoCaso]),
+    TypeOrmModule.forFeature([Caso, Cliente, Abogado, IaTarea, IaAuditoria, AreaDerecho]),
   ],
   controllers: [AdmisionesController],
   providers: [AdmisionesService],

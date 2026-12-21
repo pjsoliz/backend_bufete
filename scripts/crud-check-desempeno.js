@@ -12,7 +12,7 @@ const RESUMEN = [
   'citasCanceladas', 'tasaAsistencia', 'clientesActivos', 'clientesNuevosPeriodo',
   'documentosPendientesRevision', 'usoIa',
 ];
-const RAIZ = ['abogado', 'periodo', 'resumen', 'citasPorMes', 'casosPorEstado', 'casosPorTipo', 'proximasCitas', 'recomendaciones'];
+const RAIZ = ['abogado', 'periodo', 'resumen', 'citasPorMes', 'casosPorEstado', 'casosPorArea', 'proximasCitas', 'recomendaciones'];
 const tiene = (obj, claves) => !!obj && claves.every((k) => k in obj);
 
 function diaHabil() {
@@ -31,25 +31,22 @@ async function primero(ruta, token) {
 ejecutar(async (admin, creados) => {
   const a = await crearAbogado(admin, 'a', creados);
   const b = await crearAbogado(admin, 'b', creados);
-  const tipoCaso = await primero('/tipos-caso', admin);
+  const area = await primero('/areas-derecho', admin);
   const tipoCita = await primero('/tipos-cita', admin);
-  const oficina = await primero('/oficinas', admin);
 
   let r = await request('POST', '/clientes', { nombreCompleto: 'ZZ-CHECK cliente desempeno' }, a.token);
   const clienteId = r.data && r.data.id;
   if (!clienteId) throw new Error(`No se pudo crear el cliente (${r.status})`);
   creados.clientes.push(clienteId);
-  r = await request('POST', '/casos', { titulo: 'ZZ-CHECK caso desempeno', clienteId, tipoCasoId: tipoCaso.id }, a.token);
+  r = await request('POST', '/casos', { titulo: 'ZZ-CHECK caso desempeno', clienteId, areaDerechoId: area.id }, a.token);
   esperar(r, 201, 'A crea un caso');
   r = await request(
     'POST',
     '/citas',
     {
       clienteId,
-      areaDerechoId: tipoCaso.areaDerechoId,
-      tipoCasoId: tipoCaso.id,
+      areaDerechoId: area.id,
       tipoCitaId: tipoCita.id,
-      oficinaId: oficina.id,
       fecha: diaHabil(),
       hora: '09:00',
     },
@@ -70,7 +67,7 @@ ejecutar(async (admin, creados) => {
   ok(d && d.resumen.casosActivos === 1 && d.resumen.casosNuevosPeriodo === 1, 'A cuenta su caso');
   ok(d && d.resumen.clientesActivos === 1 && d.resumen.clientesNuevosPeriodo === 1, 'A cuenta su cliente');
   ok(d && d.proximasCitas.length === 1 && tiene(d.proximasCitas[0], ['id', 'fecha', 'hora', 'cliente', 'tipoCita', 'casoCodigo']), 'A ve su próxima cita');
-  ok(d && d.casosPorEstado.length >= 1 && d.casosPorTipo.some((t) => t.tipo === tipoCaso.nombre), 'casos por estado y por tipo');
+  ok(d && d.casosPorEstado.length >= 1 && d.casosPorArea.some((t) => t.area === area.nombre), 'casos por estado y por área de derecho');
   ok(d && d.recomendaciones.length >= 1 && d.recomendaciones.length <= 5 && d.recomendaciones.every((x) => tiene(x, ['nivel', 'titulo', 'detalle', 'enlace'])), 'recomendaciones con forma válida (máximo 5)');
   ok(d && !JSON.stringify(d.recomendaciones).includes('ZZ-CHECK'), 'las recomendaciones no llevan datos personales');
   r = await request('GET', '/reportes/mi-desempeno?meses=12', null, a.token);

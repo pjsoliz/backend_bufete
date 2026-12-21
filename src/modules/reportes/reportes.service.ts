@@ -9,7 +9,6 @@ import {
   CasoSolicitado,
   ConteoPorEstado,
   ConteoPorOrigen,
-  ConteoPorUrgencia,
   EstadisticasMes,
 } from "./reportes.types";
 
@@ -26,9 +25,9 @@ export class ReportesService {
     anio?: number,
   ): Promise<CasoSolicitado[]> {
     return this.topPorRelacion<CasoSolicitado>(
-      "tipoCaso",
-      "tc",
-      "tipoCaso",
+      "areaDerecho",
+      "ad",
+      "areaDerecho",
       alcance,
       mes,
       anio,
@@ -69,13 +68,11 @@ export class ReportesService {
     mes: number,
     anio: number,
   ): Promise<EstadisticasMes> {
-    const [totalCitas, citasPorEstado, citasPorOrigen, citasPorUrgencia] =
-      await Promise.all([
-        this.consultaCitas(alcance, mes, anio).getCount(),
-        this.contarPor<ConteoPorEstado>("estado", alcance, mes, anio),
-        this.contarPor<ConteoPorOrigen>("origen", alcance, mes, anio),
-        this.contarPor<ConteoPorUrgencia>("urgencia", alcance, mes, anio),
-      ]);
+    const [totalCitas, citasPorEstado, citasPorOrigen] = await Promise.all([
+      this.consultaCitas(alcance, mes, anio).getCount(),
+      this.contarPor<ConteoPorEstado>("estado", alcance, mes, anio),
+      this.contarPor<ConteoPorOrigen>("origen", alcance, mes, anio),
+    ]);
 
     return {
       mes,
@@ -83,13 +80,12 @@ export class ReportesService {
       totalCitas,
       citasPorEstado,
       citasPorOrigen,
-      citasPorUrgencia,
     };
   }
 
-  /** Top 10 de citas agrupadas por el nombre de una relación (tipo de caso, abogado o área). */
+  /** Top 10 de citas agrupadas por el nombre de una relación (abogado o área de derecho). */
   private topPorRelacion<T>(
-    relacion: "tipoCaso" | "abogado" | "areaDerecho",
+    relacion: "abogado" | "areaDerecho",
     alias: string,
     etiqueta: string,
     alcance: Alcance,
@@ -109,7 +105,7 @@ export class ReportesService {
 
   /** Cuenta las citas de un mes agrupadas por un campo de la propia cita. */
   private contarPor<T>(
-    campo: "estado" | "origen" | "urgencia",
+    campo: "estado" | "origen",
     alcance: Alcance,
     mes: number,
     anio: number,

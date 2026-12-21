@@ -105,13 +105,6 @@ export function admisionFalsa(texto: string, inventar: boolean): unknown {
   const juzgado = texto.match(JUZGADO)?.[0] ?? null;
   const nurej = texto.match(CAUSA)?.[0] ?? null;
 
-  const urgencia =
-    /violencia|urgente|urgencia/.test(normal)
-      ? "alta"
-      : tipoProceso === "asistencia_familiar" || tipoProceso === "guarda"
-        ? "media"
-        : "baja";
-
   const camposFaltantes: string[] = [];
   if (tipoProceso === "otro") camposFaltantes.push("tipoProceso");
   if (personas.length === 0) camposFaltantes.push("partes");
@@ -125,11 +118,10 @@ export function admisionFalsa(texto: string, inventar: boolean): unknown {
   if (!juzgado) camposFaltantes.push("juzgado");
   if (!nurej) camposFaltantes.push("nurej");
 
-  // Cita de primera atención (admisión v2): la fecha solo si el documento dice «cita para el <fecha>».
+  // Cita de primera atención (admisión v2 en adelante): la fecha solo si el documento dice «cita para el <fecha>».
   const fechaCita = /cita para el (\[FECHA_\d{1,9} \(\d{4}\)\])/.exec(texto)?.[1] ?? null;
   const cita = {
     motivo: `Primera atención del asunto (${tipoProceso}); propuesta del proveedor de prueba`,
-    urgencia,
     fechaMencionada: fechaCita,
   };
 
@@ -141,7 +133,6 @@ export function admisionFalsa(texto: string, inventar: boolean): unknown {
     fechasClave,
     hijos: { cantidad: menores.length > 0 ? menores.length : null, edades: [] },
     bienes,
-    urgencia,
     juzgado,
     nurej,
     camposFaltantes,

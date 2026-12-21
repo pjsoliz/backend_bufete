@@ -132,17 +132,17 @@ async function seed() {
     if (parseInt(clientesCount.rows[0].count, 10) === 0) {
       console.log('Insertando clientes...');
       const clientesData = [
-        { nombre: 'Roberto Sánchez', tel: '70123456', email: 'roberto.sanchez@example.com', plat: 'panel_web' },
-        { nombre: 'Laura Gutiérrez', tel: '71234567', email: 'laura.gutierrez@example.com', plat: 'telegram', uid: '987654321' },
-        { nombre: 'Marcos Fernández', tel: '72345678', email: 'marcos.fernandez@example.com', plat: 'whatsapp', uid: '72345678' },
-        { nombre: 'Ana Morales', tel: '73456789', email: 'ana.morales@example.com', plat: 'panel_web' },
+        { nombre: 'Roberto Sánchez', tel: '70123456', email: 'roberto.sanchez@example.com' },
+        { nombre: 'Laura Gutiérrez', tel: '71234567', email: 'laura.gutierrez@example.com' },
+        { nombre: 'Marcos Fernández', tel: '72345678', email: 'marcos.fernandez@example.com' },
+        { nombre: 'Ana Morales', tel: '73456789', email: 'ana.morales@example.com' },
       ];
 
       for (const cl of clientesData) {
         await client.query(
-          `INSERT INTO clientes (id, nombre_completo, telefono, email, plataforma, user_id_plataforma)
-           VALUES (gen_random_uuid(), $1, $2, $3, $4, $5);`,
-          [cl.nombre, cl.tel, cl.email, cl.plat, cl.uid || null]
+          `INSERT INTO clientes (id, nombre_completo, telefono, email)
+           VALUES (gen_random_uuid(), $1, $2, $3);`,
+          [cl.nombre, cl.tel, cl.email]
         );
       }
     }
@@ -153,50 +153,45 @@ async function seed() {
       console.log('Insertando citas de prueba...');
       const clientesRes = await client.query('SELECT id, nombre_completo, telefono FROM clientes;');
       const abogadosRes = await client.query('SELECT id, nombre FROM abogados;');
-      const tiposCasoRes = await client.query('SELECT id, area_derecho_id FROM tipos_caso;');
 
       const citasData = [
         {
           cliente: clientesRes.rows[0],
           abogado: abogadosRes.rows[0],
-          tipoCaso: tiposCasoRes.rows[0],
+          area: areasRes.rows[0],
           fecha: '2026-05-18', // Lunes
           hora: '09:00',
           estado: 'confirmada',
-          urgencia: 'alta',
           origen: 'panel_web',
           desc: 'Consulta inicial sobre asistencia familiar',
         },
         {
           cliente: clientesRes.rows[1],
           abogado: abogadosRes.rows[1] || abogadosRes.rows[0],
-          tipoCaso: tiposCasoRes.rows[1] || tiposCasoRes.rows[0],
+          area: areasRes.rows[1] || areasRes.rows[0],
           fecha: '2026-05-19', // Martes
           hora: '10:00',
           estado: 'pendiente',
-          urgencia: 'media',
           origen: 'chatbot',
           desc: 'Asesoramiento por contrato de arrendamiento',
         },
         {
           cliente: clientesRes.rows[2],
           abogado: abogadosRes.rows[2] || abogadosRes.rows[0],
-          tipoCaso: tiposCasoRes.rows[2] || tiposCasoRes.rows[0],
+          area: areasRes.rows[2] || areasRes.rows[0],
           fecha: '2026-05-20', // Miércoles
           hora: '14:00',
           estado: 'completada',
-          urgencia: 'baja',
           origen: 'panel_web',
           desc: 'Revisión documental concluida',
         },
         {
           cliente: clientesRes.rows[3] || clientesRes.rows[0],
           abogado: abogadosRes.rows[0],
-          tipoCaso: tiposCasoRes.rows[0],
+          area: areasRes.rows[0],
           fecha: '2026-05-21', // Jueves
           hora: '11:00',
           estado: 'cancelada',
-          urgencia: 'media',
           origen: 'chatbot',
           desc: 'Cancelada a solicitud del cliente',
         },
@@ -205,26 +200,23 @@ async function seed() {
       for (const c of citasData) {
         await client.query(
           `INSERT INTO citas (
-            id, cliente_id, abogado_id, area_derecho_id, tipo_caso_id,
-            tipo_cita_id, oficina_id, fecha, hora, descripcion,
-            estado, urgencia, origen, telefono_contacto, recordatorio_enviado,
+            id, cliente_id, abogado_id, area_derecho_id,
+            tipo_cita_id, fecha, hora, descripcion,
+            estado, origen, telefono_contacto, recordatorio_enviado,
             creado_por_usuario_id, created_at, updated_at
           ) VALUES (
-            gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7::date, $8, $9,
-            $10, $11, $12, $13, false, $14, NOW(), NOW()
+            gen_random_uuid(), $1, $2, $3, $4, $5::date, $6, $7,
+            $8, $9, $10, false, $11, NOW(), NOW()
           );`,
           [
             c.cliente.id,
             c.abogado.id,
-            c.tipoCaso.area_derecho_id,
-            c.tipoCaso.id,
+            c.area.id,
             tiposCita[0]?.id || null,
-            oficinas[0]?.id || null,
             c.fecha,
             c.hora,
             c.desc,
             c.estado,
-            c.urgencia,
             c.origen,
             c.cliente.telefono,
             adminUser?.id || null,
