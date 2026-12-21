@@ -16,7 +16,7 @@ import { IaController } from "./ia.controller";
 import { IaService } from "./ia.service";
 import { LLM_PROVIDER, LlmProvider } from "./proveedores/llm-provider";
 import { ProveedorFalso } from "./proveedores/proveedor-falso";
-import { GEMINI_MODELO_DEFECTO, GEMINI_PRESUPUESTO_DEFECTO, ProveedorGemini } from "./proveedores/proveedor-gemini";
+import { GEMINI_MODELO_DEFECTO, GEMINI_MODELO_RESPALDO_DEFECTO, GEMINI_PRESUPUESTO_DEFECTO, ProveedorGemini } from "./proveedores/proveedor-gemini";
 
 @Module({
   imports: [
@@ -57,6 +57,8 @@ import { GEMINI_MODELO_DEFECTO, GEMINI_PRESUPUESTO_DEFECTO, ProveedorGemini } fr
                 : GEMINI_PRESUPUESTO_DEFECTO,
             apiKey,
             modelo,
+            // GEMINI_MODELO_RESPALDO vacío ("") desactiva el respaldo.
+            modeloRespaldo: (config.get<string>("GEMINI_MODELO_RESPALDO") ?? GEMINI_MODELO_RESPALDO_DEFECTO).trim(),
             timeoutMs: Number.isInteger(timeout) && timeout > 0 ? timeout : GEMINI_TIMEOUT_DEFECTO_MS,
           });
         }

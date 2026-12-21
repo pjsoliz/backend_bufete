@@ -11,6 +11,8 @@ import {
 
 export { GEMINI_TIMEOUT_DEFECTO_MS };
 export const GEMINI_MODELO_DEFECTO = "gemini-2.5-flash";
+/** Modelo al que se pasa si el principal responde 503 (alta demanda, frecuente en el nivel gratuito). */
+export const GEMINI_MODELO_RESPALDO_DEFECTO = "gemini-flash-lite-latest";
 /** Presupuesto de razonamiento por defecto: 0 = sin razonamiento (más rápido y barato). */
 export const GEMINI_PRESUPUESTO_DEFECTO = 0;
 /** Mínimo que se usa si el modelo rechaza 0 (los modelos que no pueden desactivar el razonamiento). */
@@ -26,6 +28,8 @@ const RETRY_AFTER_MAX_MS = 60_000;
 export interface OpcionesGemini {
   apiKey: string;
   modelo: string;
+  /** Modelo alternativo ante 503; vacío = sin respaldo (GEMINI_MODELO_RESPALDO). */
+  modeloRespaldo?: string;
   timeoutMs: number;
   /** Tokens de razonamiento permitidos (GEMINI_PRESUPUESTO_RAZONAMIENTO). */
   presupuestoRazonamiento?: number;
@@ -106,10 +110,13 @@ export class ProveedorGemini implements LlmProvider {
 
   constructor(private readonly opciones: OpcionesGemini) {
     if (!MODELO_VALIDO.test(opciones.modelo)) throw new Error("GEMINI_MODELO tiene un formato no válido");
+    if (opciones.modeloRespaldo && !MODELO_VALIDO.test(opciones.modeloRespaldo)) {
+      throw new Error("GEMINI_MODELO_RESPALDO tiene un formato no válido");
+    }
   }
 
-  private enviar(peticion: PeticionLlm, presupuesto: number, signal: AbortSignal): Promise<Response> {
-    const { apiKey, modelo } = this.opciones;
+  private enviar(peticion: PeticionLlm, presupuesto: number, signal: AbortSignal, modelo: string): Promise<Response> {
+    const { apiKey } = this.opciones;
     const generationConfig: Record<string, unknown> = {
       // La que pide el agente, con tope: salidas JSON estables.
       temperature: Math.min(Math.max(peticion.temperatura, 0), TEMPERATURA_MAX),
@@ -140,7 +147,8 @@ export class ProveedorGemini implements LlmProvider {
   }
 
   async generar(peticion: PeticionLlm, opciones: OpcionesLlm = {}): Promise<RespuestaLlm> {
-    const { modelo, timeoutMs } = this.opciones;
+    const { timeoutMs } = this.opciones;
+    let modelo = this.opciones.modelo;
     const control = new AbortController();
     const temporizador = setTimeout(() => control.abort(), timeoutMs);
     const alAbortar = (): void => control.abort();
@@ -153,13 +161,20 @@ export class ProveedorGemini implements LlmProvider {
 
       let respuesta: Response;
       try {
-        respuesta = await this.enviar(peticion, presupuesto, control.signal);
+        respuesta = await this.enviar(peticion, presupuesto, control.signal, modelo);
+        // Modelo saturado (503): se prueba una vez con el de respaldo, si está configurado y es distinto.
+        const respaldo = this.opciones.modeloRespaldo;
+        if (respuesta.status === 503 && respaldo && respaldo !== modelo) {
+          await respuesta.body?.cancel().catch(() => undefined);
+          modelo = respaldo;
+          respuesta = await this.enviar(peticion, presupuesto, control.signal, modelo);
+        }
         // Algunos modelos no admiten desactivar el razonamiento (400): se repite una vez con el mínimo.
         if (respuesta.status === 400 && presupuesto === 0) {
           await respuesta.body?.cancel().catch(() => undefined);
           presupuesto = GEMINI_PRESUPUESTO_MINIMO;
           this.usarPresupuestoMinimo = true;
-          respuesta = await this.enviar(peticion, presupuesto, control.signal);
+          respuesta = await this.enviar(peticion, presupuesto, control.signal, modelo);
         }
       } catch {
         throw new ErrorProveedor("Gemini: sin respuesta (red o tiempo agotado)", "error_proveedor", true);
