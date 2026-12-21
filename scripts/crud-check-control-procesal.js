@@ -23,7 +23,7 @@ ejecutar(async (admin, creados) => {
   if (!clienteId) return;
   creados.clientes.push(clienteId);
 
-  r = await request('POST', '/casos', { titulo: 'ZZ-CHECK caso procesal', clienteId }, a.token);
+  r = await request('POST', '/casos', { titulo: 'ZZ-CHECK caso procesal', clienteId, fechaInicio: '2020-01-01' }, a.token);
   esperar(r, 201, 'A crea un caso');
   const casoId = r.data && r.data.id;
   if (!casoId) return;
@@ -45,14 +45,27 @@ ejecutar(async (admin, creados) => {
   ok(act0 && ['id', 'tipo', 'titulo', 'descripcion', 'ambito', 'fecha', 'etapa', 'usuario', 'createdAt'].every((k) => k in act0) && FECHA.test(act0.fecha), 'forma de una actuación');
   ok(d.resumen && ['diasTotales', 'diasEnEtapaActual', 'actuacionesJuzgado', 'actuacionesDespacho', 'ultimaActuacion'].every((k) => k in d.resumen), 'forma del resumen');
 
-  console.log('\n--- aislamiento ---');
+  console.log('\n--- aislamiento y ids ---');
+  esperar(await request('POST', `${base}/actuaciones`, { tipo: 'nota', titulo: 'ZZ-CHECK ajena' }, b.token), 404, 'B añade una actuación al caso de A');
+  esperar(await request('GET', '/casos/no-es-uuid/control-procesal', null, a.token), 400, 'id que no es UUID (control-procesal)');
+  esperar(await request('GET', '/casos/no-es-uuid', null, a.token), 400, 'id que no es UUID (detalle)');
+  esperar(await request('POST', '/casos/no-es-uuid/etapa/avanzar', { etapa: 'citacion' }, a.token), 400, 'id que no es UUID (avanzar)');
+  r = await request('POST', '/admisiones', {}, a.token);
+  if (r.status === 201 && r.data) {
+    const adm = r.data.id;
+    esperar(await request('GET', `/casos/${adm}/control-procesal`, null, a.token), 404, 'control-procesal de una admisión');
+    esperar(await request('POST', `/casos/${adm}/etapa/avanzar`, { etapa: 'citacion' }, a.token), 404, 'avanzar una admisión');
+    await request('DELETE', `/admisiones/${adm}`, null, admin);
+  } else {
+    ok(false, `crear una admisión (obtenido ${r.status})`);
+  }
   esperar(await request('GET', cp, null, b.token), 404, 'B lee el control procesal de A');
   esperar(await request('POST', `${base}/etapa/avanzar`, { etapa: 'citacion' }, b.token), 404, 'B avanza el caso de A');
   esperar(await request('GET', cp, null, admin), 200, 'el admin lo lee');
   esperar(await request('GET', cp), 401, 'sin token');
 
   console.log('\n--- avanzar ---');
-  r = await request('POST', `${base}/etapa/avanzar`, { etapa: 'demanda_presentada', nota: 'ZZ-CHECK presentada' }, a.token);
+  r = await request('POST', `${base}/etapa/avanzar`, { etapa: 'demanda_presentada', nota: 'ZZ-CHECK presentada', fecha: '2020-01-10' }, a.token);
   esperar(r, 201, 'avanza a la siguiente etapa');
   ok(r.data && r.data.etapaActual === 'demanda_presentada' && r.data.siguiente && r.data.siguiente.clave === 'admision', 'etapaActual y siguiente actualizadas');
   ok(r.data && r.data.etapas[0].estado === 'completada' && r.data.etapas[1].estado === 'actual', 'la anterior queda completada y la nueva actual');
@@ -80,6 +93,10 @@ ejecutar(async (admin, creados) => {
   r = await request('GET', cp, null, a.token);
   ok(r.data && r.data.etapaActual === 'audiencia_preliminar' && r.data.etapas.find((e) => e.clave === 'audiencia_preliminar').estado === 'actual', 'el PUT que avanza queda en la línea de tiempo');
 
+  console.log('\n--- fechas del avance ---');
+  esperar(await request('POST', `${base}/etapa/avanzar`, { etapa: 'sentencia', fecha: '2019-12-31' }, a.token), 400, 'fecha anterior al inicio del caso');
+  esperar(await request('POST', `${base}/etapa/avanzar`, { etapa: 'sentencia', fecha: '2020-01-10' }, a.token), 400, 'fecha anterior al último cambio de etapa');
+
   console.log('\n--- fecha futura ---');
   const futura = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
   esperar(await request('POST', `${base}/etapa/avanzar`, { etapa: 'sentencia', fecha: futura }, a.token), 400, 'fecha futura');
@@ -92,6 +109,10 @@ ejecutar(async (admin, creados) => {
   ok(r.data && r.data.ambito === 'juzgado' && r.data.fecha === '2021-05-04' && r.data.etapa === 'audiencia_preliminar', 'el servidor pone la etapa actual');
   r = await request('POST', `${base}/actuaciones`, { tipo: 'nota', titulo: 'ZZ-CHECK interna' }, a.token);
   ok(r.status === 201 && r.data.ambito === 'despacho' && r.data.fecha === null, 'por defecto: despacho y sin fecha');
+  esperar(await request('POST', `${base}/actuaciones`, { tipo: 'cambio_etapa', titulo: 'ZZ' }, a.token), 400, 'tipo reservado del sistema');
+  esperar(await request('POST', `${base}/actuaciones`, { tipo: 'inventado', titulo: 'ZZ' }, a.token), 400, 'tipo no permitido');
+  esperar(await request('POST', `${base}/actuaciones`, { tipo: 'nota', titulo: 'ZZ', fecha: '2019-01-01' }, a.token), 400, 'actuación anterior al inicio del caso');
+  esperar(await request('POST', `${base}/actuaciones`, { tipo: 'nota', titulo: 'ZZ', descripcion: 'x'.repeat(2001) }, a.token), 400, 'descripción de más de 2000 caracteres');
   esperar(await request('POST', `${base}/actuaciones`, { tipo: 'nota', titulo: 'ZZ', ambito: 'otro' }, a.token), 400, 'ámbito inválido');
   esperar(await request('POST', `${base}/actuaciones`, { tipo: 'nota', titulo: 'ZZ', fecha: futura }, a.token), 400, 'actuación con fecha futura');
   r = await request('GET', cp, null, a.token);
@@ -99,8 +120,30 @@ ejecutar(async (admin, creados) => {
   ok(fechas.length > 0 && fechas.every((f, i) => i === 0 || fechas[i - 1] <= f), 'actuaciones ordenadas por fecha ascendente');
   ok(r.data && r.data.actuaciones.some((x) => x.fecha === '2021-05-04' && x.ambito === 'juzgado' && x.usuario), 'la actuación con ámbito aparece con su usuario');
 
+  console.log('\n--- nombre del usuario ---');
+  r = await request('POST', `${base}/actuaciones`, { tipo: 'nota', titulo: 'ZZ-CHECK del admin' }, admin);
+  esperar(r, 201, 'el admin añade una actuación');
+  const deAdmin = r.data && r.data.id;
+  r = await request('GET', cp, null, a.token);
+  const vistaA = r.data ? r.data.actuaciones : [];
+  ok(vistaA.some((x) => x.id === deAdmin && x.usuario === 'Otro usuario del bufete'), 'A no ve el nombre del admin');
+  ok(vistaA.some((x) => x.usuario === 'ZZ-CHECK usuario a'), 'A ve su propio nombre');
+  r = await request('GET', cp, null, admin);
+  const vistaAdmin = r.data ? r.data.actuaciones : [];
+  ok(vistaAdmin.some((x) => x.usuario === 'ZZ-CHECK usuario a') && !vistaAdmin.some((x) => x.usuario === 'Otro usuario del bufete'), 'el admin ve todos los nombres');
+  ok(vistaAdmin.every((x) => !('etapaAnterior' in x)), 'no se expone etapaAnterior');
+
   console.log('\n--- caso cerrado ---');
   esperar(await request('PATCH', `${base}/estado`, { estado: 'cerrado' }, a.token), 200, 'cierra el caso');
   esperar(await request('POST', `${base}/etapa/avanzar`, { etapa: 'sentencia' }, a.token), 409, 'avanzar un caso cerrado');
+  esperar(await request('PUT', base, { etapaProcesal: 'apelacion' }, a.token), 409, 'PUT que avanza la etapa de un caso cerrado');
+  esperar(await request('PATCH', `${base}/estado`, { estado: 'archivado', etapaProcesal: 'apelacion' }, a.token), 409, 'PATCH que avanza la etapa sin reabrir');
+  esperar(await request('PUT', base, { titulo: 'ZZ-CHECK editado cerrado' }, a.token), 200, 'PUT sin avanzar etapa en un caso cerrado');
   esperar(await request('GET', cp, null, a.token), 200, 'el control procesal de un caso cerrado se lee');
+  r = await request('PATCH', `${base}/estado`, { estado: 'en_proceso', etapaProcesal: 'apelacion' }, a.token);
+  esperar(r, 200, 'PATCH que reabre y avanza la etapa');
+  r = await request('GET', cp, null, a.token);
+  ok(r.data && r.data.etapaActual === 'apelacion' && r.data.etapas.find((e) => e.clave === 'sentencia').estado === 'omitida', 'queda en apelación con sentencia omitida');
+  const apel = r.data && r.data.etapas.find((e) => e.clave === 'audiencia_preliminar');
+  ok(apel && apel.estado === 'completada', 'la etapa de origen queda completada');
 });

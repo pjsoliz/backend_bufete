@@ -26,8 +26,9 @@ ALTER TABLE caso_actuaciones ADD COLUMN IF NOT EXISTS fecha DATE;
 ALTER TABLE caso_actuaciones ADD COLUMN IF NOT EXISTS etapa VARCHAR(50);
 
 -- Actuaciones existentes: etapa actual del caso; los cambios de estado cuentan como actos del juzgado.
-UPDATE caso_actuaciones a SET etapa = c.etapa_procesal
+-- Solo filas sin etapa (aún sin migrar): así una segunda ejecución no pisa cambios posteriores.
+UPDATE caso_actuaciones a SET etapa = c.etapa_procesal,
+    ambito = CASE WHEN a.tipo = 'cambio_estado' THEN 'juzgado' ELSE a.ambito END
 FROM casos c WHERE c.id = a.caso_id AND a.etapa IS NULL;
-UPDATE caso_actuaciones SET ambito = 'juzgado' WHERE tipo = 'cambio_estado' AND ambito <> 'juzgado';
 
 COMMIT;

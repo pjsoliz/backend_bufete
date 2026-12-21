@@ -9,7 +9,11 @@ import {
   Matches,
   MaxLength,
 } from "class-validator";
-import { AMBITOS_ACTUACION, ETAPAS_PROCESALES } from "../etapas";
+import {
+  AMBITOS_ACTUACION,
+  ETAPAS_PROCESALES,
+  TIPOS_ACTUACION_MANUAL,
+} from "../etapas";
 
 /**
  * Estados que la API de casos acepta. `admision` (ver `ESTADO_ADMISION`) es solo interno: un caso en admisión
@@ -159,12 +163,15 @@ export class UpdateEstadoCasoDto {
 
   @IsString()
   @IsOptional()
+  @MaxLength(1000)
   nota?: string;
 }
 
 export class CreateActuacionDto {
   @IsString()
   @IsNotEmpty()
+  @MaxLength(50)
+  @IsIn(TIPOS_ACTUACION_MANUAL, { message: "Tipo de actuación no permitido" })
   tipo: string;
 
   @IsString()
@@ -174,6 +181,7 @@ export class CreateActuacionDto {
 
   @IsString()
   @IsOptional()
+  @MaxLength(2000)
   descripcion?: string;
 
   @IsEnum(AMBITOS_ACTUACION, { message: "El ámbito debe ser juzgado o despacho" })

@@ -12,6 +12,8 @@ export const getDatabaseConfig = (
   database: configService.get<string>("DB_DATABASE"),
   entities: [__dirname + "/../**/*.entity{.ts,.js}"],
   synchronize: false,
+  // Sesión en UTC: los TIMESTAMP sin zona (created_at) se guardan en UTC; el control procesal los convierte a hora de Bolivia.
+  extra: { options: "-c timezone=UTC" },
   logging: false,
   ssl:
     configService.get<string>("NODE_ENV") === "production"

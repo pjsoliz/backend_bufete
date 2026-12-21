@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Put,
@@ -49,8 +50,9 @@ export class CasosController {
   }
 
   @Get(":id")
+  @UseInterceptors(NoStoreInterceptor)
   findOne(
-    @Param("id") id: string,
+    @Param("id", ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthUser,
   ): Promise<Caso> {
     return this.casosService.findOne(id, alcanceDe(user));
@@ -58,7 +60,7 @@ export class CasosController {
 
   @Put(":id")
   update(
-    @Param("id") id: string,
+    @Param("id", ParseUUIDPipe) id: string,
     @Body() dto: UpdateCasoDto,
     @CurrentUser() user: AuthUser,
   ): Promise<Caso> {
@@ -67,7 +69,7 @@ export class CasosController {
 
   @Patch(":id/estado")
   updateEstado(
-    @Param("id") id: string,
+    @Param("id", ParseUUIDPipe) id: string,
     @Body() dto: UpdateEstadoCasoDto,
     @CurrentUser() user: AuthUser,
   ): Promise<Caso> {
@@ -76,7 +78,7 @@ export class CasosController {
 
   @Post(":id/actuaciones")
   addActuacion(
-    @Param("id") id: string,
+    @Param("id", ParseUUIDPipe) id: string,
     @Body() dto: CreateActuacionDto,
     @CurrentUser() user: AuthUser,
   ): Promise<CasoActuacion> {
@@ -86,15 +88,16 @@ export class CasosController {
   @Get(":id/control-procesal")
   @UseInterceptors(NoStoreInterceptor)
   controlProcesal(
-    @Param("id") id: string,
+    @Param("id", ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthUser,
   ): Promise<ControlProcesal> {
-    return this.casosService.controlProcesal(id, alcanceDe(user));
+    return this.casosService.controlProcesal(id, alcanceDe(user), user.id);
   }
 
   @Post(":id/etapa/avanzar")
+  @UseInterceptors(NoStoreInterceptor)
   avanzarEtapa(
-    @Param("id") id: string,
+    @Param("id", ParseUUIDPipe) id: string,
     @Body() dto: AvanzarEtapaDto,
     @CurrentUser() user: AuthUser,
   ): Promise<ControlProcesal> {
@@ -103,7 +106,7 @@ export class CasosController {
 
   @Delete(":id")
   @Roles("admin")
-  remove(@Param("id") id: string): Promise<{ message: string }> {
+  remove(@Param("id", ParseUUIDPipe) id: string): Promise<{ message: string }> {
     return this.casosService.remove(id);
   }
 }

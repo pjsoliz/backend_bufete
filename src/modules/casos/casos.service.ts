@@ -34,8 +34,12 @@ import {
   UpdateCasoDto,
   UpdateEstadoCasoDto,
 } from "./dto/caso.dto";
-import { ControlProcesal, construirControlProcesal } from "./control-procesal";
-import { ETAPAS, nombreEtapa, ordenEtapa } from "./etapas";
+import {
+  ActuacionControl,
+  ControlProcesal,
+  construirControlProcesal,
+} from "./control-procesal";
+import { ETAPAS, nombreEtapa, ordenEtapa, ordenEtapaSeguro } from "./etapas";
 
 @Injectable()
 export class CasosService {
@@ -291,32 +295,47 @@ export class CasosService {
     if (dto.estado) {
       await this.validarReapertura(caso, dto.estado, abogadoId);
     }
-    const avanzaEtapa = this.validarEtapaNoRetrocede(caso, dto.etapaProcesal);
-    // update() y no save(): con las relaciones cargadas, save() ignora el cambio de ids
-    const cambios = soloDefinidos(dto);
-    if (Object.keys(cambios).length > 0) {
-      await this.casoRepository.update(id, cambios);
-    }
+    const reabre =
+      !!dto.estado &&
+      CASOS_CERRADOS.includes(caso.estado) &&
+      !CASOS_CERRADOS.includes(dto.estado);
+
+    await this.casoRepository.manager.transaction(async (em) => {
+      // Con el caso bloqueado, la etapa se valida contra el valor vigente y no contra una lectura vieja.
+      const actual = await this.bloquearCaso(em, id, alcance);
+      const avanza = this.validarAvance(actual, dto.etapaProcesal, reabre);
+      // update() y no save(): con las relaciones cargadas, save() ignora el cambio de ids
+      const cambios = soloDefinidos(dto);
+      if (Object.keys(cambios).length > 0) {
+        await em.update(Caso, { id }, cambios);
+      }
+      await em.save(
+        em.create(CasoActuacion, {
+          casoId: id,
+          tipo: "nota",
+          titulo: "Expediente actualizado",
+          descripcion: "Se modificaron los datos generales del caso.",
+          etapa: avanza && dto.etapaProcesal ? dto.etapaProcesal : actual.etapaProcesal,
+          usuarioId: usuarioId ?? null,
+        }),
+      );
+      if (avanza && dto.etapaProcesal) {
+        await this.registrarCambioEtapa(
+          em,
+          actual,
+          dto.etapaProcesal,
+          getFechaHoraBolivia().hoyStr,
+          null,
+          usuarioId,
+        );
+      }
+    });
     if (cambiaResponsables) {
       await asignarSiSinResponsable(
         this.clienteRepository,
         clienteId,
         abogadoId,
       );
-    }
-
-    await this.actuacionRepository.save(
-      this.actuacionRepository.create({
-        casoId: id,
-        tipo: "nota",
-        titulo: "Expediente actualizado",
-        descripcion: "Se modificaron los datos generales del caso.",
-        etapa: dto.etapaProcesal ?? caso.etapaProcesal,
-        usuarioId: usuarioId ?? null,
-      }),
-    );
-    if (avanzaEtapa && dto.etapaProcesal) {
-      await this.registrarCambioEtapa(caso, dto.etapaProcesal, usuarioId);
     }
 
     return this.findOne(id, alcance);
@@ -329,34 +348,39 @@ export class CasosService {
     usuarioId?: string,
   ): Promise<Caso> {
     const caso = await this.findOne(id, alcance);
-    const estadoAnterior = caso.estado;
     await this.validarReapertura(caso, dto.estado, caso.abogadoId);
-    const avanzaEtapa = this.validarEtapaNoRetrocede(caso, dto.etapaProcesal);
-    const etapaAnterior = caso.etapaProcesal;
-    caso.estado = dto.estado;
-    if (dto.etapaProcesal) {
-      caso.etapaProcesal = dto.etapaProcesal;
-    }
-    await this.casoRepository.save(caso);
+    const reabre =
+      CASOS_CERRADOS.includes(caso.estado) &&
+      !CASOS_CERRADOS.includes(dto.estado);
 
-    await this.actuacionRepository.save(
-      this.actuacionRepository.create({
-        casoId: id,
-        tipo: "cambio_estado",
-        titulo: `Estado actualizado: ${estadoAnterior} → ${dto.estado}`,
-        descripcion: dto.nota?.trim() || null,
-        ambito: "juzgado",
-        etapa: caso.etapaProcesal,
-        usuarioId: usuarioId ?? null,
-      }),
-    );
-    if (avanzaEtapa && dto.etapaProcesal) {
-      await this.registrarCambioEtapa(
-        { ...caso, etapaProcesal: etapaAnterior },
-        dto.etapaProcesal,
-        usuarioId,
+    await this.casoRepository.manager.transaction(async (em) => {
+      const actual = await this.bloquearCaso(em, id, alcance);
+      const avanza = this.validarAvance(actual, dto.etapaProcesal, reabre);
+      const etapaNueva =
+        avanza && dto.etapaProcesal ? dto.etapaProcesal : actual.etapaProcesal;
+      await em.update(Caso, { id }, { estado: dto.estado, etapaProcesal: etapaNueva });
+      await em.save(
+        em.create(CasoActuacion, {
+          casoId: id,
+          tipo: "cambio_estado",
+          titulo: `Estado actualizado: ${actual.estado} → ${dto.estado}`,
+          descripcion: dto.nota?.trim() || null,
+          ambito: "juzgado",
+          etapa: etapaNueva,
+          usuarioId: usuarioId ?? null,
+        }),
       );
-    }
+      if (avanza && dto.etapaProcesal) {
+        await this.registrarCambioEtapa(
+          em,
+          actual,
+          dto.etapaProcesal,
+          getFechaHoraBolivia().hoyStr,
+          null,
+          usuarioId,
+        );
+      }
+    });
 
     return this.findOne(id, alcance);
   }
@@ -367,16 +391,14 @@ export class CasosService {
     alcance: Alcance,
     usuarioId?: string,
   ): Promise<CasoActuacion> {
-    if (dto.tipo === "cambio_etapa" || dto.tipo === "cambio_estado") {
-      throw new BadRequestException("Ese tipo de actuación lo registra el sistema al cambiar la etapa o el estado");
-    }
     const caso = await this.findOne(id, alcance);
-    const hoy = getFechaHoraBolivia().hoyStr;
-    if (dto.fecha && !this.esFechaValida(dto.fecha)) {
-      throw new BadRequestException("La fecha no es válida");
-    }
-    if (dto.fecha && dto.fecha > hoy) {
-      throw new BadRequestException("La fecha de la actuación no puede ser futura");
+    if (dto.fecha) {
+      this.validarFecha(dto.fecha);
+      if (dto.fecha < caso.fechaInicio) {
+        throw new BadRequestException(
+          `La fecha no puede ser anterior al inicio del caso (${caso.fechaInicio})`,
+        );
+      }
     }
     const actuacion = this.actuacionRepository.create({
       casoId: id,
@@ -391,70 +413,121 @@ export class CasosService {
     return this.actuacionRepository.save(actuacion);
   }
 
-  /** El caso solo avanza: una etapa anterior a la actual se rechaza; la misma o una posterior se permite. */
-  private validarEtapaNoRetrocede(caso: Caso, etapa?: string): boolean {
+  /** Lee el caso (sin admisiones y dentro del alcance) bloqueándolo hasta que acabe la transacción. */
+  private async bloquearCaso(
+    em: EntityManager,
+    id: string,
+    alcance: Alcance,
+  ): Promise<Caso> {
+    const caso = await em.findOne(Caso, {
+      where: alcance
+        ? { id, abogadoId: alcance, estado: SIN_ADMISIONES }
+        : { id, estado: SIN_ADMISIONES },
+      lock: { mode: "pessimistic_write" },
+    });
+    if (!caso) throw new NotFoundException(`Caso con ID ${id} no encontrado`);
+    return caso;
+  }
+
+  /**
+   * El caso solo avanza: una etapa anterior a la actual da 400; la misma o una posterior se permite.
+   * Avanzar un caso cerrado o archivado da 409, salvo que la misma petición lo reabra.
+   * Devuelve si la etapa realmente avanza.
+   */
+  private validarAvance(caso: Caso, etapa: string | undefined, reabre: boolean): boolean {
     if (!etapa) return false;
-    const actual = ordenEtapa(caso.etapaProcesal);
+    const actual = ordenEtapaSeguro(caso.etapaProcesal);
     const nueva = ordenEtapa(etapa);
     if (nueva < actual) {
       throw new BadRequestException("La etapa procesal solo puede avanzar");
     }
-    return nueva > actual;
+    if (nueva === actual) return false;
+    if (CASOS_CERRADOS.includes(caso.estado) && !reabre) {
+      throw new ConflictException(
+        "El caso está cerrado o archivado: reábrelo antes de avanzar la etapa",
+      );
+    }
+    return true;
   }
 
-  private esFechaValida(fecha: string): boolean {
+  private validarFecha(fecha: string): void {
     const d = new Date(`${fecha}T00:00:00Z`);
-    return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(fecha);
+    if (Number.isNaN(d.getTime()) || !d.toISOString().startsWith(fecha)) {
+      throw new BadRequestException("La fecha no es válida");
+    }
+    if (fecha > getFechaHoraBolivia().hoyStr) {
+      throw new BadRequestException("La fecha no puede ser futura");
+    }
   }
 
-  /** Deja constancia del avance hecho por PUT o PATCH (acto del juzgado, fecha de hoy en Bolivia). */
+  /** Cambia la etapa del caso y deja la actuación del juzgado; siempre dentro de la transacción de `em`. */
   private async registrarCambioEtapa(
+    em: EntityManager,
     caso: Pick<Caso, "id" | "etapaProcesal">,
     nueva: string,
+    fecha: string,
+    nota: string | null,
     usuarioId?: string,
   ): Promise<void> {
-    await this.actuacionRepository.save(
-      this.actuacionRepository.create({
+    const origen = ETAPAS[ordenEtapaSeguro(caso.etapaProcesal)].clave;
+    await em.update(Caso, { id: caso.id }, { etapaProcesal: nueva });
+    await em.save(
+      em.create(CasoActuacion, {
         casoId: caso.id,
         tipo: "cambio_etapa",
-        titulo: `Etapa: ${nombreEtapa(caso.etapaProcesal)} → ${nombreEtapa(nueva)}`,
-        descripcion: null,
+        titulo: `Etapa: ${nombreEtapa(origen)} → ${nombreEtapa(nueva)}`,
+        descripcion: nota,
         ambito: "juzgado",
-        fecha: getFechaHoraBolivia().hoyStr,
+        fecha,
         etapa: nueva,
+        etapaAnterior: origen,
         usuarioId: usuarioId ?? null,
       }),
     );
   }
 
   /** Línea de tiempo del proceso: etapas con sus fechas, actuaciones y resumen. */
-  async controlProcesal(id: string, alcance: Alcance): Promise<ControlProcesal> {
+  async controlProcesal(
+    id: string,
+    alcance: Alcance,
+    usuarioActualId?: string,
+  ): Promise<ControlProcesal> {
     const caso = await this.casoRepository.findOne({
       where: alcance
         ? { id, abogadoId: alcance, estado: SIN_ADMISIONES }
         : { id, estado: SIN_ADMISIONES },
     });
     if (!caso) throw new NotFoundException(`Caso con ID ${id} no encontrado`);
-    const fecha = `COALESCE(a.fecha, (a.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'America/La_Paz')::date)`;
-    const filas: {
-      id: string;
-      tipo: string;
-      titulo: string;
-      descripcion: string | null;
-      ambito: "juzgado" | "despacho";
-      fecha: string;
-      etapa: string | null;
-      usuario: string | null;
-      createdAt: Date;
-    }[] = await this.actuacionRepository.query(
+    return this.armarControl(this.casoRepository.manager, caso, alcance, usuarioActualId);
+  }
+
+  /**
+   * Fecha del acto: la indicada o, si no hay, la de `created_at` en hora de Bolivia
+   * (`created_at` es un TIMESTAMP sin zona guardado en UTC; la conexión fija la sesión en UTC).
+   */
+  private static readonly FECHA_SQL =
+    "COALESCE(a.fecha, (a.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'America/La_Paz')::date)";
+
+  private async armarControl(
+    em: EntityManager,
+    caso: Caso,
+    alcance: Alcance,
+    usuarioActualId?: string,
+  ): Promise<ControlProcesal> {
+    const fecha = CasosService.FECHA_SQL;
+    // El admin ve el nombre de todos; un abogado, solo el suyo (no el de colegas que tocaron el caso).
+    const filas: ActuacionControl[] = await em.query(
       `SELECT a.id, a.tipo, a.titulo, a.descripcion, a.ambito,
-              to_char(${fecha}, 'YYYY-MM-DD') AS fecha, a.etapa,
-              u.nombre_completo AS usuario, a.created_at AS "createdAt"
+              to_char(${fecha}, 'YYYY-MM-DD') AS fecha, a.etapa, a.etapa_anterior AS "etapaAnterior",
+              CASE WHEN a.usuario_id IS NULL THEN NULL
+                   WHEN $2::boolean OR a.usuario_id = $3::uuid THEN u.nombre_completo
+                   ELSE 'Otro usuario del bufete' END AS usuario,
+              a.created_at AS "createdAt"
          FROM caso_actuaciones a
          LEFT JOIN usuarios u ON u.id = a.usuario_id
         WHERE a.caso_id = $1
         ORDER BY ${fecha} ASC, a.created_at ASC`,
-      [id],
+      [caso.id, alcance === undefined, usuarioActualId ?? null],
     );
     return construirControlProcesal(caso, filas, getFechaHoraBolivia().hoyStr);
   }
@@ -466,49 +539,40 @@ export class CasosService {
     alcance: Alcance,
     usuarioId?: string,
   ): Promise<ControlProcesal> {
-    const caso = await this.casoRepository.findOne({
-      where: alcance
-        ? { id, abogadoId: alcance, estado: SIN_ADMISIONES }
-        : { id, estado: SIN_ADMISIONES },
-    });
-    if (!caso) throw new NotFoundException(`Caso con ID ${id} no encontrado`);
-    if (CASOS_CERRADOS.includes(caso.estado)) {
-      throw new ConflictException(
-        "El caso está cerrado o archivado: reábrelo antes de avanzar la etapa",
-      );
-    }
     const nueva = ordenEtapa(dto.etapa);
     if (nueva < 0) throw new BadRequestException("Etapa procesal inválida");
-    if (nueva <= ordenEtapa(caso.etapaProcesal)) {
-      throw new BadRequestException(
-        "La etapa debe ser posterior a la actual: la etapa procesal solo puede avanzar",
-      );
-    }
-    const hoy = getFechaHoraBolivia().hoyStr;
-    if (dto.fecha && !this.esFechaValida(dto.fecha)) {
-      throw new BadRequestException("La fecha no es válida");
-    }
-    if (dto.fecha && dto.fecha > hoy) {
-      throw new BadRequestException("La fecha no puede ser futura");
-    }
+    if (dto.fecha) this.validarFecha(dto.fecha);
     const nota = dto.nota?.trim() || null;
-    const etapaNueva = ETAPAS[nueva].clave;
-    await this.casoRepository.manager.transaction(async (em) => {
-      await em.update(Caso, { id }, { etapaProcesal: etapaNueva });
-      await em.save(
-        em.create(CasoActuacion, {
-          casoId: id,
-          tipo: "cambio_etapa",
-          titulo: `Etapa: ${nombreEtapa(caso.etapaProcesal)} → ${nombreEtapa(etapaNueva)}`,
-          descripcion: nota,
-          ambito: "juzgado",
-          fecha: dto.fecha ?? hoy,
-          etapa: etapaNueva,
-          usuarioId: usuarioId ?? null,
-        }),
+    const hoy = getFechaHoraBolivia().hoyStr;
+
+    return this.casoRepository.manager.transaction(async (em) => {
+      const caso = await this.bloquearCaso(em, id, alcance);
+      if (CASOS_CERRADOS.includes(caso.estado)) {
+        throw new ConflictException(
+          "El caso está cerrado o archivado: reábrelo antes de avanzar la etapa",
+        );
+      }
+      if (nueva <= ordenEtapaSeguro(caso.etapaProcesal)) {
+        throw new BadRequestException(
+          "La etapa debe ser posterior a la actual: la etapa procesal solo puede avanzar",
+        );
+      }
+      const fecha = dto.fecha ?? hoy;
+      const ultimo = await em.query(
+        `SELECT to_char(MAX(${CasosService.FECHA_SQL}), 'YYYY-MM-DD') AS fecha
+           FROM caso_actuaciones a WHERE a.caso_id = $1 AND a.tipo = 'cambio_etapa'`,
+        [id],
       );
+      const minima = [caso.fechaInicio, ultimo[0]?.fecha].filter(Boolean).sort().pop() as string;
+      if (fecha < minima) {
+        throw new BadRequestException(
+          `La fecha no puede ser anterior al ${minima} (inicio del caso o último cambio de etapa)`,
+        );
+      }
+      await this.registrarCambioEtapa(em, caso, ETAPAS[nueva].clave, fecha, nota, usuarioId);
+      const actualizado = await em.findOneOrFail(Caso, { where: { id } });
+      return this.armarControl(em, actualizado, alcance, usuarioId);
     });
-    return this.controlProcesal(id, alcance);
   }
 
   async remove(id: string): Promise<{ message: string }> {

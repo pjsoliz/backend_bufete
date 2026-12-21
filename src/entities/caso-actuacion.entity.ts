@@ -38,6 +38,10 @@ export class CasoActuacion {
   @Column({ type: "varchar", length: 50, nullable: true })
   etapa: string | null;
 
+  /** En `cambio_etapa`: la etapa de la que venía el caso. */
+  @Column({ type: "varchar", length: 50, name: "etapa_anterior", nullable: true })
+  etapaAnterior: string | null;
+
   @Column({ type: "uuid", name: "usuario_id", nullable: true })
   usuarioId: string | null;
 

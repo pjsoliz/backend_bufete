@@ -20,8 +20,25 @@ export function ordenEtapa(clave: string): number {
   return ETAPAS.findIndex((e) => e.clave === clave);
 }
 
+/** Como `ordenEtapa`, pero una etapa guardada que no está en la lista cuenta como la primera. */
+export function ordenEtapaSeguro(clave: string): number {
+  return Math.max(0, ordenEtapa(clave));
+}
+
 export function nombreEtapa(clave: string): string {
   return ETAPAS.find((e) => e.clave === clave)?.nombre ?? clave;
 }
 
 export const AMBITOS_ACTUACION = ["juzgado", "despacho"] as const;
+
+/** Tipos que un usuario puede registrar a mano; `cambio_etapa`, `cambio_estado`, etc. los pone solo el sistema. */
+export const TIPOS_ACTUACION_MANUAL = [
+  "nota",
+  "audiencia",
+  "escrito",
+  "notificacion",
+  "resolucion",
+  "reunion",
+  "llamada",
+  "otro",
+] as const;

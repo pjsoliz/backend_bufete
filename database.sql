@@ -513,8 +513,13 @@ ALTER TABLE caso_actuaciones DROP CONSTRAINT IF EXISTS caso_actuaciones_ambito_c
 ALTER TABLE caso_actuaciones ADD CONSTRAINT caso_actuaciones_ambito_check CHECK (ambito IN ('juzgado', 'despacho'));
 ALTER TABLE caso_actuaciones ADD COLUMN IF NOT EXISTS fecha DATE;
 ALTER TABLE caso_actuaciones ADD COLUMN IF NOT EXISTS etapa VARCHAR(50);
-UPDATE caso_actuaciones a SET etapa = c.etapa_procesal FROM casos c WHERE c.id = a.caso_id AND a.etapa IS NULL;
-UPDATE caso_actuaciones SET ambito = 'juzgado' WHERE tipo = 'cambio_estado' AND ambito <> 'juzgado';
+-- Solo filas sin etapa (aún sin migrar): así una segunda ejecución no pisa cambios posteriores.
+UPDATE caso_actuaciones a SET etapa = c.etapa_procesal,
+    ambito = CASE WHEN a.tipo = 'cambio_estado' THEN 'juzgado' ELSE a.ambito END
+FROM casos c WHERE c.id = a.caso_id AND a.etapa IS NULL;
+
+-- Etapa de origen de cada cambio de etapa: ver migrations/015_etapa_anterior.sql
+ALTER TABLE caso_actuaciones ADD COLUMN IF NOT EXISTS etapa_anterior VARCHAR(50);
 COMMENT ON COLUMN clientes.notas IS 'Notas internas: solo las ve el abogado responsable del cliente (y el admin).';
 
 -- ia_mensajes: el chat también puede vincular una revisión crítica (tarjeta dentro de la conversación).
