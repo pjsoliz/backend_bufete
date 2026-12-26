@@ -13,7 +13,8 @@ import {
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import type { Response } from "express";
-import { QueryFailedError, Repository } from "typeorm";
+import { Repository } from "typeorm";
+import { esViolacionUnica } from "../../common/utils/violacion-unica";
 import { Alcance } from "../../common/utils/alcance";
 import { carpetaDocumentos } from "../../common/utils/almacenamiento-documentos";
 import { Caso } from "../../entities/caso.entity";
@@ -187,7 +188,7 @@ export class DocumentosService {
       );
     } catch (error) {
       await unlink(ruta).catch(() => undefined);
-      if (this.esViolacionUnica(error)) {
+      if (esViolacionUnica(error)) {
         throw new ConflictException("Este archivo ya está subido en el caso");
       }
       throw error;
@@ -477,12 +478,5 @@ export class DocumentosService {
     );
     const ascii = nombre.replace(/[^\x20-\x7E]/g, "_").replace(/[\\"]/g, "_");
     return `attachment; filename="${ascii}"; filename*=UTF-8''${codificado}`;
-  }
-
-  private esViolacionUnica(error: unknown): boolean {
-    return (
-      error instanceof QueryFailedError &&
-      (error.driverError as { code?: string } | undefined)?.code === "23505"
-    );
   }
 }

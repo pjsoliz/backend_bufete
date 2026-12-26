@@ -3,7 +3,7 @@ import { InjectRepository } from "@nestjs/typeorm";
 import { ConfigService } from "@nestjs/config";
 import { Repository } from "typeorm";
 import { Anonimizacion } from "../../entities/anonimizacion.entity";
-import { leerConfigIa } from "./ia-config";
+import { revisionAutomaticaPermitida } from "./ia-config";
 import { AnonimizacionService } from "../anonimizacion/anonimizacion.service";
 
 export type CodigoGuardia =
@@ -68,7 +68,7 @@ export class GuardiaEnvioService {
     }
     // La revisión automática solo vale con el proveedor falso (o si IA_REVISION_AUTOMATICA=true): con un proveedor real
     // el documento debe haber sido revisado por una persona.
-    if (fila.revisionAutomatica && !fila.revisadoPorUsuarioId && !this.revisionAutomaticaPermitida()) {
+    if (fila.revisionAutomatica && !fila.revisadoPorUsuarioId && !revisionAutomaticaPermitida(this.config)) {
       throw new GuardiaBloqueoError("documento_no_revisado", documentoId, undefined, "revision_automatica_no_permitida");
     }
     const actual = await this.anonimizacion.calcularTextoActual(casoId, documentoId);
@@ -86,10 +86,5 @@ export class GuardiaEnvioService {
       );
     }
     return fila.textoAnonimo;
-  }
-
-  /** Devuelve si una revisión automática cuenta como revisión: proveedor falso o IA_REVISION_AUTOMATICA=true. */
-  revisionAutomaticaPermitida(): boolean {
-    return leerConfigIa(this.config).proveedor === "falso" || this.config.get<string>("IA_REVISION_AUTOMATICA") === "true";
   }
 }

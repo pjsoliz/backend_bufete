@@ -7,6 +7,7 @@ import {
 import { InjectRepository } from "@nestjs/typeorm";
 import { FindOptionsWhere, ILike, Repository } from "typeorm";
 import { patronContiene } from "../../common/utils/like";
+import { esViolacionUnica } from "../../common/utils/violacion-unica";
 import { hashPassword } from "../../common/utils/password";
 import { sinPassword, UsuarioPublico } from "../../common/utils/usuario";
 import { QueryDeepPartialEntity } from "typeorm/query-builder/QueryPartialEntity";
@@ -45,7 +46,7 @@ export class UsuariosService {
       rol: dto.rol || "abogado",
       activo: dto.activo ?? true,
     });
-    return sinPassword(await this.usuarioRepository.save(usuario));
+    return sinPassword(await this.conEmailUnico(() => this.usuarioRepository.save(usuario)));
   }
 
   findAll(activo?: boolean, busqueda?: string): Promise<Usuario[]> {
@@ -91,7 +92,7 @@ export class UsuariosService {
       // Los tokens emitidos antes del cambio de contraseña dejan de valer.
       parche.tokenVersion = () => '"token_version" + 1';
     }
-    await this.usuarioRepository.update(id, parche);
+    await this.conEmailUnico(() => this.usuarioRepository.update(id, parche));
     return this.findOne(id);
   }
 
@@ -102,6 +103,16 @@ export class UsuariosService {
     }
     await this.usuarioRepository.remove(usuario);
     return { message: "Usuario eliminado exitosamente" };
+  }
+
+  /** Otra petición pudo tomar el mismo correo entre la comprobación y el guardado: 409 y no 500. */
+  private async conEmailUnico<T>(guardar: () => Promise<T>): Promise<T> {
+    try {
+      return await guardar();
+    } catch (error) {
+      if (esViolacionUnica(error)) throw new ConflictException("El email ya está registrado");
+      throw error;
+    }
   }
 
   private async asegurarEmailLibre(

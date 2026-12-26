@@ -55,9 +55,17 @@ function esObjeto(valor: unknown): valor is EsquemaJson {
 /** Restricciones que Gemini convierte en demasiados estados (HTTP 400): se quitan solo de lo que se envía. */
 const CLAVES_OMITIDAS = new Set(["maxLength", "minLength", "maxItems", "minItems", "pattern", "format", "$schema", "$id"]);
 
+/** Los límites que no se pueden enviar como restricción, dichos en palabras para que el modelo los respete. */
+function limitesEnPalabras(esquema: EsquemaJson): string | undefined {
+  const limites: string[] = [];
+  if (typeof esquema.maxLength === "number") limites.push(`Máximo ${esquema.maxLength} caracteres.`);
+  if (typeof esquema.maxItems === "number") limites.push(`Máximo ${esquema.maxItems} elementos.`);
+  return limites.length > 0 ? limites.join(" ") : undefined;
+}
+
 /**
- * Copia del esquema sin límites de longitud ni de cantidad. Gemini sigue guiándose por tipos, enums y campos
- * obligatorios; la validación completa la hace después la cola con el esquema original.
+ * Copia del esquema con los límites de longitud y cantidad pasados a `description`. Gemini se guía por tipos, enums y
+ * campos obligatorios; la validación completa la hace después la cola con el esquema original.
  */
 export function esquemaParaGemini(valor: unknown): unknown {
   if (Array.isArray(valor)) return valor.map((v) => esquemaParaGemini(v));
@@ -67,6 +75,8 @@ export function esquemaParaGemini(valor: unknown): unknown {
     if (CLAVES_OMITIDAS.has(clave)) continue;
     copia[clave] = esquemaParaGemini(v);
   }
+  const limites = limitesEnPalabras(valor);
+  if (limites) copia.description = limites;
   return copia;
 }
 

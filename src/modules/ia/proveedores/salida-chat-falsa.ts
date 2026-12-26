@@ -1,4 +1,4 @@
-import { SalidaEspecialista, SalidaRecepcionista } from "../chat-tipos";
+import { SalidaEspecialista, SalidaEspecialistaIa, SalidaRecepcionista } from "../chat-tipos";
 import { MARCA_ABOGADO } from "../mensaje-flujo";
 
 /**
@@ -53,7 +53,7 @@ export function recepcionistaFalsa(mensaje: string): SalidaRecepcionista {
   };
 }
 
-export function especialistaFalso(mensaje: string, inventar: boolean): SalidaEspecialista {
+export function especialistaFalso(mensaje: string, inventar: boolean): SalidaEspecialistaIa {
   const consulta = consultaActual(mensaje);
   const normal = sinTildes(consulta);
   const bloque = ARTICULOS.exec(mensaje)?.[2] ?? "";
@@ -109,6 +109,7 @@ export function especialistaFalso(mensaje: string, inventar: boolean): SalidaEsp
 
   return {
     respuesta: partes.join("\n"),
+    apartados: { fundamento: "", tramite: "", prueba: "", riesgos: "", siguientePaso: "Revisar esta orientación de prueba." },
     citas: [...articulos, CITA_INVENTADA],
     fuentesNoVerificables: /jurisprudencia|auto supremo|sentencia/.test(normal)
       ? ["Jurisprudencia y autos supremos: verifícalos en la fuente oficial (esta versión no los verifica)."]

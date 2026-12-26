@@ -20,6 +20,8 @@ export interface EsquemaJson {
   additionalProperties?: boolean;
   maxLength?: number;
   maxItems?: number;
+  /** Indicación para el modelo (la validación la ignora). */
+  description?: string;
 }
 
 export interface PeticionLlm {

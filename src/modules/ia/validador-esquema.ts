@@ -94,7 +94,7 @@ export function validarEsquema(valor: unknown, esquema: EsquemaJson, ruta = "$")
   }
   if (esquema.additionalProperties === false) {
     for (const clave of Object.keys(objeto)) {
-      if (!tiene(propiedades, clave)) problemas.push(`${ruta}.${clave}: no permitido`);
+      if (!tiene(propiedades, clave)) problemas.push(`${ruta}: campo no declarado`);
     }
   }
   return problemas;

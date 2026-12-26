@@ -8,7 +8,8 @@ import {
 import { JwtService } from "@nestjs/jwt";
 import { InjectRepository } from "@nestjs/typeorm";
 import * as bcrypt from "bcrypt";
-import { QueryFailedError, Repository } from "typeorm";
+import { Repository } from "typeorm";
+import { esViolacionUnica } from "../common/utils/violacion-unica";
 import { QueryDeepPartialEntity } from "typeorm/query-builder/QueryPartialEntity";
 import { hashPassword } from "../common/utils/password";
 import { Usuario } from "../entities/usuario.entity";
@@ -123,7 +124,7 @@ export class AuthService {
         await this.usuarioRepository.update(userId, cambios);
       } catch (error) {
         // Otra petición tomó el mismo correo entre la comprobación y el guardado.
-        if (error instanceof QueryFailedError && (error.driverError as { code?: string })?.code === "23505") {
+        if (esViolacionUnica(error)) {
           throw this.emailEnUso();
         }
         throw error;

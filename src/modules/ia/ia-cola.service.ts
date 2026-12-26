@@ -22,6 +22,7 @@ import {
   TOPE_TOTAL_TAREA_MS,
 } from "./ia-config";
 import {
+  EsquemaJson,
   ErrorProveedor,
   LLM_PROVIDER,
   LlmProvider,
@@ -93,6 +94,14 @@ export function envolverDocumento(texto: string, sufijo: string): string {
 function sinCercas(texto: string): string {
   const m = texto.trim().match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
   return m ? m[1] : texto.trim();
+}
+
+/** Problemas de una salida que se registran y se devuelven al modelo. */
+const MAX_PROBLEMAS_SALIDA = 8;
+
+/** Segunda oportunidad: el mismo encargo y la lista de campos que no cumplieron el esquema. */
+function avisoDeCorreccion(problemas: string[]): string {
+  return `Tu respuesta anterior no cumplió el esquema y se descartó. Responde de nuevo, completo y más breve, corrigiendo: ${problemas.join("; ")}.`;
 }
 
 const dormir = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -557,6 +566,7 @@ export class IaColaService implements OnModuleInit, OnModuleDestroy {
     const intentosMax = cfg.reintentos + 1;
     const restanteTotal = (): number => TOPE_TOTAL_TAREA_MS - (Date.now() - inicio);
     let tiemposAgotados = 0;
+    let corregida = false;
     for (let intento = 1; intento <= intentosMax; intento++) {
       if (restanteTotal() <= 0) throw new FalloDefinitivo("tiempo_agotado");
       await this.tareas.update({ id: tarea.id }, { intentos: intento });
@@ -595,17 +605,26 @@ export class IaColaService implements OnModuleInit, OnModuleDestroy {
       acumulado.tokensSalida += respuesta.tokensSalida;
       acumulado.modelo = respuesta.modelo;
 
-      if (respuesta.texto.length > MAX_CARACTERES_RESPUESTA) throw new FalloDefinitivo("salida_invalida");
-      let valor: unknown;
-      try {
-        valor = JSON.parse(sinCercas(respuesta.texto));
-      } catch {
-        throw new FalloDefinitivo("salida_invalida");
-      }
-      if (validarEsquema(valor, prompt.esquema).length > 0) throw new FalloDefinitivo("salida_invalida");
-      return valor;
+      const { valor, problemas } = this.leerSalida(respuesta.texto, prompt.esquema);
+      if (problemas.length === 0) return valor;
+      this.logger.warn(`Tarea ${tarea.id} (${tarea.agente}): salida no válida: ${problemas.join("; ")}`);
+      // Una sola corrección, diciéndole al modelo qué campos fallaron: repetir la misma petición daría lo mismo.
+      if (corregida || intento >= intentosMax) throw new FalloDefinitivo("salida_invalida");
+      corregida = true;
+      peticion.mensajes = [{ rol: "user", contenido: `${contenidoUsuario}\n\n${avisoDeCorreccion(problemas)}` }];
     }
     throw new FalloDefinitivo("error_proveedor");
+  }
+
+  /** Interpreta y valida la respuesta. Los problemas solo llevan rutas de campos, nunca contenido. */
+  private leerSalida(texto: string, esquema: EsquemaJson): { valor?: unknown; problemas: string[] } {
+    if (texto.length > MAX_CARACTERES_RESPUESTA) return { problemas: ["la respuesta es demasiado larga"] };
+    try {
+      const valor: unknown = JSON.parse(sinCercas(texto));
+      return { valor, problemas: validarEsquema(valor, esquema).slice(0, MAX_PROBLEMAS_SALIDA) };
+    } catch {
+      return { problemas: ["no es un JSON completo y válido"] };
+    }
   }
 
   /** Llama al proveedor con límite de tiempo; al agotarse se avisa al proveedor con la señal de aborto. */

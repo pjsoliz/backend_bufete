@@ -14,7 +14,8 @@ import {
 import { ConfigService } from "@nestjs/config";
 import { InjectRepository } from "@nestjs/typeorm";
 import { timingSafeEqual } from "node:crypto";
-import { DataSource, QueryFailedError, Repository } from "typeorm";
+import { DataSource, Repository } from "typeorm";
+import { esViolacionUnica } from "../../common/utils/violacion-unica";
 import { Alcance } from "../../common/utils/alcance";
 import { asegurarAbogadoActivo } from "../../common/utils/asegurar-abogado-activo";
 import { Abogado } from "../../entities/abogado.entity";
@@ -35,6 +36,7 @@ import {
   MensajeContexto,
   SalidaEspecialista,
   textoDeEspecialista,
+  unirApartados,
 } from "../ia/chat-tipos";
 import { escenarioDeCabecera } from "../ia/escenario";
 import { GuardiaBloqueoError, GuardiaEnvioService } from "../ia/guardia-envio.service";
@@ -76,6 +78,14 @@ const MAX_CARACTERES_CONTEXTO = 12_000;
 const MAX_MENSAJES_VISTA = 100;
 const MAX_LISTADO = 50;
 const MAX_TITULO_AUTOMATICO = 60;
+/** Título de una conversación que empieza con una acción en vez de con una pregunta. */
+const TITULO_DE_ACCION: Record<VincularDto["tipo"], string> = {
+  admision: "Documento sin caso",
+  analisis: "Análisis de documento",
+  flujo: "Redacción de escrito",
+  borrador: "Redacción de escrito",
+  revision: "Revisión como juez",
+};
 
 export const ADVERTENCIA_CITAS_CHAT =
   "Hay normas citadas sin verificar o derogadas: confírmalas contra la norma oficial antes de usarlas";
@@ -103,9 +113,6 @@ function mismaHuella(esperada: string, recibida: string): boolean {
   const b = Buffer.from(recibida, "hex");
   return a.length === b.length && timingSafeEqual(a, b);
 }
-
-const esViolacionUnica = (error: unknown): boolean =>
-  error instanceof QueryFailedError && (error.driverError as { code?: string } | undefined)?.code === "23505";
 
 /** Seudónimos que no se enviaron a la IA se reemplazan por «[dato]» antes de volver a usar un texto como contexto. */
 function sinSeudonimosAjenos(texto: string, permitidos: ReadonlySet<string>): string {
@@ -695,7 +702,8 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
         creadoPorUsuarioId: usuarioId,
       }),
     );
-    await this.conversaciones.update({ id: conversacionId }, { updatedAt: new Date() });
+    const titulo = conversacion.titulo === TITULO_POR_DEFECTO ? { titulo: TITULO_DE_ACCION[tipo] } : {};
+    await this.conversaciones.update({ id: conversacionId }, { updatedAt: new Date(), ...titulo });
     await this.auditar(usuarioId, conversacion.casoId, "vincular_accion", mensaje.id);
     return this.aVistaMensaje(mensaje, await this.contextoDeVista(conversacion));
   }
@@ -814,7 +822,7 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
       await this.cerrarFallido(mensaje.id, tarea.id, "salida_invalida");
       return;
     }
-    const salida = tarea.resultado;
+    const salida = unirApartados(tarea.resultado);
     let citas: CitaVerificada[];
     try {
       citas = await verificarCitas(this.normas, salida.citas, textoDeEspecialista(salida));

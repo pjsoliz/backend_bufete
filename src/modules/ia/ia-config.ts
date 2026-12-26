@@ -38,6 +38,14 @@ export function estimarTokens(caracteres: number): number {
   return Math.ceil(caracteres / 4);
 }
 
+/**
+ * ¿La revisión automática de un documento cuenta como revisión? Solo con el proveedor falso o con IA_REVISION_AUTOMATICA=true:
+ * con un proveedor real la anonimización la confirma siempre una persona.
+ */
+export function revisionAutomaticaPermitida(config: ConfigService): boolean {
+  return leerConfigIa(config).proveedor === "falso" || config.get<string>("IA_REVISION_AUTOMATICA") === "true";
+}
+
 /** Lee la configuración de IA de `.env` (validada al arrancar en `config/env.validation.ts`). */
 export function leerConfigIa(config: ConfigService): ConfigIa {
   const proveedor = config.get<string>("IA_PROVEEDOR");

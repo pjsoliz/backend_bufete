@@ -55,6 +55,37 @@ export interface SalidaEspecialista {
   confianza: Confianza;
 }
 
+/** Desarrollo de la respuesta que se pide por separado al modelo, para que no lo resuma («» si no corresponde). */
+export interface ApartadosEspecialista {
+  fundamento: string;
+  tramite: string;
+  prueba: string;
+  riesgos: string;
+  siguientePaso: string;
+}
+
+/** Salida del especialista tal como la entrega el modelo (desde la v5); se guarda ya unida en `respuesta`. */
+export type SalidaEspecialistaIa = SalidaEspecialista & { apartados?: ApartadosEspecialista };
+
+const TITULOS_APARTADO: [keyof ApartadosEspecialista, string][] = [
+  ["fundamento", "Fundamento"],
+  ["tramite", "Cómo se tramita"],
+  ["prueba", "Requisitos y prueba"],
+  ["riesgos", "Riesgos y puntos a cuidar"],
+  ["siguientePaso", "Siguiente paso"],
+];
+
+/** Une la respuesta directa y los apartados con contenido en un solo texto con títulos numerados. */
+export function unirApartados({ apartados, ...salida }: SalidaEspecialistaIa): SalidaEspecialista {
+  const desarrollo = TITULOS_APARTADO.map(([clave, titulo]) => ({
+    titulo,
+    texto: typeof apartados?.[clave] === "string" ? apartados[clave].trim() : "",
+  })).filter((x) => x.texto !== "");
+  if (desarrollo.length === 0) return salida;
+  const partes = [{ titulo: "Respuesta directa", texto: salida.respuesta.trim() }, ...desarrollo];
+  return { ...salida, respuesta: partes.map((x, i) => `${i + 1}) ${x.titulo}\n${x.texto}`).join("\n\n") };
+}
+
 export interface MensajeContexto {
   rol: "abogado" | "asistente";
   /** Texto ANÓNIMO (el del abogado, tal como se guardó; el del asistente, sin seudónimos que no se enviaron). */
