@@ -161,3 +161,12 @@ Objetivo: protección sin trabajo extra.
 - **Chat sin caso:** `riesgosSinCaso` compara con los clientes del abogado y las partes de sus admisiones, y marca la palabra con mayúscula tras «mi cliente/hijo/esposa...».
 - **Acceso:** con caso, ve la conversación el abogado actual del caso (admin todo). 429 `demasiados_intentos` tras 120 rechazos 409/422 por hora.
 - **Pendiente B3:** los clientes adicionales de `confirmar-todo` se crean pero no quedan vinculados al caso (el caso tiene un solo `clienteId`). Pendiente de diseño (tabla de partes del caso).
+
+
+## Cambios del 26/12/2026
+
+- **Especialista v5**: la salida lleva `apartados` (fundamento, trámite, prueba, riesgos, siguiente paso) y el servidor los une en `respuesta`.
+- **Salidas no válidas**: Gemini recibe los límites del esquema como descripción; si aun así falla, se pide una sola corrección con los campos que incumplen. El registro guarda rutas de campos, nunca contenido.
+- **Revisión humana**: con un proveedor real ningún documento queda revisado solo; hay que pulsar «He revisado este documento».
+- **Texto obsoleto**: si cambió el motor o el mapa del caso, abrir o confirmar el documento lo regenera y vuelve a borrador.
+- **Alcance**: solo Derecho de Familia (Ley 603 y Ley 1639). Lo penal y lo no jurídico se rechaza; cubrir otra materia exige cargar sus normas y crear su especialista.

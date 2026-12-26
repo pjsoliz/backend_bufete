@@ -22,6 +22,7 @@ Reglas del espacio de trabajo, roles y política de modelos: `../CLAUDE.md`. Pla
    - `node scripts/smoke-test.js --compare`
    - `node scripts/crud-check.js`, `crud-check-personas.js`, `crud-check-auth.js` y el `crud-check-<modulo>.js` del módulo tocado (IA: `crud-check-ia.js`; corpus legal: `crud-check-normas.js`; admisión: `crud-check-admision.js`; redacción con IA: `crud-check-redaccion.js`)
 3. Si cambió la API: exportar OpenAPI y `node scripts/openapi-diff.js docs/openapi.baseline.json docs/openapi.nuevo.json`; regenerar baselines solo con aprobación.
+   - Suites de IA (o todas, en paralelo) sin gastar cuota ni tocar datos: `bash scripts/pruebas-aisladas.sh <n> <suite...>`.
 No hay Jest: las pruebas son estos scripts. Todo módulo nuevo trae su `scripts/crud-check-<modulo>.js`.
 
 ## Despliegue (Railway, desde `master`)
