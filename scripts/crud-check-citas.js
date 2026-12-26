@@ -164,7 +164,7 @@ ejecutar(async (admin, creados) => {
     let simulado = true;
     try {
       // El cliente sin responsable es el único modo de pasar la cita a otro abogado sin reasignar: se simula en la base.
-      execFileSync('docker', ['exec', 'bufete-postgres', 'psql', '-U', 'postgres', '-d', 'bufete_genesis', '-c', `UPDATE clientes SET abogado_id = NULL WHERE id = '${clienteCaso}'`], { stdio: 'ignore' });
+      execFileSync('docker', ['exec', 'bufete-postgres', 'psql', '-U', 'postgres', '-d', process.env.DB_DATABASE || 'bufete_genesis', '-c', `UPDATE clientes SET abogado_id = NULL WHERE id = '${clienteCaso}'`], { stdio: 'ignore' });
     } catch {
       simulado = false;
       console.log('  (omitido: no hay acceso a docker para dejar al cliente sin responsable)');

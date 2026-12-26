@@ -308,7 +308,7 @@ ejecutar(async (admin, creados) => {
       esperar(await request('GET', `/admisiones/${adm}/propuesta?${q}`, null, a.token), 400, `parte inválida (${q})`);
     }
     // Más de 5 coincidencias: se devuelven 5.
-    for (let i = 0; i < 5; i++) await nuevoCliente(a.token, { nombreCompleto: `ZZ-CHECK Repetido ${i}`, telefono: '71234567' });
+    for (let i = 0; i < 5; i++) await nuevoCliente(a.token, { nombreCompleto: `ZZ-CHECK Repetido ${i}`, telefono: '71234567', forzar: true });
     r = await request('GET', `/admisiones/${adm}/propuesta`, null, a.token);
     ok(r.status === 200 && r.data.duplicados.length === 5, `máximo 5 duplicados (${r.data && r.data.duplicados.length})`);
     const dpAdmin = await request('GET', `/admisiones/${adm}/propuesta`, null, admin);

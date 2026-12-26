@@ -18,7 +18,7 @@
  * - aislamiento entre dos abogados y limpieza.
  * Todos los datos son inventados; crea registros "ZZ-CHECK ..." (también una norma ficticia) y los borra.
  * Requisitos: migración 010_analisis.sql aplicada, ANONIMIZACION_CLAVE en el servidor, IA_PROVEEDOR=falso,
- * NODE_ENV=development o test (cabecera x-ia-escenario), `npm run build` hecho y `docker exec ... psql`.
+ * IA_TOPE_DIARIO_TOKENS_USUARIO de 150000 o más, NODE_ENV=development o test (cabecera x-ia-escenario), `npm run build` hecho y `docker exec ... psql`.
  * Uso: node scripts/crud-check-analisis.js [--sin-retoma]
  * Códigos de salida: 0 todo bien, 1 fallos, 2 el servidor no tiene ANONIMIZACION_CLAVE.
  */

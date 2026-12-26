@@ -88,7 +88,7 @@ async function login(credenciales) {
 }
 
 async function crearUsuarioAbogado(adminToken, etiqueta) {
-  const email = `zz.check.${etiqueta}.${Date.now()}@example.com`;
+  const email = `zz.check.${etiqueta}.${Date.now()}.${process.pid}@example.com`;
   const password = 'Check12345';
   const r = await request(
     'POST',
