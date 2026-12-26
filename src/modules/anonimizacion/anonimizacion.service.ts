@@ -14,6 +14,7 @@ import { createHmac } from "node:crypto";
 import { ConfigService } from "@nestjs/config";
 import { InjectRepository } from "@nestjs/typeorm";
 import { DataSource, EntityManager, Repository } from "typeorm";
+import { revisionAutomaticaPermitida } from "../ia/ia-config";
 import { Alcance } from "../../common/utils/alcance";
 import { Abogado } from "../../entities/abogado.entity";
 import { Anonimizacion } from "../../entities/anonimizacion.entity";
@@ -214,7 +215,7 @@ export class AnonimizacionService implements OnModuleInit {
 
   /**
    * Anonimización automática al subir un documento (Fase 9): el mismo cálculo que `generar` y, si el escáner no deja
-   * ningún riesgo residual, el documento queda REVISADO automáticamente (`revision_automatica`, auditada como
+   * ningún riesgo residual y no hay un proveedor de IA real, queda REVISADO automáticamente (auditado como
    * `revision_automatica`). Con riesgos queda en borrador para que el abogado resuelva solo los puntos dudosos. El
    * llamador ya comprobó que el caso es del usuario. Cualquier cambio del documento o del mapa apaga la revisión
    * automática igual que una manual (`documento_desactualizado`).
@@ -223,6 +224,8 @@ export class AnonimizacionService implements OnModuleInit {
     const clave = this.clave();
     const detalle = await this.generar(casoId, documentoId, undefined, usuarioId);
     if (detalle.riesgos.length > 0) return;
+    // Con un proveedor de IA real la guardia exige una revisión humana: queda «por revisar», con su botón.
+    if (!revisionAutomaticaPermitida(this.config)) return;
     // Sin ninguna PERSONA detectada no hay evidencia de que el motor entendió el documento: lo revisa el abogado.
     if (!((detalle.cobertura.PERSONA ?? 0) > 0)) return;
     // Una admisión en curso aún no tiene mapa fiable del caso: también la revisa el abogado.
@@ -254,6 +257,7 @@ export class AnonimizacionService implements OnModuleInit {
   ): Promise<AnonimizacionDetalle> {
     this.clave();
     await this.documentos.asegurarDocumento(casoId, documentoId, alcance);
+    await this.ponerAlDia(casoId, documentoId, alcance, usuarioId);
     const detalle = await this.leer(casoId, documentoId);
     await this.auditoria.registrar("ver_anonimizacion", { documentoId, casoId, usuarioId });
     return detalle;
@@ -378,6 +382,9 @@ export class AnonimizacionService implements OnModuleInit {
   ): Promise<AnonimizacionDetalle> {
     const clave = this.clave();
     await this.documentos.asegurarDocumento(casoId, documentoId, alcance);
+    if (await this.ponerAlDia(casoId, documentoId, alcance, usuarioId)) {
+      throw new ConflictException("La anonimización se actualizó; comprueba el texto nuevo y confírmalo");
+    }
     await this.dataSource.transaction(async (em) => {
       // Se serializa con ajustes y regeneraciones del mismo caso.
       await this.bloquearMapa(em, casoId, clave);
@@ -403,6 +410,19 @@ export class AnonimizacionService implements OnModuleInit {
     });
     this.logger.log(`Documento ${documentoId} marcado como revisado por el usuario ${usuarioId}`);
     return this.leer(casoId, documentoId);
+  }
+
+  /**
+   * Si el texto guardado ya no es el que calcularía la guardia (cambió el mapa del caso o el motor), lo regenera y el
+   * documento vuelve a borrador. Evita confirmar un texto que la guardia rechazaría siempre. Devuelve si lo regeneró.
+   */
+  private async ponerAlDia(casoId: string, documentoId: string, alcance: Alcance, usuarioId: string): Promise<boolean> {
+    const fila = await this.anonimizacionRepository.findOne({ where: { documentoId } });
+    if (!fila) return false;
+    const actual = await this.calcularTextoActual(casoId, documentoId);
+    if (actual === null || actual === fila.textoAnonimo) return false;
+    await this.generar(casoId, documentoId, alcance, usuarioId);
+    return true;
   }
 
   /**

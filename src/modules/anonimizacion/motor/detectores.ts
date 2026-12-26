@@ -547,6 +547,8 @@ export function detectarMenores(ctx: Contexto): Candidato[] {
 export const MAX_VARIANTES_POR_NOMBRE = 20;
 /** Tope de palabras de un nombre que se usan para derivar variantes. */
 const MAX_PALABRAS_VARIANTES = 8;
+/** Títulos que a veces se guardan dentro del nombre («Abg. Ana Rojas»): no identifican a nadie por sí solos. */
+const TITULOS = /^(?:abg|abog|dr|dra|lic|ing|sr|sra|srta|don|dona)\.?$/;
 /** Tope de personas del mapa cuyas variantes se buscan como alias. */
 export const MAX_PERSONAS_ALIAS = 500;
 /** Cuántas alternativas se agrupan en una sola expresión regular. */
@@ -564,7 +566,7 @@ function variantesDe(
 ): { variante: string; suelta: boolean }[] {
   const tokens = normalizarValor(nombre)
     .split(" ")
-    .filter(Boolean)
+    .filter((t) => t !== "" && !TITULOS.test(t))
     .slice(0, MAX_PALABRAS_VARIANTES);
   const vistas = new Set<string>();
   const contiguas: { variante: string; suelta: boolean }[] = [];
@@ -611,6 +613,10 @@ interface ItemVariante {
   clave: string;
 }
 
+function categoriaDeClave(clave: string): Categoria {
+  return clave.slice(0, clave.indexOf("|")) as Categoria;
+}
+
 /** Busca por lotes (una alternancia por lote, las más largas primero) las variantes en el texto. */
 function candidatosDeVariantes(
   ctx: Contexto,
@@ -637,7 +643,7 @@ function candidatosDeVariantes(
       // «Julio 2021» o «15 de julio» es un mes, aunque «Julio» sea también un nombre de pila conocido.
       if (item.suelta && esMesEnFecha(ctx.tn, m.index, m.index + m[0].length)) continue;
       salida.push(
-        candidato(m.index, m.index + m[0].length, "PERSONA", prioridad, item.clave),
+        candidato(m.index, m.index + m[0].length, categoriaDeClave(item.clave), prioridad, item.clave),
       );
     }
   }
@@ -666,13 +672,16 @@ export function detectarAliasesDePersonas(
   ctx: Contexto,
   mapa: MapaSeudonimos,
 ): Candidato[] {
-  const todas = Object.keys(mapa.entradas).filter((k) => k.startsWith("PERSONA|"));
-  const propios = new Set(todas.map((k) => k.slice(8)));
+  const valorDe = (clave: string): string => clave.slice(clave.indexOf("|") + 1);
+  const todas = Object.keys(mapa.entradas).filter(
+    (k) => k.startsWith("PERSONA|") || (k.startsWith("MENOR|") && !esClaveDeEdad(k)),
+  );
+  const propios = new Set(todas.map(valorDe));
   const claves = todas.slice(0, MAX_PERSONAS_ALIAS);
   const duenos = new Map<string, Set<string>>();
   const sueltas = new Map<string, boolean>();
   for (const clave of claves) {
-    const valor = clave.slice(8);
+    const valor = valorDe(clave);
     const palabras = valor.split(" ").filter((t) => !CONECTORES.has(t));
     if (palabras.length < 3) continue;
     for (const { variante, suelta } of variantesDe(valor, true)) {
@@ -717,9 +726,8 @@ export function detectarDelMapa(ctx: Contexto, mapa: MapaSeudonimos): Candidato[
       const clave = porValor.get(m[0].replace(/\s+/g, " "));
       if (!clave) continue;
       if (esMesEnFecha(ctx.tn, m.index, m.index + m[0].length)) continue;
-      const categoria = clave.slice(0, clave.indexOf("|")) as Categoria;
       salida.push(
-        candidato(m.index, m.index + m[0].length, categoria, P.mapa, clave),
+        candidato(m.index, m.index + m[0].length, categoriaDeClave(clave), P.mapa, clave),
       );
     }
   }

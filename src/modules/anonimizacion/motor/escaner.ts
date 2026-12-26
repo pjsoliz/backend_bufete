@@ -3,6 +3,9 @@ import { escaparRegExp, normalizarIndexado, normalizarValor } from "./normalizar
 import { esMesEnFecha, esPalabraComun } from "./palabras-comunes";
 import { FORMA_SEUDONIMO, HallazgoResidual } from "./tipos";
 
+/** «Amparo la presente demanda en…», «Amparo mi petición»: es el verbo, no el nombre. */
+const AMPARO_VERBO = /^amparo[ \t]{1,8}(?:la|el|los|las|mi|esta|este|en|lo)(?![\p{L}\p{N}])/u;
+
 const esNombreDelDiccionario = (norm: string): boolean => NOMBRES.has(norm) || APELLIDOS.has(norm);
 
 /**
@@ -25,7 +28,7 @@ const SEPARADOR = /^[ \t]{1,8}$/;
 
 /** Términos jurídicos y de trámite que, además de la lista del motor, no cuentan como nombres. */
 const TERMINOS_EXTRA = new Set(
-  "turno oficialia contencioso contenciosa conciliacion particion notarial registral cautelar cautelares otrosi ejecutivo ejecutiva coactivo nº nro".split(" "),
+  "turno oficialia contencioso contenciosa conciliacion particion notarial registral cautelar cautelares otrosi ejecutivo ejecutiva coactivo nº nro secretaria casilla electronica solicita solicitud reduccion aumento provisional suma apersona observa monto responde contesta interpone".split(" "),
 );
 
 const SEDES = new RegExp(
@@ -187,6 +190,7 @@ export function escanearRiesgoResidual(
     if (!p.valida || p.norm.length < 3) continue;
     if (!esNombreDelDiccionario(p.norm)) continue;
     if (esMesEnFecha(tn, p.inicio, p.fin)) continue;
+    if (AMPARO_VERBO.test(tn.slice(p.inicio, p.inicio + 30)) && textoAnonimo[p.inicio + 1] === "m") continue;
     if (probables.some((r) => r.inicio <= p.inicio && p.fin <= r.fin)) continue;
     agregar("NOMBRE_DICCIONARIO", p.inicio, p.fin);
   }

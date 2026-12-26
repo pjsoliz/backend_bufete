@@ -372,14 +372,26 @@ ejecutar(async (admin, creados) => {
     r = await request('PUT', ajD, { agregar: [{ inicio: iZ, fin: iZ + 'Zenobio Trujillo Anaya'.length, categoria: 'PERSONA' }] }, a.token);
     esperar(r, 200, 'A agrega un dato nuevo');
     vD1 = r.data.version;
+    const vm = sql("SELECT a.version_mapa, c.version FROM anonimizaciones a JOIN caso_seudonimos c ON c.caso_id='" + casoD + "' WHERE a.documento_id='" + dD1 + "'");
+    if (vm) ok(vm.length === 1 && Number(vm[0][0]) === Number(vm[0][1]), 'anonimizaciones.version_mapa guarda la versión del mapa con que se generó (' + (vm[0] && vm[0][0]) + ')');
     const dD2Despues = (await request('GET', anD(dD2), null, a.token)).data;
     ok(dD2Despues.estado === 'borrador' && dD2Despues.revisadoPor === null && dD2Despues.revisadoEn === null, 'el ajuste en A devuelve B revisado a borrador');
     ok(dD2Despues.version > dD2Antes.version, 'y sube la versión de B');
     r = await request('GET', baseD, null, a.token);
     ok((r.data.find((x) => x.id === dD2) || {}).estadoAnonimizacion === 'borrador', 'la lista muestra B como borrador');
     esperar(await request('POST', anD(dD2) + '/revisar', { version: dD2Antes.version }, a.token), 409, 'revisar B con la versión que tenía antes del ajuste');
-    const vm = sql("SELECT a.version_mapa, c.version FROM anonimizaciones a JOIN caso_seudonimos c ON c.caso_id='" + casoD + "' WHERE a.documento_id='" + dD1 + "'");
-    if (vm) ok(vm.length === 1 && Number(vm[0][0]) === Number(vm[0][1]), 'anonimizaciones.version_mapa guarda la versión del mapa con que se generó (' + (vm[0] && vm[0][0]) + ')');
+
+    // Un texto guardado que la guardia ya no aceptaría (cambió el motor o el mapa) no se puede confirmar: se regenera.
+    const vigente = (await request('GET', anD(dD2), null, a.token)).data;
+    if (sql("UPDATE anonimizaciones SET texto_anonimo = 'texto de un motor anterior' WHERE documento_id='" + dD2 + "'")) {
+      esperar(await request('POST', anD(dD2) + '/revisar', { version: vigente.version }, a.token), 409, 'no se confirma un texto obsoleto');
+      r = await request('GET', anD(dD2), null, a.token);
+      ok(r.data.textoAnonimo === vigente.textoAnonimo && r.data.estado === 'borrador', 'el texto obsoleto se regenera y espera revisión');
+      sql("UPDATE anonimizaciones SET texto_anonimo = 'texto de un motor anterior', estado = 'revisado' WHERE documento_id='" + dD2 + "'");
+      r = await request('GET', anD(dD2), null, a.token);
+      ok(r.data.textoAnonimo === vigente.textoAnonimo && r.data.estado === 'borrador', 'abrir un revisado obsoleto lo devuelve a borrador');
+      esperar(await request('POST', anD(dD2) + '/revisar', { version: r.data.version }, a.token), 200, 'y entonces sí se puede confirmar');
+    }
 
     // Quitar un agregado que la detección automática no marcó: solo se deshace, sin «no es dato» del caso.
     r = await request('PUT', ajD, { quitar: [{ inicio: iZ, fin: iZ + 'Zenobio Trujillo Anaya'.length }] }, a.token);
@@ -540,13 +552,17 @@ ejecutar(async (admin, creados) => {
       ok(!!r.data && r.data.estadoAnonimizacion === 'sin_anonimizar' && !!r.data.anonimizacion && r.data.anonimizacion.automatica === false && r.data.anonimizacion.error === null, 'la subida responde enseguida: sin_anonimizar, automatica false, error null');
       const dLimpio = r.data && r.data.id;
       const rev = await esperarEstado(dLimpio);
-      ok(!!rev && rev.estadoAnonimizacion === 'revisado' && rev.anonimizacion.automatica === true && rev.anonimizacion.error === null, `en segundo plano queda revisado y automático (${rev && rev.estadoAnonimizacion})`);
+      // Con un proveedor de IA real nada se revisa solo: el documento limpio espera la confirmación de una persona.
+      const estadoIa = await request('GET', '/ia/estado', null, a.token);
+      const automatica = estadoIa.data.proveedor === 'falso';
+      const esperado = automatica ? 'revisado' : 'borrador';
+      ok(!!rev && rev.estadoAnonimizacion === esperado && rev.anonimizacion.automatica === automatica && rev.anonimizacion.error === null, `en segundo plano queda ${esperado} (${rev && rev.estadoAnonimizacion})`);
       r = await request('GET', `${baseA}/${dLimpio}/anonimizacion`, null, a.token);
-      ok(r.status === 200 && r.data.estado === 'revisado' && r.data.automatica === true && r.data.revisadoPor === 'Revisión automática', 'GET anonimizacion: revisado por «Revisión automática»');
+      ok(r.status === 200 && r.data.estado === esperado && r.data.automatica === automatica && r.data.revisadoPor === (automatica ? 'Revisión automática' : null), `GET anonimizacion: ${esperado}`);
       r = await request('GET', `/casos/${casoAuto}`, null, a.token);
       ok(r.data && r.data.documentos.every((d) => d.anonimizacion && typeof d.anonimizacion.automatica === 'boolean' && d.anonimizacion.error === null), 'GET /casos/:id trae anonimizacion.automatica y error');
       esperar(await request('GET', `${baseA}/${dLimpio}/anonimizacion`, null, b.token), 404, 'B no ve la anonimización automática de A');
-      ok(sql(`SELECT count(*) FROM auditoria_documentos WHERE caso_id = '${casoAuto}' AND accion = 'revision_automatica'`)?.[0]?.[0] === '1', 'auditoría: revision_automatica');
+      ok(sql(`SELECT count(*) FROM auditoria_documentos WHERE caso_id = '${casoAuto}' AND accion = 'revision_automatica'`)?.[0]?.[0] === (automatica ? '1' : '0'), 'auditoría: revision_automatica solo si corresponde');
       // Sin ninguna persona detectada no se revisa sola.
       r = await subir('sin-personas.txt', 'Resumen: se solicita un régimen de visitas y la fijación de asistencia familiar mensual.\n');
       const sinP = await esperarEstado(r.data && r.data.id);

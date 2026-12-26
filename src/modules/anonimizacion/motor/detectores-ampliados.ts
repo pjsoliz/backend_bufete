@@ -306,6 +306,8 @@ function tieneNombrePropio(tokens: string[]): boolean {
 const SUFIJO_EMPRESA =
   /(?<![\p{L}\p{N}])(?:S\.[ \t]?R\.[ \t]?L\.?|SRL|S\.[ \t]?A\.[ \t]?S\.?|SAS|S\.[ \t]?A\.?|SA|LTDA\.?|Ltda\.?)(?![\p{L}\p{N}])/gu;
 
+const COMILLA_INICIAL = /^["'“”«‘]/;
+
 /** Inicio del nombre de una empresa que termina justo antes de su sufijo societario, o -1 si no hay nombre. */
 function inicioDeEmpresa(ctx: Contexto, sufijo: number): number {
   let inicioLinea = sufijo;
@@ -320,16 +322,20 @@ function inicioDeEmpresa(ctx: Contexto, sufijo: number): number {
   let palabras = 0;
   for (let i = tokens.length - 1; i >= 0 && palabras < 6; i--) {
     const t = tokens[i];
-    const palabra = t[0];
+    // «"Flota Andina S.R.L."»: la comilla no es parte del nombre y marca dónde empieza.
+    const abreComilla = COMILLA_INICIAL.test(t[0]);
+    const palabra = abreComilla ? t[0].slice(1) : t[0];
+    const inicioPalabra = inicioLinea + t.index + (abreComilla ? 1 : 0);
     // Una coma pegada a la palabra anterior al sufijo es admisible («Agro Sur, S.R.L.»); cualquier otro signo corta.
     if (/[,;:.]$/.test(palabra) && !(i === tokens.length - 1 && palabra.endsWith(","))) break;
     const limpia = palabra.replace(/[^\p{L}\p{N}&]/gu, "");
-    const norm = ctx.tn.slice(inicioLinea + t.index, inicioLinea + t.index + limpia.length);
+    const norm = ctx.tn.slice(inicioPalabra, inicioPalabra + limpia.length);
     if (CONECTORES_EMPRESA.has(norm)) continue;
-    if (!ES_MAYUS.test(palabra[0]) || limpia.length < 2) break;
+    if (!ES_MAYUS.test(palabra[0] ?? "") || limpia.length < 2) break;
     if (EXCLUIDOS.has(norm) && !PALABRAS_DEBILES_INSTITUCION.has(norm) && norm !== "union") break;
-    inicio = inicioLinea + t.index;
+    inicio = inicioPalabra;
     palabras++;
+    if (abreComilla) break;
   }
   return inicio;
 }
@@ -351,7 +357,8 @@ export function detectarInstituciones(ctx: Contexto): Candidato[] {
     if (!esMayus(ctx, m.index)) continue;
     const h = hueco(ctx, m.index + m[0].length, false);
     if (!h) continue;
-    let pos = h.pos;
+    // «Unidad Educativa "Simón Bolívar"»: se salta la comilla de apertura.
+    let pos = COMILLA_INICIAL.test(ctx.texto[h.pos] ?? "") ? h.pos + 1 : h.pos;
     // «Hospital de Clínicas»: conector antes del nombre.
     const c = leerToken(ctx, pos);
     if (c && !c.mayus && CONECTORES_NOMBRE.has(c.norm)) {

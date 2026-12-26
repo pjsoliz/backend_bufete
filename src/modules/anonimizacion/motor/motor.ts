@@ -34,6 +34,7 @@ import {
   Contexto,
   Entidad,
   EntradaMotor,
+  esClaveDeEdad,
   MapaSeudonimos,
   SalidaMotor,
 } from "./tipos";
@@ -229,6 +230,28 @@ function neutralizarLiterales(tramo: string): string {
 }
 
 /**
+ * Un niño puede salir como PERSONA en una frase y como MENOR en otra («menor de edad DIEGO…» / «mi hijo DIEGO…»). Para que
+ * la IA no crea que son dos personas, todas sus menciones comparten clave: la de MENOR, o la de PERSONA si el caso ya lo
+ * tenía registrado solo así.
+ */
+function unificarMenores(texto: string, candidatos: Candidato[], mapa: MapaSeudonimos): Candidato[] {
+  const esPersona = (c: Candidato): boolean =>
+    (c.categoria === "PERSONA" || c.categoria === "MENOR") && !c.sinMapa && !(c.clave && esClaveDeEdad(c.clave));
+  const valorDe = (c: Candidato): string =>
+    c.clave ? c.clave.slice(c.clave.indexOf("|") + 1) : normalizarValor(texto.slice(c.inicio, c.fin));
+  const menores = new Set(candidatos.filter((c) => c.categoria === "MENOR" && esPersona(c)).map(valorDe));
+  return candidatos.map((c) => {
+    if (!esPersona(c)) return c;
+    const valor = valorDe(c);
+    const registradoMenor = mapa.entradas[`MENOR|${valor}`] !== undefined;
+    if (!registradoMenor && !menores.has(valor)) return c;
+    const categoria: Categoria =
+      !registradoMenor && mapa.entradas[`PERSONA|${valor}`] !== undefined ? "PERSONA" : "MENOR";
+    return { ...c, categoria, clave: `${categoria}|${valor}` };
+  });
+}
+
+/**
  * Motor de detección: función pura, sin acceso a la base ni a la red.
  * Entrada: texto + nombres conocidos del caso + mapa previo (+ ajustes del abogado).
  * Salida: entidades (solo posiciones y seudónimo), texto anónimo y mapa actualizado.
@@ -262,7 +285,7 @@ export function anonimizar(entrada: EntradaMotor): SalidaMotor {
     !noEsDato.has(`${c.categoria}|${normalizarValor(texto.slice(c.inicio, c.fin))}`) &&
     !quitar.some((q) => solapan(q, c));
 
-  const primeros: Candidato[] = [
+  const detectados: Candidato[] = [
     ...detectarNombresConocidos(ctx),
     ...detectarCI(ctx),
     ...detectarCIsConocidos(ctx),
@@ -287,6 +310,8 @@ export function anonimizar(entrada: EntradaMotor): SalidaMotor {
     ...detectarPersonasCapitalizadas(ctx),
   ].filter(permitido);
 
+  const primeros = unificarMenores(texto, detectados, mapa).filter(permitido);
+
   // Primera pasada: sirve solo para saber qué valores ya están registrados (en una copia del mapa).
   const ampliadas1 = ampliarForzadas(forzadas, primeros);
   const ronda1 = resolverSolapamientos([...ampliadas1, ...primeros], texto.length);
@@ -294,10 +319,11 @@ export function anonimizar(entrada: EntradaMotor): SalidaMotor {
   aEntidades(texto, ronda1, provisional);
 
   // Segunda pasada: todo valor ya registrado (de este u otros documentos o de los ajustes) se busca en todo el texto.
-  const delMapa = [
-    ...detectarDelMapa(ctx, provisional),
-    ...detectarAliasesDePersonas(ctx, provisional),
-  ].filter(permitido);
+  const delMapa = unificarMenores(
+    texto,
+    [...detectarDelMapa(ctx, provisional), ...detectarAliasesDePersonas(ctx, provisional)],
+    provisional,
+  ).filter(permitido);
   const automaticos = [...primeros, ...delMapa];
   const ampliadas = ampliarForzadas(forzadas, automaticos);
   const finales = resolverSolapamientos([...ampliadas, ...automaticos], texto.length);
