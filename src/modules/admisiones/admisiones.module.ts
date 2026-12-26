@@ -12,6 +12,7 @@ import { CitasModule } from "../citas/citas.module";
 import { DocumentosModule } from "../documentos/documentos.module";
 import { AdmisionesController } from "./admisiones.controller";
 import { AdmisionesService } from "./admisiones.service";
+import { TraspasoDocumentosService } from "./traspaso-documentos.service";
 
 @Module({
   imports: [
@@ -22,6 +23,6 @@ import { AdmisionesService } from "./admisiones.service";
     TypeOrmModule.forFeature([Caso, Cliente, Abogado, IaTarea, IaAuditoria, AreaDerecho]),
   ],
   controllers: [AdmisionesController],
-  providers: [AdmisionesService],
+  providers: [AdmisionesService, TraspasoDocumentosService],
 })
 export class AdmisionesModule {}

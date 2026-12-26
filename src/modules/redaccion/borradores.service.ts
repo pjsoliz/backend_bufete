@@ -3,7 +3,6 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
-  Logger,
   NotFoundException,
   PayloadTooLargeException,
 } from "@nestjs/common";
@@ -55,8 +54,6 @@ const noVerificada = (c: CitaVerificada): boolean => c.estado !== "verificada";
  */
 @Injectable()
 export class BorradoresService {
-  private readonly logger = new Logger(BorradoresService.name);
-
   constructor(
     private readonly config: ConfigService,
     private readonly dataSource: DataSource,

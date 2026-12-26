@@ -30,15 +30,13 @@ import {
   MAX_AJUSTES_POR_PETICION,
   RiesgoResidual,
 } from "./dto/ajustes.dto";
+import { MAX_NO_ES_DATO, planificarAjustes, validarAgregado } from "./ajustes-manuales";
+import { hallazgosDeConocidos, hallazgosPorRelacion } from "./datos-conocidos";
 import { cifrar, descifrar, leerClave } from "./cifrado";
-import { clonarMapa, escanearRiesgoResidual, normalizarValor } from "./motor/motor";
+import { escanearRiesgoResidual, normalizarValor } from "./motor/motor";
 import { DocumentoDemasiadoComplejoError, anonimizarAislado } from "./motor/ejecutar-aislado";
-import { solapan } from "./motor/normalizar";
-import { numeroBaseCI } from "./motor/detectores";
-import { EXCLUIDOS } from "./motor/diccionarios";
 import { RevisarDto } from "./dto/revisar.dto";
 import {
-  AjusteQuitar,
   Ajustes,
   EntradaMotor,
   MapaSeudonimos,
@@ -48,15 +46,6 @@ import {
   mapaVacio,
 } from "./motor/tipos";
 
-/** Tope de ajustes acumulados por documento. */
-const MAX_AJUSTES_ACUMULADOS = 2000;
-/** Largo máximo de un dato agregado a mano. */
-const MAX_LARGO_DATO = 500;
-/** PERSONA y MENOR agregados a mano: máximo de palabras y de caracteres. */
-const MAX_PALABRAS_NOMBRE = 6;
-const MAX_LARGO_NOMBRE = 80;
-/** Tope de valores «no es dato» guardados en el mapa de un caso. */
-const MAX_NO_ES_DATO = 5000;
 /**
  * Prefijo de las claves de `noEsDato` que guardan un riesgo del escáner descartado por el abogado: `RIESGO|valor
  * normalizado`. El valor sale del TEXTO ANÓNIMO (no del original) y vive en el mapa cifrado del caso. El motor nunca
@@ -118,7 +107,6 @@ function mapaGano(antes: MapaSeudonimos, despues: MapaSeudonimos): boolean {
   return a.size !== d.size || [...d].some((x) => !a.has(x));
 }
 
-type Ids = { documentoId: string; casoId: string; usuarioId: string };
 
 @Injectable()
 export class AnonimizacionService implements OnModuleInit {
@@ -293,7 +281,7 @@ export class AnonimizacionService implements OnModuleInit {
         throw new BadRequestException("Hay un rango fuera del texto del documento");
       }
     }
-    for (const a of agregar) this.validarAgregado(texto, a);
+    for (const a of agregar) validarAgregado(texto, a);
     // Riesgos que se descartan: posiciones sobre el texto ANONIMIZADO actual; el valor sale de ese texto (anónimo).
     const base = descartar.length > 0 ? await this.valoresARiesgoDescartar(casoId, documentoId, descartar) : null;
 
@@ -305,7 +293,7 @@ export class AnonimizacionService implements OnModuleInit {
       accion: "ajustar",
       calcular: async (l) => {
         if (!l.previa) throw new NotFoundException("La anonimización aún no se generó");
-        const plan = this.planificarAjustes(texto, l.previa, l.mapa, agregar, quitar);
+        const plan = planificarAjustes(texto, l.previa, l.mapa, agregar, quitar);
         if (base) {
           // Si el texto anónimo cambió desde que se validaron las posiciones, no se adivina: se pide reintentar.
           if (l.previa.textoAnonimo !== base.textoAnonimo) {
@@ -555,98 +543,6 @@ export class AnonimizacionService implements OnModuleInit {
         `El documento supera el máximo de ${MAX_CARACTERES_ANONIMIZAR.toLocaleString("es-BO")} caracteres para anonimizarlo`,
       );
     }
-  }
-
-  /** Reglas de un dato agregado a mano (400 con mensaje claro si no se cumplen). */
-  private validarAgregado(
-    texto: string,
-    a: { inicio: number; fin: number; categoria: string },
-  ): void {
-    const parte = texto.slice(a.inicio, a.fin);
-    const alfanumericos = parte.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
-    if (alfanumericos < 2) {
-      throw new BadRequestException(
-        "Un dato agregado debe tener al menos 2 caracteres alfanuméricos",
-      );
-    }
-    if (a.fin - a.inicio > MAX_LARGO_DATO) {
-      throw new BadRequestException(
-        `Un dato agregado admite como máximo ${MAX_LARGO_DATO} caracteres`,
-      );
-    }
-    if (a.categoria === "PERSONA" || a.categoria === "MENOR") {
-      const palabras = parte.trim().split(/\s+/).filter(Boolean).length;
-      if (palabras > MAX_PALABRAS_NOMBRE || a.fin - a.inicio > MAX_LARGO_NOMBRE) {
-        throw new BadRequestException(
-          `Un nombre agregado (PERSONA o MENOR) admite como máximo ${MAX_PALABRAS_NOMBRE} palabras y ${MAX_LARGO_NOMBRE} caracteres`,
-        );
-      }
-    }
-  }
-
-  /**
-   * Aplica los ajustes de la petición sobre los guardados (función pura salvo los errores 400).
-   * `quitar` solo acepta el rango exacto de una entidad actual o de un agregado.
-   */
-  private planificarAjustes(
-    texto: string,
-    previa: Anonimizacion,
-    mapa: MapaSeudonimos,
-    agregar: { inicio: number; fin: number; categoria: string }[],
-    quitar: { inicio: number; fin: number }[],
-  ): {
-    ajustes: Ajustes;
-    mapa: MapaSeudonimos;
-    noEsDato: Set<string>;
-    deshechos: AjusteQuitar[];
-  } {
-    const noEsDato = new Set(mapa.noEsDato);
-    const previos = previa.ajustes as Ajustes;
-    const agregadosIniciales = previos.agregar;
-    let agregados = [...previos.agregar];
-    let quitados = [...previos.quitar];
-    const deshechos: AjusteQuitar[] = [];
-    const claveDe = (categoria: string, inicio: number, fin: number): string =>
-      `${categoria}|${normalizarValor(texto.slice(inicio, fin))}`;
-    const mismo = (x: { inicio: number; fin: number }, y: { inicio: number; fin: number }) =>
-      x.inicio === y.inicio && x.fin === y.fin;
-
-    const unicos = quitar.filter((q, i) => quitar.findIndex((x) => mismo(x, q)) === i);
-    for (const q of unicos) {
-      if (agregadosIniciales.some((a) => mismo(a, q))) {
-        // Un agregado se deshace sin más: no se marca como «no es dato» del caso.
-        agregados = agregados.filter((a) => !mismo(a, q));
-        deshechos.push({ inicio: q.inicio, fin: q.fin });
-        continue;
-      }
-      const entidad = previa.entidades.find((e) => mismo(e, q));
-      if (!entidad) {
-        throw new BadRequestException(
-          "Solo se puede quitar un dato detectado o agregado: el rango debe coincidir exactamente con él",
-        );
-      }
-      noEsDato.add(claveDe(entidad.categoria, entidad.inicio, entidad.fin));
-      agregados = agregados.filter((a) => !solapan(a, entidad));
-      if (!quitados.some((x) => mismo(x, q))) quitados.push({ inicio: q.inicio, fin: q.fin });
-    }
-    for (const a of agregar) {
-      quitados = quitados.filter((q) => !solapan(q, a));
-      // Restablecer: solo se retira la entrada de esa categoría y ese valor.
-      noEsDato.delete(claveDe(a.categoria, a.inicio, a.fin));
-      agregados = agregados.filter((x) => !mismo(x, a));
-      agregados.push({
-        inicio: a.inicio,
-        fin: a.fin,
-        categoria: a.categoria as Ajustes["agregar"][number]["categoria"],
-      });
-    }
-    if (agregados.length > MAX_AJUSTES_ACUMULADOS || quitados.length > MAX_AJUSTES_ACUMULADOS) {
-      throw new BadRequestException("Demasiados ajustes acumulados en este documento");
-    }
-    if (noEsDato.size > MAX_NO_ES_DATO) {
-      throw new BadRequestException("Demasiados valores marcados como «no es dato» en este caso");
-    }
-    return { ajustes: { agregar: agregados, quitar: quitados }, mapa, noEsDato, deshechos };
   }
 
   /** Ejecuta el motor aislado; si se agota el tiempo o la memoria responde 422 y no se guarda nada. */
@@ -979,52 +875,4 @@ export class AnonimizacionService implements OnModuleInit {
       await em.insert(Anonimizacion, { documentoId, ...comunes, version: 1 });
     }
   }
-}
-
-const escaparPatron = (v: string): string => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/**
- * Posiciones de los datos reales conocidos (nombres, teléfonos...) dentro de un texto sin caso. Los números se buscan
- * con separadores opcionales; el resto ignora mayúsculas y espacios repetidos.
- */
-function hallazgosDeConocidos(texto: string, conocidos: string[]): RiesgoResidual[] {
-  const salida: RiesgoResidual[] = [];
-  for (const valor of conocidos) {
-    const esCI = /^\d[\d .]*(?:\s?-\s?(?:\d[a-z]|[a-z]\d?))?(?:\s?[a-z]{2})?\s*$/i.test(valor);
-    const digitos = esCI ? numeroBaseCI(valor) : valor.replace(/\D/g, "");
-    const numerico = esCI
-      ? digitos.length >= 5
-      : digitos.length >= 5 && digitos.length >= valor.replace(/\s/g, "").length * 0.7;
-    const patron = numerico
-      ? [...digitos].join("[ .-]?") +
-        "(?:\\s?-\\s?(?:\\d[a-z]|[a-z]\\d?))?(?:\\s?(?:lp|cb|sc|or|pt|ch|tj|be|pd))?"
-      : valor.split(/\s+/).map(escaparPatron).join("\\s+");
-    let regex: RegExp;
-    try {
-      regex = new RegExp(`(?<![\\p{L}\\p{N}])${patron}(?![\\p{L}\\p{N}])`, "giu");
-    } catch {
-      continue;
-    }
-    for (const m of texto.matchAll(regex)) {
-      salida.push({ categoria: numerico ? "DIGITOS" : "NOMBRE_PROBABLE", inicio: m.index, fin: m.index + m[0].length });
-    }
-  }
-  return salida;
-}
-
-const RELACION =
-  /(?<![\p{L}])(?:mi|mis|su|sus)\s+(?:cliente|clienta|hijo|hija|menor|esposo|esposa|hermano|hermana)\s+(\p{L}[\p{L}'’-]+)/giu;
-
-/** Una palabra con mayúscula inicial tras «mi cliente», «mi hijo»... es casi siempre un nombre propio. */
-function hallazgosPorRelacion(texto: string): RiesgoResidual[] {
-  const salida: RiesgoResidual[] = [];
-  for (const m of texto.matchAll(RELACION)) {
-    const nombre = m[1];
-    // Solo cuenta si empieza con mayúscula (un nombre propio), no «mi hijo menor».
-    if (nombre[0] === nombre[0].toLowerCase()) continue;
-    if (EXCLUIDOS.has(normalizarValor(nombre))) continue;
-    const fin = m.index + m[0].length;
-    salida.push({ categoria: "NOMBRE_PROBABLE", inicio: fin - nombre.length, fin });
-  }
-  return salida;
 }

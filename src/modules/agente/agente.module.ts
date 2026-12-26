@@ -10,6 +10,7 @@ import { DocumentosModule } from "../documentos/documentos.module";
 import { IaModule } from "../ia/ia.module";
 import { NormasModule } from "../normas/normas.module";
 import { AgenteController } from "./agente.controller";
+import { AgenteVistasService } from "./agente-vistas.service";
 import { AgenteService } from "./agente.service";
 
 @Module({
@@ -21,6 +22,6 @@ import { AgenteService } from "./agente.service";
     TypeOrmModule.forFeature([Caso, Abogado, IaConversacion, IaMensaje, IaTarea]),
   ],
   controllers: [AgenteController],
-  providers: [AgenteService],
+  providers: [AgenteService, AgenteVistasService],
 })
 export class AgenteModule {}

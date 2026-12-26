@@ -22,7 +22,7 @@ import { Abogado } from "../../entities/abogado.entity";
 import { Caso } from "../../entities/caso.entity";
 import { CitaVerificada } from "../../entities/ia-borrador.entity";
 import { IaConversacion } from "../../entities/ia-conversacion.entity";
-import { IaMensaje, TipoReferencia } from "../../entities/ia-mensaje.entity";
+import { IaMensaje } from "../../entities/ia-mensaje.entity";
 import { IaTarea } from "../../entities/ia-tarea.entity";
 import { AnonimizacionService } from "../anonimizacion/anonimizacion.service";
 import { PATRON_SEUDONIMO } from "../anonimizacion/motor/tipos";
@@ -43,11 +43,12 @@ import { GuardiaBloqueoError, GuardiaEnvioService } from "../ia/guardia-envio.se
 import { IaAuditoriaService } from "../ia/ia-auditoria.service";
 import { IaColaService } from "../ia/ia-cola.service";
 import { leerConfigIa, MAX_CARACTERES_TAREA, MARGEN_BARRIDO_MS, TOPE_TOTAL_TAREA_MS } from "../ia/ia-config";
-import { ADVERTENCIA_DATOS_AJENOS, excepcionDeGuardia } from "../ia/ia.service";
+import { excepcionDeGuardia } from "../ia/ia.service";
 import { rehidratar, seudonimosEn } from "../ia/rehidratar";
 import { NormasService } from "../normas/normas.service";
 import { asegurarCasoDeRedaccion } from "../redaccion/acceso";
 import { verificarCitas } from "../redaccion/verificador-citas";
+import { AgenteVistasService, ordenarMensajes } from "./agente-vistas.service";
 import { articulosDeEspecialidad } from "./articulos-chat";
 import {
   ActualizarConversacionDto,
@@ -59,7 +60,6 @@ import {
   EspecialidadVista,
   MAX_TEXTO_MENSAJE,
   MensajeVista,
-  RespuestaVista,
   TITULO_POR_DEFECTO,
   VincularDto,
 } from "./dto/agente.dto";
@@ -74,8 +74,6 @@ export const MAX_MENSAJES_POR_HORA = 60;
 /** Mensajes que entran al contexto del agente y su tope de caracteres. */
 const MAX_MENSAJES_CONTEXTO = 10;
 const MAX_CARACTERES_CONTEXTO = 12_000;
-/** Mensajes que devuelve `GET /conversaciones/:id` y conversaciones que lista `GET /conversaciones`. */
-const MAX_MENSAJES_VISTA = 100;
 const MAX_LISTADO = 50;
 const MAX_TITULO_AUTOMATICO = 60;
 /** Título de una conversación que empieza con una acción en vez de con una pregunta. */
@@ -87,8 +85,6 @@ const TITULO_DE_ACCION: Record<VincularDto["tipo"], string> = {
   revision: "Revisión como juez",
 };
 
-export const ADVERTENCIA_CITAS_CHAT =
-  "Hay normas citadas sin verificar o derogadas: confírmalas contra la norma oficial antes de usarlas";
 const SEUDONIMO_DESCONOCIDO = "[dato]";
 /** Intentos rechazados (409/422) por usuario y hora antes de responder 429 `demasiados_intentos`. */
 export const MAX_INTENTOS_RECHAZADOS_POR_HORA = 120;
@@ -129,20 +125,6 @@ const CONTENIDO_FUERA_DE_ALCANCE: SalidaEspecialista = {
   confianza: "alta",
 };
 
-const RANGO_ROL: Record<string, number> = { abogado: 0, asistente: 1, accion: 2 };
-
-/** Cronológico; la pregunta y su respuesta se crean en la misma transacción (misma marca de tiempo): primero la pregunta. */
-function ordenarMensajes(filas: IaMensaje[]): IaMensaje[] {
-  return [...filas].sort(
-    (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (RANGO_ROL[a.rol] ?? 3) - (RANGO_ROL[b.rol] ?? 3),
-  );
-}
-
-interface ContextoVista {
-  inverso: Map<string, string>;
-  enviados: Set<string>;
-}
-
 /**
  * Módulo Agente: conversaciones del abogado con un agente. Todo lo que se guarda es texto ANÓNIMO; se rehidrata aquí,
  * solo al responder al dueño (o al admin) y solo con los seudónimos que salieron hacia la IA. El chat no ejecuta nada:
@@ -166,6 +148,7 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
     private readonly auditoria: IaAuditoriaService,
     private readonly cola: IaColaService,
     private readonly normas: NormasService,
+    private readonly vistas: AgenteVistasService,
     @InjectRepository(Caso) private readonly casos: Repository<Caso>,
     @InjectRepository(Abogado) private readonly abogados: Repository<Abogado>,
     @InjectRepository(IaConversacion) private readonly conversaciones: Repository<IaConversacion>,
@@ -294,7 +277,7 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
 
   async obtener(id: string, alcance: Alcance, usuarioId: string): Promise<ConversacionVista> {
     const conversacion = await this.cargar(id, alcance);
-    const vista = await this.aVistaConversacion(conversacion);
+    const vista = await this.vistas.aVistaConversacion(conversacion);
     // Si el frontend sondea esta ruta, la auditoría no se llena: una entrada cada 10 minutos por usuario y conversación.
     const clave = `${usuarioId}:${conversacion.id}`;
     const ahora = Date.now();
@@ -320,7 +303,7 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
     }
     if (Object.keys(cambios).length === 0) throw new BadRequestException("No hay cambios que aplicar");
     await this.conversaciones.update({ id: conversacion.id }, cambios);
-    return this.aVistaConversacion(await this.conversaciones.findOneOrFail({ where: { id } }));
+    return this.vistas.aVistaConversacion(await this.conversaciones.findOneOrFail({ where: { id } }));
   }
 
   async eliminar(id: string, alcance: Alcance, usuarioId: string): Promise<{ message: string }> {
@@ -522,10 +505,10 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
       resultado: "enviar_mensaje",
     });
     this.logger.log(`Mensaje ${abogadoMsg.id} en la conversación ${conversacionId} (${agente})`);
-    const ctx = await this.contextoDeVista(await this.conversaciones.findOneOrFail({ where: { id: conversacionId } }));
+    const ctx = await this.vistas.contextoDeVista(await this.conversaciones.findOneOrFail({ where: { id: conversacionId } }));
     return {
-      mensajeAbogado: await this.aVistaMensaje(abogadoMsg, ctx),
-      respuesta: await this.aVistaMensaje(respuestaMsg, ctx),
+      mensajeAbogado: await this.vistas.aVistaMensaje(abogadoMsg, ctx),
+      respuesta: await this.vistas.aVistaMensaje(respuestaMsg, ctx),
     };
   }
 
@@ -533,7 +516,7 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
     const conversacion = await this.cargar(conversacionId, alcance);
     const mensaje = await this.mensajes.findOne({ where: { id: mensajeId, conversacionId } });
     if (!mensaje) throw new NotFoundException("Mensaje no encontrado");
-    return this.aVistaMensaje(mensaje, await this.contextoDeVista(conversacion));
+    return this.vistas.aVistaMensaje(mensaje, await this.vistas.contextoDeVista(conversacion));
   }
 
   /**
@@ -705,7 +688,7 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
     const titulo = conversacion.titulo === TITULO_POR_DEFECTO ? { titulo: TITULO_DE_ACCION[tipo] } : {};
     await this.conversaciones.update({ id: conversacionId }, { updatedAt: new Date(), ...titulo });
     await this.auditar(usuarioId, conversacion.casoId, "vincular_accion", mensaje.id);
-    return this.aVistaMensaje(mensaje, await this.contextoDeVista(conversacion));
+    return this.vistas.aVistaMensaje(mensaje, await this.vistas.contextoDeVista(conversacion));
   }
 
   /** Requisitos para elaborar un escrito (sin IA): ver `requisitos-escrito.ts`. 404 si el caso no es del abogado. */
@@ -949,87 +932,5 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
       referenciaId,
       resultado,
     });
-  }
-
-  private async contextoDeVista(conversacion: IaConversacion): Promise<ContextoVista> {
-    const inverso = conversacion.casoId
-      ? await this.anonimizacion.mapaInverso(conversacion.casoId)
-      : new Map<string, string>();
-    return { inverso, enviados: new Set(conversacion.seudonimosEnviados ?? []) };
-  }
-
-  private async aVistaConversacion(conversacion: IaConversacion): Promise<ConversacionVista> {
-    const filas = await this.mensajes.find({
-      where: { conversacionId: conversacion.id },
-      order: { createdAt: "DESC" },
-      take: MAX_MENSAJES_VISTA,
-    });
-    const ctx = await this.contextoDeVista(conversacion);
-    const mensajes: MensajeVista[] = [];
-    for (const m of ordenarMensajes(filas)) mensajes.push(await this.aVistaMensaje(m, ctx));
-    const titulo = String(rehidratar(conversacion.titulo, ctx.inverso, ctx.enviados).valor);
-    return { id: conversacion.id, titulo, casoId: conversacion.casoId, especialidad: conversacion.especialidad, mensajes };
-  }
-
-  private async aVistaMensaje(m: IaMensaje, ctx: ContextoVista): Promise<MensajeVista> {
-    const advertencias: string[] = [];
-    let texto: string | null = null;
-    let respuesta: RespuestaVista | null = null;
-    if (m.rol === "abogado" && m.textoAnonimo !== null) {
-      texto = String(rehidratar(m.textoAnonimo, ctx.inverso, ctx.enviados).valor);
-    } else if (m.rol === "asistente" && esSalidaEspecialista(m.contenido)) {
-      const r = rehidratar(m.contenido, ctx.inverso, ctx.enviados);
-      const c = r.valor as SalidaEspecialista;
-      respuesta = {
-        texto: c.respuesta,
-        faltantes: c.faltantes,
-        fuentesNoVerificables: c.fuentesNoVerificables,
-        accionSugerida: c.accionSugerida,
-        confianza: c.confianza,
-      };
-      if (r.inventados) advertencias.push(ADVERTENCIA_DATOS_AJENOS);
-    }
-    const citas = m.citas ?? [];
-    if (citas.some((c) => c.estado !== "verificada")) advertencias.push(ADVERTENCIA_CITAS_CHAT);
-    return {
-      id: m.id,
-      rol: m.rol,
-      estado: m.estado,
-      errorCodigo: m.errorCodigo,
-      especialidad: m.especialidad,
-      createdAt: m.createdAt,
-      texto,
-      respuesta,
-      citas,
-      citasACuidar: citas.filter((c) => c.estado !== "verificada"),
-      referencia:
-        m.referenciaTipo && m.referenciaId
-          ? { tipo: m.referenciaTipo, id: m.referenciaId, estado: await this.estadoDeReferencia(m.referenciaTipo, m.referenciaId) }
-          : null,
-      advertencias,
-    };
-  }
-
-  /** Estado actual del recurso al que apunta un vínculo (`eliminado` si ya no existe). */
-  private async estadoDeReferencia(tipo: TipoReferencia, id: string): Promise<string> {
-    const consulta: Record<TipoReferencia, string> = {
-      analisis: "SELECT estado FROM ia_analisis WHERE id = $1",
-      flujo: "SELECT estado FROM ia_flujos WHERE id = $1",
-      borrador: "SELECT estado FROM ia_borradores WHERE id = $1",
-      revision: "SELECT estado FROM ia_revisiones WHERE id = $1",
-      admision: "SELECT CASE WHEN estado = 'admision' THEN 'pendiente' ELSE 'confirmada' END AS estado FROM casos WHERE id = $1",
-    };
-    const filas: { estado: string }[] = await this.dataSource.query(consulta[tipo], [id]);
-    if (filas[0]) return filas[0].estado;
-    if (tipo === "admision") {
-      // Una admisión cerrada por pasos (documentos pasados a otro caso, o solo cliente) ya no tiene fila: se sabe por el rastro.
-      const rastro: { resultado: string }[] = await this.dataSource.query(
-        `SELECT resultado FROM ia_auditoria WHERE caso_id = $1 AND resultado IN ('confirmar_pasos', 'cerrar_admision')
-          ORDER BY fecha DESC LIMIT 1`,
-        [id],
-      );
-      if (rastro[0]) return rastro[0].resultado === "confirmar_pasos" ? "confirmada" : "cerrada";
-    }
-    return "eliminado";
   }
 }
