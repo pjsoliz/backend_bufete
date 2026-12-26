@@ -3,11 +3,14 @@ import { InjectDataSource } from "@nestjs/typeorm";
 import { DataSource } from "typeorm";
 import { Alcance } from "../../common/utils/alcance";
 import { getFechaHoraBolivia } from "../citas/citas.constants";
-import { MiDesempeno, NivelRecomendacion, Recomendacion } from "./desempeno.types";
+import { ETAPAS } from "../casos/etapas";
+import { MiDesempeno, NivelRecomendacion, ProximoEvento, Recomendacion } from "./desempeno.types";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MESES_POR_DEFECTO = 6;
 const DIAS_SIN_ACTIVIDAD = 30;
+const DIAS_PROXIMOS = 15;
+const MAX_CASOS_SIN_MOVIMIENTO = 10;
 const UMBRAL_CANCELACION = 0.3;
 const ORDEN_NIVEL: Record<NivelRecomendacion, number> = { alerta: 0, atencion: 1, info: 2 };
 
@@ -18,6 +21,12 @@ const NO_ACTIVOS = "('cerrado', 'archivado', 'admision')";
 const diaBo = (col: string): string => `((${col} AT TIME ZONE 'UTC') AT TIME ZONE 'America/La_Paz')::date`;
 
 const num = (v: unknown): number => Number(v ?? 0);
+
+/** Posición de la etapa en el proceso (las desconocidas, al final). */
+function ordenDeEtapa(clave: string): number {
+  const i = ETAPAS.findIndex((e) => e.clave === clave);
+  return i < 0 ? ETAPAS.length : i;
+}
 
 function sumarDias(fecha: string, dias: number): string {
   const d = new Date(`${fecha}T00:00:00Z`);
@@ -57,14 +66,14 @@ export class DesempenoService {
     const limiteInactividad = sumarDias(hoyStr, -DIAS_SIN_ACTIVIDAD);
     const q = <T>(sql: string, params: unknown[]): Promise<T[]> => this.dataSource.query(sql, params);
 
-    const [casos, citas, clientes, documentos, ia, porMes, porEstado, porArea, proximas] = await Promise.all([
+    const en15Dias = sumarDias(hoyStr, DIAS_PROXIMOS);
+    const [casos, citas, clientes, documentos, ia, porMes, porEstado, porArea, proximas, plazos, audiencias, citasProximas, vencidos, sinMovimiento, sinResultado, etapas] = await Promise.all([
       q<Record<string, unknown>>(
         `SELECT
            count(*) FILTER (WHERE estado NOT IN ${NO_ACTIVOS})::int AS "activos",
            count(*) FILTER (WHERE fecha_inicio BETWEEN $2::date AND $3::date)::int AS "nuevos",
            count(*) FILTER (WHERE estado IN ('cerrado', 'archivado')
-             AND ${diaBo(`COALESCE((SELECT max(a.created_at) FROM caso_actuaciones a WHERE a.caso_id = casos.id AND a.tipo = 'cambio_estado'
-                  AND (a.titulo LIKE '%→ cerrado' OR a.titulo LIKE '%→ archivado')), casos.updated_at)`)} BETWEEN $2::date AND $3::date)::int AS "cerrados",
+             AND fecha_cierre BETWEEN $2::date AND $3::date)::int AS "cerrados",
            count(*) FILTER (WHERE estado NOT IN ${NO_ACTIVOS} AND (nurej IS NULL OR btrim(nurej) = '' OR juzgado IS NULL OR btrim(juzgado) = ''))::int AS "sinNurejJuzgado",
            count(*) FILTER (WHERE estado NOT IN ${NO_ACTIVOS}
              AND ${diaBo(`GREATEST(
@@ -145,6 +154,73 @@ export class DesempenoService {
           ORDER BY t.fecha, t.hora LIMIT 5`,
         [abogadoId, hoyStr, horaStr],
       ),
+      // Plazos: vencimiento de los casos activos en los próximos 15 días.
+      q<{ fecha: string; titulo: string; casoId: string; codigoCaso: string }>(
+        `SELECT to_char(k.fecha_proximo_vencimiento, 'YYYY-MM-DD') AS "fecha", k.titulo, k.id AS "casoId", k.codigo_caso AS "codigoCaso"
+           FROM casos k
+          WHERE k.abogado_id = $1::uuid AND k.estado NOT IN ${NO_ACTIVOS}
+            AND k.fecha_proximo_vencimiento BETWEEN $2::date AND $3::date`,
+        [abogadoId, hoyStr, en15Dias],
+      ),
+      // Audiencias registradas como actuación con fecha futura (si existen).
+      q<{ fecha: string; titulo: string; casoId: string; codigoCaso: string }>(
+        `SELECT to_char(a.fecha, 'YYYY-MM-DD') AS "fecha", a.titulo, k.id AS "casoId", k.codigo_caso AS "codigoCaso"
+           FROM caso_actuaciones a JOIN casos k ON k.id = a.caso_id
+          WHERE k.abogado_id = $1::uuid AND k.estado NOT IN ${NO_ACTIVOS}
+            AND a.tipo = 'audiencia' AND a.fecha BETWEEN $2::date AND $3::date`,
+        [abogadoId, hoyStr, en15Dias],
+      ),
+      // Citas pendientes o confirmadas de los próximos 15 días; las de tipo «audiencia» se marcan aparte.
+      q<{ id: string; fecha: string; hora: string; cliente: string; tipoCita: string | null; casoId: string | null; codigoCaso: string | null }>(
+        `SELECT t.id, to_char(t.fecha, 'YYYY-MM-DD') AS "fecha", to_char(t.hora, 'HH24:MI') AS "hora",
+                c.nombre_completo AS "cliente", tc.nombre AS "tipoCita", k.id AS "casoId", k.codigo_caso AS "codigoCaso"
+           FROM citas t
+           JOIN clientes c ON c.id = t.cliente_id
+           LEFT JOIN tipos_cita tc ON tc.id = t.tipo_cita_id
+           LEFT JOIN casos k ON k.id = t.caso_id
+          WHERE t.abogado_id = $1::uuid AND t.estado IN ('pendiente', 'confirmada')
+            AND (t.fecha > $2::date OR (t.fecha = $2::date AND t.hora >= $4::time)) AND t.fecha <= $3::date`,
+        [abogadoId, hoyStr, en15Dias, horaStr],
+      ),
+      q<{ total: number }>(
+        `SELECT count(*)::int AS "total" FROM casos
+          WHERE abogado_id = $1::uuid AND estado NOT IN ${NO_ACTIVOS}
+            AND fecha_proximo_vencimiento < $2::date`,
+        [abogadoId, hoyStr],
+      ),
+      q<{ casoId: string; codigoCaso: string; titulo: string; diasSinMovimiento: number }>(
+        `SELECT k.id AS "casoId", k.codigo_caso AS "codigoCaso", k.titulo,
+                ($2::date - ${diaBo("COALESCE((SELECT max(a.created_at) FROM caso_actuaciones a WHERE a.caso_id = k.id), k.created_at)")})::int AS "diasSinMovimiento"
+           FROM casos k
+          WHERE k.abogado_id = $1::uuid AND k.estado NOT IN ${NO_ACTIVOS}
+            AND ($2::date - ${diaBo("COALESCE((SELECT max(a.created_at) FROM caso_actuaciones a WHERE a.caso_id = k.id), k.created_at)")}) > $3::int
+          ORDER BY "diasSinMovimiento" DESC, k.codigo_caso LIMIT $4::int`,
+        [abogadoId, hoyStr, DIAS_SIN_ACTIVIDAD, MAX_CASOS_SIN_MOVIMIENTO],
+      ),
+      q<{ total: number }>(
+        `SELECT count(*)::int AS "total" FROM citas
+          WHERE abogado_id = $1::uuid AND estado IN ('pendiente', 'confirmada')
+            AND (fecha < $2::date OR (fecha = $2::date AND hora < $3::time))`,
+        [abogadoId, hoyStr, horaStr],
+      ),
+      // Tramos de cada caso: desde que entró a una etapa hasta que entró a la siguiente (la actual, hasta cerrarse u hoy).
+      q<{ etapa: string; dias: number }>(
+        `WITH ev AS (
+            SELECT k.id AS caso_id, 'inicio'::text AS etapa, k.fecha_inicio AS desde, 0 AS ord, k.created_at AS orden
+              FROM casos k WHERE k.abogado_id = $1::uuid AND k.estado <> 'admision'
+            UNION ALL
+            SELECT a.caso_id, a.etapa, COALESCE(a.fecha, ${diaBo("a.created_at")}), 1, a.created_at
+              FROM caso_actuaciones a JOIN casos k ON k.id = a.caso_id
+             WHERE k.abogado_id = $1::uuid AND k.estado <> 'admision' AND a.tipo = 'cambio_etapa'
+          ), tramos AS (
+            SELECT e.etapa, e.desde,
+                   COALESCE(lead(e.desde) OVER (PARTITION BY e.caso_id ORDER BY e.desde, e.ord, e.orden),
+                            COALESCE(k.fecha_cierre, $2::date)) AS hasta
+              FROM ev e JOIN casos k ON k.id = e.caso_id
+          )
+          SELECT etapa, round(avg(GREATEST(hasta - desde, 0)))::int AS "dias" FROM tramos GROUP BY etapa`,
+        [abogadoId, hoyStr],
+      ),
     ]);
 
     const c = casos[0];
@@ -185,6 +261,13 @@ export class DesempenoService {
       casosPorEstado: porEstado.map((e) => ({ estado: e.estado, total: num(e.total) })),
       casosPorArea: porArea.map((t) => ({ area: t.area, total: num(t.total) })),
       proximasCitas: proximas,
+      proximos: this.armarProximos(plazos, audiencias, citasProximas),
+      plazosVencidos: num(vencidos[0]?.total),
+      casosSinMovimiento: sinMovimiento.map((s) => ({ ...s, diasSinMovimiento: num(s.diasSinMovimiento) })),
+      citasSinResultado: num(sinResultado[0]?.total),
+      diasPromedioPorEtapa: etapas
+        .map((e) => ({ etapa: e.etapa, dias: num(e.dias) }))
+        .sort((a, b) => ordenDeEtapa(a.etapa) - ordenDeEtapa(b.etapa)),
       recomendaciones: this.recomendar({
         sinActividad: num(c.sinActividad),
         sinNurejJuzgado: num(c.sinNurejJuzgado),
@@ -194,6 +277,52 @@ export class DesempenoService {
         proximos7: num(ci.proximos7),
       }),
     };
+  }
+
+  /** Une plazos, audiencias y citas de los próximos 15 días, ordenados por fecha y hora (los plazos, sin hora, primero). */
+  private armarProximos(
+    plazos: { fecha: string; titulo: string; casoId: string; codigoCaso: string }[],
+    audienciasActuacion: { fecha: string; titulo: string; casoId: string; codigoCaso: string }[],
+    citas: { id: string; fecha: string; hora: string; cliente: string; tipoCita: string | null; casoId: string | null; codigoCaso: string | null }[],
+  ): ProximoEvento[] {
+    const lista: ProximoEvento[] = [
+      ...plazos.map((p) => ({
+        tipo: "plazo" as const,
+        fecha: p.fecha,
+        hora: null,
+        titulo: `Vence el plazo: ${p.titulo}`,
+        casoId: p.casoId,
+        codigoCaso: p.codigoCaso,
+        citaId: null,
+      })),
+      ...audienciasActuacion.map((a) => ({
+        tipo: "audiencia" as const,
+        fecha: a.fecha,
+        hora: null,
+        titulo: a.titulo,
+        casoId: a.casoId,
+        codigoCaso: a.codigoCaso,
+        citaId: null,
+      })),
+      ...citas.map((c) => {
+        const esAudiencia = (c.tipoCita ?? "").toLowerCase().includes("audiencia");
+        return {
+          tipo: esAudiencia ? ("audiencia" as const) : ("cita" as const),
+          fecha: c.fecha,
+          hora: c.hora,
+          titulo: `${esAudiencia ? "Audiencia" : (c.tipoCita ?? "Cita")} con ${c.cliente}`,
+          casoId: c.casoId,
+          codigoCaso: c.codigoCaso,
+          citaId: c.id,
+        };
+      }),
+    ];
+    return lista.sort(
+      (a, b) =>
+        a.fecha.localeCompare(b.fecha) ||
+        (a.hora ?? "").localeCompare(b.hora ?? "") ||
+        a.titulo.localeCompare(b.titulo, "es"),
+    );
   }
 
   private citasEnPeriodo(porMes: { total: number }[]): number {

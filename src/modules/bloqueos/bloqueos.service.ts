@@ -10,7 +10,7 @@ import { EntityManager, Repository } from "typeorm";
 import { Alcance } from "../../common/utils/alcance";
 import { Abogado } from "../../entities/abogado.entity";
 import { BloqueoHorario } from "../../entities/bloqueo-horario.entity";
-import { getFechaHoraBolivia } from "../citas/citas.constants";
+import { DURACION_CITA_MIN, getFechaHoraBolivia } from "../citas/citas.constants";
 import { esFechaReal } from "../citas/citas.service";
 import { BloqueoRespuesta, CreateBloqueoDto, FilterBloqueosDto } from "./dto/bloqueo.dto";
 
@@ -156,9 +156,11 @@ export class BloqueosService {
         WHERE c.abogado_id = $1
           AND c.estado IN ('pendiente', 'confirmada')
           AND c.fecha BETWEEN $2::date AND $3::date
-          AND ($4::time IS NULL OR (c.hora >= $4::time AND c.hora < $5::time))
+          AND ($4::time IS NULL OR (
+                EXTRACT(EPOCH FROM c.hora) / 60 < EXTRACT(EPOCH FROM $5::time) / 60
+            AND EXTRACT(EPOCH FROM c.hora) / 60 + $6::int > EXTRACT(EPOCH FROM $4::time) / 60))
         ORDER BY c.fecha, c.hora`,
-      [abogadoId, dto.fechaInicio, dto.fechaFin, dto.horaInicio ?? null, dto.horaFin ?? null],
+      [abogadoId, dto.fechaInicio, dto.fechaFin, dto.horaInicio ?? null, dto.horaFin ?? null, DURACION_CITA_MIN],
     );
   }
 }

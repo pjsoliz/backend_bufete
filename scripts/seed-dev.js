@@ -38,10 +38,26 @@ async function seed() {
     await client.connect();
     console.log('🌱 Conectado a la base de datos para ejecutar seed...');
 
-    // 0. Asegurar que el usuario admin tenga el hash real de 'admin123' (documentado en INSTALL.md)
+    // 0. Contraseña del admin inicial. Solo se asigna si todavía no tiene una utilizable (instalación nueva:
+    // database.sql lo crea con '!sin-contrasena'). Un admin que ya tiene contraseña no se toca.
     const bcrypt = require('bcrypt');
-    const adminHash = await bcrypt.hash('admin123', 10);
-    await client.query('UPDATE usuarios SET password = $1 WHERE email = $2;', [adminHash, 'admin@bufete.com']);
+    const adminRes = await client.query('SELECT password FROM usuarios WHERE email = $1;', ['admin@bufete.com']);
+    if (adminRes.rows.length > 0 && !String(adminRes.rows[0].password).startsWith('$2')) {
+      const generada = !process.env.ADMIN_PASSWORD_INICIAL;
+      const clave = process.env.ADMIN_PASSWORD_INICIAL || require('crypto').randomBytes(15).toString('base64url');
+      if (clave.length < 10) throw new Error('ADMIN_PASSWORD_INICIAL debe tener al menos 10 caracteres');
+      await client.query('UPDATE usuarios SET password = $1, token_version = token_version + 1 WHERE email = $2;', [
+        await bcrypt.hash(clave, 10),
+        'admin@bufete.com',
+      ]);
+      console.log(
+        generada
+          ? `Contraseña del admin (admin@bufete.com), generada: ${clave}\n  Se muestra UNA sola vez: guárdala ahora.`
+          : 'Contraseña del admin (admin@bufete.com) tomada de ADMIN_PASSWORD_INICIAL.',
+      );
+    } else {
+      console.log('El admin ya tiene contraseña: no se modifica.');
+    }
 
     // 1. Obtener Áreas de Derecho y Oficinas existentes
     const areasRes = await client.query('SELECT id, nombre FROM areas_derecho;');
@@ -99,8 +115,8 @@ async function seed() {
           email: 'mlopez@bufete.com',
           tel: '72456789',
           oficinaId: oficinas[0]?.id,
-          plat: 'telegram',
-          userIdTg: '123456789',
+          plat: 'whatsapp',
+          numWp: '72456789',
         },
         {
           nombre: 'Dr. Juan Pérez',
@@ -117,12 +133,12 @@ async function seed() {
         await client.query(
           `INSERT INTO abogados (
             id, nombre, especialidad, email, telefono, oficina_id,
-            plataforma_notificacion, user_id_telegram, numero_whatsapp,
+            plataforma_notificacion, numero_whatsapp,
             recibir_notificaciones, activo
           ) VALUES (
-            gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, true, true
+            gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, true, true
           );`,
-          [ab.nombre, ab.esp, ab.email, ab.tel, ab.oficinaId, ab.plat, ab.userIdTg || null, ab.numWp || null]
+          [ab.nombre, ab.esp, ab.email, ab.tel, ab.oficinaId, ab.plat, ab.numWp || null]
         );
       }
     }

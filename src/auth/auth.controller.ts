@@ -5,38 +5,47 @@ import {
   HttpCode,
   HttpStatus,
   Post,
+  Put,
 } from "@nestjs/common";
-import { UsuarioPublico } from "../common/utils/usuario";
+import { Throttle } from "@nestjs/throttler";
 import { Usuario } from "../entities/usuario.entity";
 import { AuthUser } from "./auth.types";
 import { AuthService } from "./auth.service";
-import { CurrentUser, Public, Roles } from "./decorators/auth.decorators";
+import { CurrentUser, Public } from "./decorators/auth.decorators";
 import {
+  ActualizarPerfilDto,
+  CambiarContrasenaDto,
   LoginDto,
   LoginResponseDto,
-  RecuperarContrasenaDto,
-  RegisterDto,
-  RestablecerContrasenaDto,
 } from "./dto/auth.dto";
+
+/** Rutas con las que se pueden adivinar contraseñas: 5 intentos por minuto. */
+const ESTRICTO = { default: { limit: 5, ttl: 60_000 } };
+
+/**
+ * El login se cuenta por IP + correo: una oficina que comparte IP no se bloquea entera porque alguien escriba mal su
+ * contraseña, y quien prueba claves contra una cuenta se frena igual.
+ */
+const ESTRICTO_POR_CORREO = {
+  default: {
+    ...ESTRICTO.default,
+    getTracker: (req: Record<string, any>): string => {
+      const correo = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+      return `${req.ip}|${correo}`;
+    },
+  },
+};
 
 @Controller("auth")
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Public()
+  @Throttle(ESTRICTO_POR_CORREO)
   @Post("login")
   @HttpCode(HttpStatus.OK)
   login(@Body() dto: LoginDto): Promise<LoginResponseDto> {
     return this.authService.login(dto);
-  }
-
-  @Post("register")
-  @Roles("admin")
-  async register(
-    @Body() dto: RegisterDto,
-  ): Promise<{ message: string; usuario: UsuarioPublico }> {
-    const usuario = await this.authService.register(dto);
-    return { message: "Usuario registrado exitosamente", usuario };
   }
 
   @Get("profile")
@@ -44,36 +53,30 @@ export class AuthController {
     return this.authService.getProfile(user.id);
   }
 
+  /** Cambia el nombre y/o el correo de la cuenta propia (usuario del token). */
+  @Put("perfil")
+  actualizarPerfil(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: ActualizarPerfilDto,
+  ): Promise<Usuario> {
+    return this.authService.actualizarPerfil(user.id, dto);
+  }
+
+  /** Cambia la contraseña propia. Cierra todas las sesiones: hay que iniciar sesión de nuevo. */
+  @Put("contrasena")
+  @Throttle(ESTRICTO)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  cambiarContrasena(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: CambiarContrasenaDto,
+  ): Promise<void> {
+    return this.authService.cambiarContrasena(user.id, dto);
+  }
+
   @Post("logout")
   @HttpCode(HttpStatus.OK)
   logout(): { message: string } {
     // El token vive en el cliente: cerrar sesión es eliminarlo allí.
     return { message: "Logout exitoso" };
-  }
-
-  @Public()
-  @Post("recuperar-contrasena")
-  @HttpCode(HttpStatus.OK)
-  async recuperarContrasena(
-    @Body() dto: RecuperarContrasenaDto,
-  ): Promise<{ message: string }> {
-    await this.authService.recuperarContrasena(dto.email);
-    return {
-      message:
-        "Si el correo existe, recibirás instrucciones para restablecer tu contraseña",
-    };
-  }
-
-  @Public()
-  @Post("restablecer-contrasena")
-  @HttpCode(HttpStatus.OK)
-  async restablecerContrasena(
-    @Body() dto: RestablecerContrasenaDto,
-  ): Promise<{ message: string }> {
-    await this.authService.restablecerContrasena(
-      dto.token,
-      dto.nuevaContrasena,
-    );
-    return { message: "Contraseña restablecida exitosamente" };
   }
 }

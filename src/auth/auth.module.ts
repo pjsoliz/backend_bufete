@@ -19,7 +19,7 @@ import { Usuario } from "../entities/usuario.entity";
         secret: configService.get<string>("JWT_SECRET"),
         signOptions: {
           expiresIn: (configService.get<string>("JWT_EXPIRES_IN") ||
-            "24h") as JwtSignOptions["expiresIn"],
+            "8h") as JwtSignOptions["expiresIn"],
         },
       }),
       inject: [ConfigService],

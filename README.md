@@ -107,20 +107,15 @@ Login de usuario
 }
 ```
 
-#### POST /api/auth/register
-Registrar nuevo usuario (solo admin)
+#### PUT /api/auth/perfil
+Cambia nombre y/o correo de la cuenta propia. Body: `{ "nombreCompleto"?, "email"?, "actual"? }`. 200 con el usuario; 409 `email_en_uso`.
+Cambiar el correo exige `actual` (la contraseña actual): sin ella 400 `contrasena_requerida`, si es errónea 400 `contrasena_actual_incorrecta`. El correo se guarda en minúsculas y las sesiones abiertas se cierran.
 
-**Headers:** `Authorization: Bearer <token>`
+#### PUT /api/auth/contrasena
+Cambia la contraseña propia. Body: `{ "actual", "nueva" }` (mínimo 10 caracteres, distinta de la actual). 204; 400 `contrasena_actual_incorrecta`. Cierra todas las sesiones.
 
-**Body:**
-```json
-{
-  "nombreCompleto": "Juan Pérez",
-  "email": "juan@bufete.com",
-  "password": "123456",
-  "rol": "abogado"
-}
-```
+> `/api/auth/recuperar-contrasena` y `/api/auth/restablecer-contrasena` se retiraron (no hay correo). Si un abogado olvida su contraseña, el admin la restablece con `PUT /api/usuarios/:id` (`{ "password": "..." }`, mínimo 10 caracteres); eso cierra sus sesiones.
+> `/api/auth/register` se eliminó: las altas se hacen con `POST /api/usuarios` (solo admin).
 
 #### GET /api/auth/profile
 Obtener perfil del usuario logueado
@@ -257,13 +252,6 @@ Listar tipos de cita
 ---
 
 ### Reportes
-
-#### GET /api/reportes/casos-mas-solicitados
-Casos más solicitados
-
-**Query Params:**
-- `mes`: 1-12
-- `anio`: 2025
 
 #### GET /api/reportes/abogados-mas-solicitados
 Abogados más solicitados

@@ -38,14 +38,9 @@ export class CreateAbogadoDto {
   @IsOptional()
   oficinaId?: string;
 
-  @IsEnum(["telegram", "whatsapp"])
+  @IsEnum(["whatsapp"])
   @IsOptional()
   plataformaNotificacion?: string;
-
-  @IsString()
-  @IsOptional()
-  @MaxLength(100)
-  userIdTelegram?: string;
 
   @IsString()
   @IsOptional()
@@ -89,14 +84,9 @@ export class UpdateAbogadoDto {
   @IsOptional()
   oficinaId?: string;
 
-  @IsEnum(["telegram", "whatsapp"])
+  @IsEnum(["whatsapp"])
   @IsOptional()
   plataformaNotificacion?: string;
-
-  @IsString()
-  @IsOptional()
-  @MaxLength(100)
-  userIdTelegram?: string;
 
   @IsString()
   @IsOptional()

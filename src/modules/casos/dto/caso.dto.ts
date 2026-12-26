@@ -209,4 +209,9 @@ export class FilterCasosDto {
   @IsOptional()
   @IsString()
   busqueda?: string;
+
+  /** `vencimiento`: primero los de vencimiento más próximo (los que no tienen, al final). Por defecto, los más nuevos. */
+  @IsOptional()
+  @IsIn(["vencimiento"])
+  orden?: "vencimiento";
 }

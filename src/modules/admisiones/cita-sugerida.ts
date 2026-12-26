@@ -1,4 +1,4 @@
-import { HORARIOS_LABORALES_BASE, MAX_DIAS_ANTICIPACION } from "../citas/citas.constants";
+import { citasSeSuperponen, HORARIOS_LABORALES_BASE, MAX_DIAS_ANTICIPACION } from "../citas/citas.constants";
 
 /**
  * Fecha y hora sugeridas para la cita de una admisión (Fase 9). Mismas reglas que `citas`: no pasada, a lo sumo 60 días
@@ -61,10 +61,19 @@ export function esDiaHabil(fecha: string): boolean {
   return dia !== 0 && dia !== 6;
 }
 
+/** `hora` está libre si ninguna cita ocupada del día se superpone con ella (cada cita dura 60 minutos). */
+export function horaLibre(ocupadas: ReadonlySet<string>, fecha: string, hora: string): boolean {
+  const prefijo = `${fecha}|`;
+  for (const ocupada of ocupadas) {
+    if (ocupada.startsWith(prefijo) && citasSeSuperponen(ocupada.slice(prefijo.length), hora)) return false;
+  }
+  return true;
+}
+
 /** Primera hora laboral libre del día, prefiriendo las 09:00; null si todas están ocupadas. */
 export function primeraHoraLibre(ocupadas: ReadonlySet<string>, fecha: string): string | null {
   const orden = [HORA_PREFERIDA, ...HORARIOS_LABORALES_BASE.filter((h) => h !== HORA_PREFERIDA)];
-  return orden.find((h) => !ocupadas.has(`${fecha}|${h}`)) ?? null;
+  return orden.find((h) => horaLibre(ocupadas, fecha, h)) ?? null;
 }
 
 /**
@@ -88,7 +97,7 @@ export function sugerirFechaCita(
     fecha = sumarDias(fecha, 1);
     if (!esDiaHabil(fecha)) continue;
     primero ??= fecha;
-    if (!ocupadas.has(`${fecha}|${HORA_PREFERIDA}`)) return { fecha, hora: HORA_PREFERIDA };
+    if (horaLibre(ocupadas, fecha, HORA_PREFERIDA)) return { fecha, hora: HORA_PREFERIDA };
   }
   return { fecha: primero ?? sumarDias(hoy, 1), hora: HORA_PREFERIDA };
 }

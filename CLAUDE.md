@@ -29,5 +29,10 @@ No hay Jest: las pruebas son estos scripts. Todo módulo nuevo trae su `scripts/
 - `.npmrc` con `legacy-peer-deps=true`.
 - CORS: en `master` la variable es `FRONTEND_URL`; aquí es `CORS_ORIGIN`. Al fusionar, aceptar ambas o actualizar la variable en Railway.
 
+## Operación
+- Migraciones: `node scripts/migrar.js` (aplica las pendientes y las anota en `schema_migrations`; `--estado` solo lista). Respaldo con nombre nuevo antes de cada una. `database.sql` se regenera tras cada migración (ver `docs/RESPALDOS.md`).
+- Respaldos: `node scripts/respaldo.js` (BD + documentos, conserva 14). Restauración y tarea programada en `docs/RESPALDOS.md`.
+- Límite de intentos: con `THROTTLE_EXCLUIR_LOCAL=true` (solo fuera de producción) los scripts desde 127.0.0.1 no se bloquean.
+
 ## Pendientes conocidos
-- Scripts sueltos en la raíz (`check_weekends*.js`, `shift_weekends.js`, `test_shift.js`, `generar_hash.js`): decidir si pasan a `scripts/` o se eliminan.
+- Scripts antiguos en `scripts/legacy/` (sin mantenimiento): decidir si se eliminan.

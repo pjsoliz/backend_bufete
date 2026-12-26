@@ -6,7 +6,6 @@ import { Cita } from "../../entities/cita.entity";
 import {
   AbogadoSolicitado,
   AreaSolicitada,
-  CasoSolicitado,
   ConteoPorEstado,
   ConteoPorOrigen,
   EstadisticasMes,
@@ -18,21 +17,6 @@ export class ReportesService {
     @InjectRepository(Cita)
     private readonly citaRepository: Repository<Cita>,
   ) {}
-
-  getCasosMasSolicitados(
-    alcance: Alcance,
-    mes?: number,
-    anio?: number,
-  ): Promise<CasoSolicitado[]> {
-    return this.topPorRelacion<CasoSolicitado>(
-      "areaDerecho",
-      "ad",
-      "areaDerecho",
-      alcance,
-      mes,
-      anio,
-    );
-  }
 
   getAbogadosMasSolicitados(
     mes?: number,

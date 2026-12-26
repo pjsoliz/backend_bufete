@@ -1,669 +1,1879 @@
--- ============================================
--- SCRIPT DE CREACIÓN DE BASE DE DATOS
--- Bufete Genesis Integrales
--- ============================================
+-- ============================================================================
+-- Bufete Genesis: esquema completo de la base de datos
+-- ============================================================================
+-- Generado con `pg_dump --schema-only --no-owner --no-privileges` de la base al día con la migración 019,
+-- más los datos de catálogo (oficinas, áreas de derecho, tipos de cita y de caso) y el usuario administrador SIN
+-- contraseña utilizable. No contiene datos personales de clientes.
+--
+-- Instalación nueva:
+--   1. Crear la base:            CREATE DATABASE bufete_genesis;
+--   2. Cargar este archivo:      psql -U postgres -d bufete_genesis -v ON_ERROR_STOP=1 -f database.sql
+--   3. Dar contraseña al admin:  ADMIN_PASSWORD_INICIAL=<clave de 10+ caracteres> node scripts/seed-dev.js
+--      (o sin la variable: genera una aleatoria y la imprime una sola vez)
+-- Las migraciones posteriores se aplican con `node scripts/migrar.js`; la tabla schema_migrations ya viene marcada
+-- con las incluidas aquí. Para regenerar este archivo, ver docs/RESPALDOS.md (sección «Regenerar database.sql»).
+-- ============================================================================
 
--- Crear la base de datos (ejecutar como superusuario)
--- CREATE DATABASE bufete_genesis;
+--
+-- PostgreSQL database dump
+--
 
--- Extensión para UUID
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
--- ============================================
--- TABLAS
--- ============================================
+-- Dumped from database version 18.6 (Debian 18.6-1.pgdg13+2)
+-- Dumped by pg_dump version 18.6 (Debian 18.6-1.pgdg13+2)
 
--- 1. Tabla de Oficinas
-CREATE TABLE oficinas (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    nombre VARCHAR(100) NOT NULL,
-    direccion TEXT,
-    telefono VARCHAR(20),
-    activo BOOLEAN DEFAULT TRUE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+SET statement_timeout = 0;
+SET lock_timeout = 0;
+SET idle_in_transaction_session_timeout = 0;
+SET transaction_timeout = 0;
+SET client_encoding = 'UTF8';
+SET standard_conforming_strings = on;
+SELECT pg_catalog.set_config('search_path', '', false);
+SET check_function_bodies = false;
+SET xmloption = content;
+SET client_min_messages = warning;
+SET row_security = off;
+
+--
+-- Name: uuid-ossp; Type: EXTENSION; Schema: -; Owner: -
+--
+
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA public;
+
+
+--
+-- Name: EXTENSION "uuid-ossp"; Type: COMMENT; Schema: -; Owner: -
+--
+
+COMMENT ON EXTENSION "uuid-ossp" IS 'generate universally unique identifiers (UUIDs)';
+
+
+SET default_tablespace = '';
+
+SET default_table_access_method = heap;
+
+--
+-- Name: abogados; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.abogados (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    nombre character varying(255) NOT NULL,
+    especialidad character varying(50),
+    email character varying(255),
+    telefono character varying(20),
+    oficina_id uuid,
+    plataforma_notificacion character varying(20),
+    user_id_telegram character varying(100),
+    numero_whatsapp character varying(20),
+    recibir_notificaciones boolean DEFAULT true,
+    activo boolean DEFAULT true,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    usuario_id uuid
 );
 
--- 2. Tabla de Áreas de Derecho
-CREATE TABLE areas_derecho (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    nombre VARCHAR(50) NOT NULL,
-    descripcion TEXT,
-    color VARCHAR(20),
-    activo BOOLEAN DEFAULT TRUE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+
+--
+-- Name: TABLE abogados; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.abogados IS 'Abogados del bufete (NO tienen acceso al panel)';
+
+
+--
+-- Name: COLUMN abogados.user_id_telegram; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.abogados.user_id_telegram IS 'SIN USO desde 018 (Telegram se descartó): se podrá eliminar.';
+
+
+--
+-- Name: anonimizaciones; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.anonimizaciones (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    documento_id uuid NOT NULL,
+    texto_anonimo text NOT NULL,
+    entidades jsonb DEFAULT '[]'::jsonb NOT NULL,
+    ajustes jsonb DEFAULT '{"quitar": [], "agregar": []}'::jsonb NOT NULL,
+    cobertura jsonb DEFAULT '{}'::jsonb NOT NULL,
+    estado character varying(20) DEFAULT 'borrador'::character varying NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    revisado_por_usuario_id uuid,
+    revisado_en timestamp without time zone,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    version_mapa integer DEFAULT 0 NOT NULL,
+    revision_automatica boolean DEFAULT false NOT NULL,
+    CONSTRAINT anonimizaciones_estado_check CHECK (((estado)::text = ANY ((ARRAY['borrador'::character varying, 'revisado'::character varying])::text[])))
 );
 
--- 3. Tabla de Tipos de Caso
-CREATE TABLE tipos_caso (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    area_derecho_id UUID NOT NULL REFERENCES areas_derecho(id) ON DELETE CASCADE,
-    nombre VARCHAR(100) NOT NULL,
-    descripcion TEXT,
-    activo BOOLEAN DEFAULT TRUE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+
+--
+-- Name: areas_derecho; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.areas_derecho (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    nombre character varying(50) NOT NULL,
+    descripcion text,
+    color character varying(20),
+    activo boolean DEFAULT true,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP
 );
 
--- 4. Tabla de Tipos de Cita
-CREATE TABLE tipos_cita (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    nombre VARCHAR(100) NOT NULL,
-    descripcion TEXT,
-    duracion_estimada_minutos INTEGER,
-    activo BOOLEAN DEFAULT TRUE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+
+--
+-- Name: auditoria_documentos; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.auditoria_documentos (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    documento_id uuid,
+    caso_id uuid,
+    usuario_id uuid,
+    accion character varying(20) NOT NULL,
+    fecha timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    version integer,
+    CONSTRAINT auditoria_documentos_accion_check CHECK (((accion)::text = ANY ((ARRAY['subir'::character varying, 'ver_texto'::character varying, 'descargar'::character varying, 'eliminar'::character varying, 'anonimizar'::character varying, 'ajustar'::character varying, 'revisar'::character varying, 'ver_anonimizacion'::character varying, 'revision_automatica'::character varying, 'mover'::character varying])::text[])))
 );
 
--- 5. Tabla de Abogados
-CREATE TABLE abogados (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    nombre VARCHAR(255) NOT NULL,
-    especialidad VARCHAR(50),
-    email VARCHAR(255),
-    telefono VARCHAR(20),
-    oficina_id UUID REFERENCES oficinas(id) ON DELETE SET NULL,
-    plataforma_notificacion VARCHAR(20),
-    user_id_telegram VARCHAR(100),
-    numero_whatsapp VARCHAR(20),
-    recibir_notificaciones BOOLEAN DEFAULT TRUE,
-    activo BOOLEAN DEFAULT TRUE,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+
+--
+-- Name: bloqueos_horario; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.bloqueos_horario (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    abogado_id uuid NOT NULL,
+    fecha_inicio date NOT NULL,
+    fecha_fin date NOT NULL,
+    hora_inicio time without time zone,
+    hora_fin time without time zone,
+    motivo character varying(120),
+    creado_por_usuario_id uuid,
+    created_at timestamp without time zone DEFAULT now() NOT NULL,
+    CONSTRAINT bloqueos_horario_fechas_check CHECK ((fecha_fin >= fecha_inicio)),
+    CONSTRAINT bloqueos_horario_horas_check CHECK ((((hora_inicio IS NULL) AND (hora_fin IS NULL)) OR ((hora_inicio IS NOT NULL) AND (hora_fin IS NOT NULL) AND (hora_fin > hora_inicio))))
 );
 
--- 6. Tabla de Clientes
-CREATE TABLE clientes (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    nombre_completo VARCHAR(255) NOT NULL,
-    telefono VARCHAR(20),
-    email VARCHAR(255),
-    plataforma VARCHAR(20),
-    user_id_plataforma VARCHAR(100),
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+
+--
+-- Name: caso_actuaciones; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.caso_actuaciones (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    caso_id uuid NOT NULL,
+    tipo character varying(50) NOT NULL,
+    titulo character varying(255) NOT NULL,
+    descripcion text,
+    usuario_id uuid,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    ambito character varying(20) DEFAULT 'despacho'::character varying NOT NULL,
+    fecha date,
+    etapa character varying(50),
+    etapa_anterior character varying(50),
+    CONSTRAINT caso_actuaciones_ambito_check CHECK (((ambito)::text = ANY ((ARRAY['juzgado'::character varying, 'despacho'::character varying])::text[])))
 );
 
--- 7. Tabla de Usuarios (para login del panel)
-CREATE TABLE usuarios (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    nombre_completo VARCHAR(255) NOT NULL,
-    email VARCHAR(255) UNIQUE NOT NULL,
-    password VARCHAR(255) NOT NULL,
-    rol VARCHAR(20) DEFAULT 'abogado' CONSTRAINT usuarios_rol_check CHECK (rol IN ('admin', 'abogado')),
-    activo BOOLEAN DEFAULT TRUE,
-    ultimo_acceso TIMESTAMP,
-    reset_password_token VARCHAR(255),
-    reset_password_expires TIMESTAMP,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+
+--
+-- Name: caso_documentos; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.caso_documentos (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    caso_id uuid NOT NULL,
+    nombre_archivo character varying(255) NOT NULL,
+    tipo_documento character varying(50) DEFAULT 'otro'::character varying NOT NULL,
+    mime_type character varying(120),
+    ruta_archivo text,
+    texto_extraido text,
+    texto_anonimizado text,
+    creado_por_usuario_id uuid,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    tamano_bytes integer,
+    hash_sha256 character varying(64),
+    caracteres integer,
+    estado_texto character varying(20) DEFAULT 'pendiente'::character varying NOT NULL,
+    error_anonimizacion character varying(60),
+    CONSTRAINT caso_documentos_estado_texto_check CHECK (((estado_texto)::text = ANY ((ARRAY['pendiente'::character varying, 'extraido'::character varying, 'sin_texto'::character varying, 'error'::character varying])::text[])))
 );
 
--- 8. Tabla de Citas (PRINCIPAL)
-CREATE TABLE citas (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    cliente_id UUID NOT NULL REFERENCES clientes(id) ON DELETE CASCADE,
-    abogado_id UUID NOT NULL REFERENCES abogados(id) ON DELETE CASCADE,
-    area_derecho_id UUID NOT NULL REFERENCES areas_derecho(id) ON DELETE CASCADE,
-    tipo_caso_id UUID NOT NULL REFERENCES tipos_caso(id) ON DELETE CASCADE,
-    tipo_cita_id UUID NOT NULL REFERENCES tipos_cita(id) ON DELETE CASCADE,
-    oficina_id UUID NOT NULL REFERENCES oficinas(id) ON DELETE CASCADE,
-    fecha DATE NOT NULL,
-    hora TIME NOT NULL,
-    descripcion TEXT,
-    notas_adicionales TEXT,
-    estado VARCHAR(50) DEFAULT 'pendiente',
-    urgencia VARCHAR(20) DEFAULT 'media',
-    origen VARCHAR(50) NOT NULL,
-    telefono_contacto VARCHAR(20),
-    recordatorio_enviado BOOLEAN DEFAULT FALSE,
-    fecha_recordatorio_enviado TIMESTAMP,
-    creado_por_usuario_id UUID REFERENCES usuarios(id) ON DELETE SET NULL,
-    cancelada_por_usuario_id UUID REFERENCES usuarios(id) ON DELETE SET NULL,
-    motivo_cancelacion TEXT,
-    fecha_cancelacion TIMESTAMP,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+
+--
+-- Name: caso_seudonimos; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.caso_seudonimos (
+    caso_id uuid NOT NULL,
+    mapa_cifrado text NOT NULL,
+    version integer DEFAULT 1 NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP
 );
 
--- 9. Tabla de Notificaciones
-CREATE TABLE notificaciones (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    tipo VARCHAR(50) NOT NULL,
-    destinatario_tipo VARCHAR(20) NOT NULL,
-    destinatario_id UUID NOT NULL,
-    cita_id UUID REFERENCES citas(id) ON DELETE CASCADE,
-    plataforma VARCHAR(20) NOT NULL,
-    mensaje TEXT NOT NULL,
-    estado VARCHAR(20) DEFAULT 'pendiente',
-    error_mensaje TEXT,
-    enviado_at TIMESTAMP,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+
+--
+-- Name: casos; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.casos (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    codigo_caso character varying(50) NOT NULL,
+    titulo character varying(255) NOT NULL,
+    descripcion text,
+    cliente_id uuid,
+    abogado_id uuid NOT NULL,
+    area_derecho_id uuid,
+    tipo_caso_id uuid,
+    cita_origen_id uuid,
+    estado character varying(50) DEFAULT 'en_evaluacion'::character varying NOT NULL,
+    etapa_procesal character varying(100) DEFAULT 'inicio'::character varying NOT NULL,
+    prioridad character varying(20),
+    nurej character varying(100),
+    juzgado character varying(255),
+    fecha_inicio date DEFAULT CURRENT_DATE NOT NULL,
+    fecha_proximo_vencimiento date,
+    creado_por_usuario_id uuid,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    fecha_cierre date,
+    CONSTRAINT casos_cliente_o_admision_check CHECK (((cliente_id IS NOT NULL) OR ((estado)::text = 'admision'::text)))
 );
 
--- Propiedad de datos por abogado (ver migrations/002_propiedad_abogado.sql)
-ALTER TABLE abogados ADD COLUMN usuario_id UUID UNIQUE REFERENCES usuarios(id) ON DELETE SET NULL;
-ALTER TABLE clientes ADD COLUMN abogado_id UUID REFERENCES abogados(id) ON DELETE SET NULL;
-CREATE INDEX idx_clientes_abogado ON clientes(abogado_id);
 
--- Casos y documentos del caso: ver migrations/001_casos.sql y migrations/003_documentos.sql
--- (003 añade a caso_documentos: tamano_bytes, hash_sha256, caracteres, estado_texto
---  con CHECK pendiente|extraido|sin_texto|error, e índice único (caso_id, hash_sha256)).
+--
+-- Name: COLUMN casos.tipo_caso_id; Type: COMMENT; Schema: public; Owner: -
+--
 
--- Anonimización y auditoría de documentos: ver migrations/004_anonimizacion.sql
--- Mapa de seudónimos por caso: dato real <-> seudónimo. Siempre CIFRADO (AES-256-GCM, ANONIMIZACION_CLAVE).
-CREATE TABLE IF NOT EXISTS caso_seudonimos (
-    caso_id UUID PRIMARY KEY REFERENCES casos(id) ON DELETE CASCADE,
-    mapa_cifrado TEXT NOT NULL,
-    version INTEGER NOT NULL DEFAULT 1,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+COMMENT ON COLUMN public.casos.tipo_caso_id IS 'SIN USO desde 017: se podrá eliminar.';
+
+
+--
+-- Name: COLUMN casos.prioridad; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.casos.prioridad IS 'SIN USO desde 017: se podrá eliminar.';
+
+
+--
+-- Name: COLUMN casos.fecha_cierre; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.casos.fecha_cierre IS 'Día (hora de Bolivia) en que el caso pasó a cerrado o archivado; NULL mientras está abierto.';
+
+
+--
+-- Name: citas; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.citas (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    cliente_id uuid NOT NULL,
+    abogado_id uuid NOT NULL,
+    area_derecho_id uuid NOT NULL,
+    tipo_caso_id uuid,
+    tipo_cita_id uuid NOT NULL,
+    oficina_id uuid,
+    fecha date NOT NULL,
+    hora time without time zone NOT NULL,
+    descripcion text,
+    notas_adicionales text,
+    estado character varying(50) DEFAULT 'pendiente'::character varying,
+    urgencia character varying(20),
+    origen character varying(50) NOT NULL,
+    telefono_contacto character varying(20),
+    recordatorio_enviado boolean DEFAULT false,
+    fecha_recordatorio_enviado timestamp without time zone,
+    creado_por_usuario_id uuid,
+    cancelada_por_usuario_id uuid,
+    motivo_cancelacion text,
+    fecha_cancelacion timestamp without time zone,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    caso_id uuid
 );
 
--- Versión anonimizada de cada documento. `entidades` y `ajustes` solo llevan posiciones, categoría y seudónimo.
-CREATE TABLE IF NOT EXISTS anonimizaciones (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    documento_id UUID NOT NULL UNIQUE REFERENCES caso_documentos(id) ON DELETE CASCADE,
-    texto_anonimo TEXT NOT NULL,
-    entidades JSONB NOT NULL DEFAULT '[]'::jsonb,
-    ajustes JSONB NOT NULL DEFAULT '{"agregar": [], "quitar": []}'::jsonb,
-    cobertura JSONB NOT NULL DEFAULT '{}'::jsonb,
-    estado VARCHAR(20) NOT NULL DEFAULT 'borrador',
-    version INTEGER NOT NULL DEFAULT 1,
-    version_mapa INTEGER NOT NULL DEFAULT 0,
-    revisado_por_usuario_id UUID REFERENCES usuarios(id) ON DELETE SET NULL,
-    revisado_en TIMESTAMP,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+
+--
+-- Name: TABLE citas; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.citas IS 'Tabla principal que almacena todas las citas del bufete';
+
+
+--
+-- Name: COLUMN citas.tipo_caso_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.citas.tipo_caso_id IS 'SIN USO desde 017: se podrá eliminar.';
+
+
+--
+-- Name: COLUMN citas.oficina_id; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.citas.oficina_id IS 'SIN USO desde 017: se podrá eliminar.';
+
+
+--
+-- Name: COLUMN citas.urgencia; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.citas.urgencia IS 'SIN USO desde 017: se podrá eliminar.';
+
+
+--
+-- Name: clientes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.clientes (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    nombre_completo character varying(255) NOT NULL,
+    telefono character varying(20),
+    email character varying(255),
+    plataforma character varying(20),
+    user_id_plataforma character varying(100),
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    abogado_id uuid,
+    ci character varying(20),
+    ci_extension character varying(5),
+    direccion character varying(255),
+    fecha_nacimiento date,
+    estado_civil character varying(20),
+    ocupacion character varying(100),
+    notas text,
+    CONSTRAINT clientes_ci_extension_check CHECK (((ci_extension IS NULL) OR ((ci_extension)::text = ANY ((ARRAY['LP'::character varying, 'CB'::character varying, 'SC'::character varying, 'OR'::character varying, 'PT'::character varying, 'CH'::character varying, 'TJ'::character varying, 'BE'::character varying, 'PD'::character varying])::text[])))),
+    CONSTRAINT clientes_estado_civil_check CHECK (((estado_civil IS NULL) OR ((estado_civil)::text = ANY ((ARRAY['soltero'::character varying, 'casado'::character varying, 'divorciado'::character varying, 'viudo'::character varying, 'union_libre'::character varying])::text[]))))
 );
 
-ALTER TABLE anonimizaciones DROP CONSTRAINT IF EXISTS anonimizaciones_estado_check;
-ALTER TABLE anonimizaciones ADD CONSTRAINT anonimizaciones_estado_check
-    CHECK (estado IN ('borrador', 'revisado'));
 
--- Auditoría de accesos a documentos: solo ids, acción y fecha (sin contenido ni nombres).
--- documento_id y caso_id NO llevan clave foránea: el rastro sobrevive al borrado.
-CREATE TABLE IF NOT EXISTS auditoria_documentos (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    documento_id UUID,
-    caso_id UUID,
-    usuario_id UUID REFERENCES usuarios(id) ON DELETE SET NULL,
-    accion VARCHAR(20) NOT NULL,
-    version INTEGER,
-    fecha TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+--
+-- Name: TABLE clientes; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.clientes IS 'Clientes que solicitan citas';
+
+
+--
+-- Name: COLUMN clientes.plataforma; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.clientes.plataforma IS 'SIN USO desde 017: se podrá eliminar.';
+
+
+--
+-- Name: COLUMN clientes.user_id_plataforma; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.clientes.user_id_plataforma IS 'SIN USO desde 017: se podrá eliminar.';
+
+
+--
+-- Name: COLUMN clientes.notas; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.clientes.notas IS 'Notas internas: solo las ve el abogado responsable del cliente (y el admin).';
+
+
+--
+-- Name: ia_analisis; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ia_analisis (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    caso_id uuid NOT NULL,
+    documento_id uuid NOT NULL,
+    tarea_id uuid,
+    flujo_id uuid,
+    proponer_respuesta boolean DEFAULT true NOT NULL,
+    estado character varying(20) DEFAULT 'en_curso'::character varying NOT NULL,
+    error_codigo character varying(40),
+    respuesta_codigo character varying(40),
+    citas jsonb DEFAULT '[]'::jsonb NOT NULL,
+    creado_por uuid,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    puntos_descartados smallint DEFAULT 0 NOT NULL,
+    CONSTRAINT ia_analisis_estado_check CHECK (((estado)::text = ANY ((ARRAY['en_curso'::character varying, 'completado'::character varying, 'fallido'::character varying])::text[])))
 );
 
-ALTER TABLE auditoria_documentos DROP CONSTRAINT IF EXISTS auditoria_documentos_accion_check;
-ALTER TABLE auditoria_documentos ADD CONSTRAINT auditoria_documentos_accion_check
-    CHECK (accion IN ('subir', 'ver_texto', 'descargar', 'eliminar', 'anonimizar', 'ajustar', 'revisar', 'ver_anonimizacion'));
 
-CREATE INDEX IF NOT EXISTS idx_auditoria_documentos_documento ON auditoria_documentos(documento_id);
-CREATE INDEX IF NOT EXISTS idx_auditoria_documentos_caso ON auditoria_documentos(caso_id);
+--
+-- Name: ia_auditoria; Type: TABLE; Schema: public; Owner: -
+--
 
--- IA y corpus legal: ver migrations/005_ia.sql, 006_normas.sql y 007_ia_ajustes.sql
--- Tareas de agentes de IA. `resultado` se guarda ANONIMIZADO (con seudónimos); se rehidrata solo en el servidor al responder.
-CREATE TABLE IF NOT EXISTS ia_tareas (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    caso_id UUID NOT NULL REFERENCES casos(id) ON DELETE CASCADE,
-    agente VARCHAR(40) NOT NULL,
-    documento_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
-    estado VARCHAR(20) NOT NULL DEFAULT 'en_cola',
-    prompt_version VARCHAR(20) NOT NULL,
-    resultado JSONB,
-    error_codigo VARCHAR(40),
-    intentos INTEGER NOT NULL DEFAULT 0,
-    escenario VARCHAR(20),
-    creado_por_usuario_id UUID REFERENCES usuarios(id) ON DELETE SET NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE public.ia_auditoria (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    tarea_id uuid,
+    usuario_id uuid,
+    caso_id uuid,
+    agente character varying(40) NOT NULL,
+    proveedor character varying(40) NOT NULL,
+    modelo character varying(80),
+    prompt_version character varying(20),
+    huella_prompt character varying(64),
+    tokens_entrada integer DEFAULT 0 NOT NULL,
+    tokens_salida integer DEFAULT 0 NOT NULL,
+    duracion_ms integer DEFAULT 0 NOT NULL,
+    resultado character varying(40) NOT NULL,
+    fecha timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    referencia_id uuid
 );
 
-ALTER TABLE ia_tareas DROP CONSTRAINT IF EXISTS ia_tareas_estado_check;
-ALTER TABLE ia_tareas ADD CONSTRAINT ia_tareas_estado_check
-    CHECK (estado IN ('en_cola', 'procesando', 'completada', 'fallida'));
 
-CREATE INDEX IF NOT EXISTS idx_ia_tareas_cola ON ia_tareas(estado, created_at);
-CREATE INDEX IF NOT EXISTS idx_ia_tareas_caso ON ia_tareas(caso_id, created_at DESC);
+--
+-- Name: ia_borradores; Type: TABLE; Schema: public; Owner: -
+--
 
--- Auditoría de IA: solo ids, agente, versión, huella (SHA-256) y cifras. NUNCA contenido ni datos personales.
--- tarea_id y caso_id NO llevan clave foránea: el rastro sobrevive al borrado.
-CREATE TABLE IF NOT EXISTS ia_auditoria (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    tarea_id UUID,
-    usuario_id UUID REFERENCES usuarios(id) ON DELETE SET NULL,
-    caso_id UUID,
-    agente VARCHAR(40) NOT NULL,
-    proveedor VARCHAR(40) NOT NULL,
-    modelo VARCHAR(80),
-    prompt_version VARCHAR(20),
-    huella_prompt VARCHAR(64),
-    tokens_entrada INTEGER NOT NULL DEFAULT 0,
-    tokens_salida INTEGER NOT NULL DEFAULT 0,
-    duracion_ms INTEGER NOT NULL DEFAULT 0,
-    resultado VARCHAR(40) NOT NULL,
-    fecha TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE public.ia_borradores (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    caso_id uuid NOT NULL,
+    flujo_id uuid NOT NULL,
+    version integer NOT NULL,
+    contenido_anonimo jsonb NOT NULL,
+    informe_contraparte jsonb,
+    evaluacion_juez jsonb,
+    citas jsonb DEFAULT '[]'::jsonb NOT NULL,
+    contenido_editado text,
+    estado character varying(20) DEFAULT 'borrador'::character varying NOT NULL,
+    aprobado_por uuid,
+    aprobado_en timestamp with time zone,
+    creado_por uuid,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT ia_borradores_estado_check CHECK (((estado)::text = ANY ((ARRAY['borrador'::character varying, 'aprobado'::character varying, 'descartado'::character varying])::text[])))
 );
 
-CREATE INDEX IF NOT EXISTS idx_ia_auditoria_fecha ON ia_auditoria(fecha);
-CREATE INDEX IF NOT EXISTS idx_ia_auditoria_caso ON ia_auditoria(caso_id);
-CREATE INDEX IF NOT EXISTS idx_ia_auditoria_tarea ON ia_auditoria(tarea_id);
 
--- Ajustes de IA: ver migrations/007_ia_ajustes.sql
--- Seudónimos presentes en los textos enviados a la IA: solo esos se rehidratan en el resultado.
-ALTER TABLE ia_tareas ADD COLUMN IF NOT EXISTS seudonimos_enviados TEXT[] NOT NULL DEFAULT '{}';
--- Conteo de tareas activas por usuario (límite de 3) y barrido de tareas atascadas.
-CREATE INDEX IF NOT EXISTS idx_ia_tareas_usuario_estado ON ia_tareas(creado_por_usuario_id, estado);
--- Tope diario por usuario.
-CREATE INDEX IF NOT EXISTS idx_ia_auditoria_usuario_fecha ON ia_auditoria(usuario_id, fecha);
--- «ver_resultado_ia» se registra una sola vez por tarea y usuario.
-CREATE UNIQUE INDEX IF NOT EXISTS ux_ia_auditoria_ver_resultado
-    ON ia_auditoria(tarea_id, usuario_id) WHERE resultado = 'ver_resultado_ia';
+--
+-- Name: COLUMN ia_borradores.contenido_editado; Type: COMMENT; Schema: public; Owner: -
+--
 
--- Admisión: ver migrations/008_admision.sql
--- Un caso con estado 'admision' no tiene cliente (código provisional ADM-<8 hex>) hasta que se confirma.
-ALTER TABLE casos ALTER COLUMN cliente_id DROP NOT NULL;
-ALTER TABLE casos DROP CONSTRAINT IF EXISTS casos_cliente_o_admision_check;
-ALTER TABLE casos ADD CONSTRAINT casos_cliente_o_admision_check
-    CHECK (cliente_id IS NOT NULL OR estado = 'admision');
+COMMENT ON COLUMN public.ia_borradores.contenido_editado IS 'Texto real del abogado (con datos personales). Solo en el servidor: NUNCA se envía a la IA ni se lee desde rutas de IA.';
 
--- Redacción con IA: ver migrations/009_redaccion.sql
-CREATE TABLE IF NOT EXISTS ia_flujos (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    caso_id UUID NOT NULL REFERENCES casos(id) ON DELETE CASCADE,
-    tipo_escrito VARCHAR(20) NOT NULL,
-    documento_ids JSONB NOT NULL DEFAULT '[]'::jsonb,
-    instrucciones_anonimas TEXT,
-    estado VARCHAR(20) NOT NULL DEFAULT 'en_curso',
-    vuelta SMALLINT NOT NULL DEFAULT 0,
-    paso_actual VARCHAR(20) NOT NULL DEFAULT 'redactor',
-    tarea_actual_id UUID,
-    borrador_id UUID,
-    error_codigo VARCHAR(40),
-    seudonimos_enviados TEXT[] NOT NULL DEFAULT '{}',
-    escenario VARCHAR(20),
-    creado_por_usuario_id UUID REFERENCES usuarios(id) ON DELETE SET NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+
+--
+-- Name: ia_conversaciones; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.ia_conversaciones (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    abogado_id uuid NOT NULL,
+    caso_id uuid,
+    titulo character varying(120) NOT NULL,
+    especialidad character varying(30),
+    seudonimos_enviados text[] DEFAULT '{}'::text[] NOT NULL,
+    creado_por_usuario_id uuid,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
-ALTER TABLE ia_flujos DROP CONSTRAINT IF EXISTS ia_flujos_tipo_check;
-ALTER TABLE ia_flujos ADD CONSTRAINT ia_flujos_tipo_check
-    CHECK (tipo_escrito IN ('demanda', 'contestacion', 'memorial', 'recurso', 'otro'));
-ALTER TABLE ia_flujos DROP CONSTRAINT IF EXISTS ia_flujos_estado_check;
-ALTER TABLE ia_flujos ADD CONSTRAINT ia_flujos_estado_check
-    CHECK (estado IN ('en_curso', 'completado', 'fallido'));
-ALTER TABLE ia_flujos DROP CONSTRAINT IF EXISTS ia_flujos_paso_check;
-ALTER TABLE ia_flujos ADD CONSTRAINT ia_flujos_paso_check
-    CHECK (paso_actual IN ('redactor', 'contraparte', 'juez'));
-ALTER TABLE ia_flujos DROP CONSTRAINT IF EXISTS ia_flujos_vuelta_check;
-ALTER TABLE ia_flujos ADD CONSTRAINT ia_flujos_vuelta_check CHECK (vuelta BETWEEN 0 AND 2);
 
-CREATE INDEX IF NOT EXISTS idx_ia_flujos_caso ON ia_flujos(caso_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_ia_flujos_usuario_estado ON ia_flujos(creado_por_usuario_id, estado);
-CREATE INDEX IF NOT EXISTS idx_ia_flujos_tarea ON ia_flujos(tarea_actual_id);
--- Un solo flujo en curso por caso (también lo comprueba el servicio con un candado).
-CREATE UNIQUE INDEX IF NOT EXISTS ux_ia_flujos_en_curso_caso ON ia_flujos(caso_id) WHERE estado = 'en_curso';
+--
+-- Name: ia_flujos; Type: TABLE; Schema: public; Owner: -
+--
 
-CREATE TABLE IF NOT EXISTS ia_borradores (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    caso_id UUID NOT NULL REFERENCES casos(id) ON DELETE CASCADE,
-    flujo_id UUID NOT NULL REFERENCES ia_flujos(id) ON DELETE CASCADE,
-    version INTEGER NOT NULL,
-    contenido_anonimo JSONB NOT NULL,
-    informe_contraparte JSONB,
-    evaluacion_juez JSONB,
-    citas JSONB NOT NULL DEFAULT '[]'::jsonb,
-    contenido_editado TEXT,
-    estado VARCHAR(20) NOT NULL DEFAULT 'borrador',
-    aprobado_por UUID REFERENCES usuarios(id) ON DELETE SET NULL,
-    aprobado_en TIMESTAMPTZ,
-    creado_por UUID REFERENCES usuarios(id) ON DELETE SET NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE (flujo_id, version)
+CREATE TABLE public.ia_flujos (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    caso_id uuid NOT NULL,
+    tipo_escrito character varying(30) NOT NULL,
+    documento_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
+    instrucciones_anonimas text,
+    estado character varying(20) DEFAULT 'en_curso'::character varying NOT NULL,
+    vuelta smallint DEFAULT 0 NOT NULL,
+    paso_actual character varying(20) DEFAULT 'redactor'::character varying NOT NULL,
+    tarea_actual_id uuid,
+    borrador_id uuid,
+    error_codigo character varying(40),
+    seudonimos_enviados text[] DEFAULT '{}'::text[] NOT NULL,
+    escenario character varying(20),
+    creado_por_usuario_id uuid,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT ia_flujos_estado_check CHECK (((estado)::text = ANY ((ARRAY['en_curso'::character varying, 'completado'::character varying, 'fallido'::character varying])::text[]))),
+    CONSTRAINT ia_flujos_paso_check CHECK (((paso_actual)::text = ANY ((ARRAY['redactor'::character varying, 'contraparte'::character varying, 'juez'::character varying])::text[]))),
+    CONSTRAINT ia_flujos_tipo_check CHECK (((tipo_escrito)::text = ANY ((ARRAY['demanda'::character varying, 'contestacion'::character varying, 'memorial'::character varying, 'recurso'::character varying, 'otro'::character varying, 'dictamen'::character varying, 'informe_cliente'::character varying, 'conciliacion'::character varying, 'estrategia_probatoria'::character varying])::text[]))),
+    CONSTRAINT ia_flujos_vuelta_check CHECK (((vuelta >= 0) AND (vuelta <= 2)))
 );
 
-ALTER TABLE ia_borradores DROP CONSTRAINT IF EXISTS ia_borradores_estado_check;
-ALTER TABLE ia_borradores ADD CONSTRAINT ia_borradores_estado_check
-    CHECK (estado IN ('borrador', 'aprobado', 'descartado'));
 
-CREATE INDEX IF NOT EXISTS idx_ia_borradores_caso ON ia_borradores(caso_id, created_at DESC);
+--
+-- Name: ia_mensajes; Type: TABLE; Schema: public; Owner: -
+--
 
--- Una sola versión aprobada por flujo (también lo comprueba el servicio con el candado del flujo).
-CREATE UNIQUE INDEX IF NOT EXISTS ux_ia_borradores_aprobado_flujo ON ia_borradores(flujo_id) WHERE estado = 'aprobado';
-
-COMMENT ON COLUMN ia_borradores.contenido_editado IS
-    'Texto real del abogado (con datos personales). Solo en el servidor: NUNCA se envía a la IA ni se lee desde rutas de IA.';
-
-ALTER TABLE ia_tareas ADD COLUMN IF NOT EXISTS flujo_id UUID REFERENCES ia_flujos(id) ON DELETE CASCADE;
-ALTER TABLE ia_tareas ADD COLUMN IF NOT EXISTS flujo_vuelta SMALLINT;
-ALTER TABLE ia_tareas ADD COLUMN IF NOT EXISTS contexto JSONB;
--- Un paso (agente) por vuelta y flujo: impide encolar dos veces el mismo paso.
-CREATE UNIQUE INDEX IF NOT EXISTS ux_ia_tareas_flujo_paso
-    ON ia_tareas(flujo_id, agente, flujo_vuelta) WHERE flujo_id IS NOT NULL;
-
-ALTER TABLE ia_auditoria ADD COLUMN IF NOT EXISTS referencia_id UUID;
-
--- Análisis del documento recibido (Fase 8): ver migrations/010_analisis.sql
-CREATE TABLE IF NOT EXISTS ia_analisis (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    caso_id UUID NOT NULL REFERENCES casos(id) ON DELETE CASCADE,
-    documento_id UUID NOT NULL REFERENCES caso_documentos(id) ON DELETE CASCADE,
-    tarea_id UUID REFERENCES ia_tareas(id) ON DELETE SET NULL,
-    flujo_id UUID REFERENCES ia_flujos(id) ON DELETE SET NULL,
-    proponer_respuesta BOOLEAN NOT NULL DEFAULT TRUE,
-    estado VARCHAR(20) NOT NULL DEFAULT 'en_curso',
-    error_codigo VARCHAR(40),
-    -- Código por el que no hubo respuesta propuesta (no se pudo iniciar o el flujo falló); NULL si no hubo problema.
-    respuesta_codigo VARCHAR(40),
-    -- Sugerencias de respuesta (puntos clave del analista) descartadas por mencionar datos que no estaban en el documento.
-    puntos_descartados SMALLINT NOT NULL DEFAULT 0,
-    citas JSONB NOT NULL DEFAULT '[]'::jsonb,
-    creado_por UUID REFERENCES usuarios(id) ON DELETE SET NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE public.ia_mensajes (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    conversacion_id uuid NOT NULL,
+    rol character varying(12) NOT NULL,
+    texto_anonimo text,
+    contenido jsonb,
+    citas jsonb,
+    especialidad character varying(30),
+    estado character varying(12) DEFAULT 'listo'::character varying NOT NULL,
+    error_codigo character varying(40),
+    tarea_id uuid,
+    referencia_tipo character varying(12),
+    referencia_id uuid,
+    creado_por_usuario_id uuid,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT ia_mensajes_estado_check CHECK (((estado)::text = ANY ((ARRAY['listo'::character varying, 'procesando'::character varying, 'fallido'::character varying])::text[]))),
+    CONSTRAINT ia_mensajes_referencia_check CHECK (((referencia_tipo IS NULL) OR ((referencia_tipo)::text = ANY ((ARRAY['analisis'::character varying, 'flujo'::character varying, 'borrador'::character varying, 'admision'::character varying, 'revision'::character varying])::text[])))),
+    CONSTRAINT ia_mensajes_rol_check CHECK (((rol)::text = ANY ((ARRAY['abogado'::character varying, 'asistente'::character varying, 'accion'::character varying])::text[])))
 );
 
-ALTER TABLE ia_analisis ADD COLUMN IF NOT EXISTS puntos_descartados SMALLINT NOT NULL DEFAULT 0;
-ALTER TABLE ia_analisis DROP CONSTRAINT IF EXISTS ia_analisis_estado_check;
-ALTER TABLE ia_analisis ADD CONSTRAINT ia_analisis_estado_check
-    CHECK (estado IN ('en_curso', 'completado', 'fallido'));
 
-CREATE INDEX IF NOT EXISTS idx_ia_analisis_documento ON ia_analisis(documento_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_ia_analisis_caso ON ia_analisis(caso_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_ia_analisis_tarea ON ia_analisis(tarea_id);
--- Un análisis en curso por documento (también lo comprueba el servicio con un candado).
-CREATE UNIQUE INDEX IF NOT EXISTS ux_ia_analisis_en_curso_documento ON ia_analisis(documento_id) WHERE estado = 'en_curso';
--- Un flujo pertenece a un solo análisis: impide encadenar dos veces.
-CREATE UNIQUE INDEX IF NOT EXISTS ux_ia_analisis_flujo ON ia_analisis(flujo_id) WHERE flujo_id IS NOT NULL;
+--
+-- Name: ia_revisiones; Type: TABLE; Schema: public; Owner: -
+--
 
--- Módulo Agente (Fase 9): ver migrations/011_agente.sql
-CREATE TABLE IF NOT EXISTS ia_conversaciones (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    abogado_id UUID NOT NULL REFERENCES abogados(id) ON DELETE CASCADE,
-    caso_id UUID REFERENCES casos(id) ON DELETE CASCADE,
-    titulo VARCHAR(120) NOT NULL,
-    especialidad VARCHAR(30),
-    seudonimos_enviados TEXT[] NOT NULL DEFAULT '{}',
-    creado_por_usuario_id UUID REFERENCES usuarios(id) ON DELETE SET NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-CREATE INDEX IF NOT EXISTS idx_ia_conv_abogado ON ia_conversaciones(abogado_id, updated_at DESC);
-CREATE INDEX IF NOT EXISTS idx_ia_conv_caso ON ia_conversaciones(caso_id);
-
-CREATE TABLE IF NOT EXISTS ia_mensajes (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    conversacion_id UUID NOT NULL REFERENCES ia_conversaciones(id) ON DELETE CASCADE,
-    rol VARCHAR(12) NOT NULL,
-    texto_anonimo TEXT,
-    contenido JSONB,
-    citas JSONB,
-    especialidad VARCHAR(30),
-    estado VARCHAR(12) NOT NULL DEFAULT 'listo',
-    error_codigo VARCHAR(40),
-    tarea_id UUID REFERENCES ia_tareas(id) ON DELETE SET NULL,
-    referencia_tipo VARCHAR(12),
-    referencia_id UUID,
-    creado_por_usuario_id UUID,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE public.ia_revisiones (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    caso_id uuid NOT NULL,
+    borrador_id uuid,
+    documento_id uuid,
+    tarea_id uuid,
+    estado character varying(20) DEFAULT 'en_curso'::character varying NOT NULL,
+    error_codigo character varying(40),
+    citas jsonb DEFAULT '[]'::jsonb NOT NULL,
+    creado_por uuid,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT ia_revisiones_estado_check CHECK (((estado)::text = ANY ((ARRAY['en_curso'::character varying, 'completado'::character varying, 'fallido'::character varying])::text[]))),
+    CONSTRAINT ia_revisiones_origen_check CHECK ((((borrador_id IS NOT NULL) AND (documento_id IS NULL)) OR ((borrador_id IS NULL) AND (documento_id IS NOT NULL))))
 );
 
-ALTER TABLE ia_mensajes DROP CONSTRAINT IF EXISTS ia_mensajes_rol_check;
-ALTER TABLE ia_mensajes ADD CONSTRAINT ia_mensajes_rol_check CHECK (rol IN ('abogado', 'asistente', 'accion'));
-ALTER TABLE ia_mensajes DROP CONSTRAINT IF EXISTS ia_mensajes_estado_check;
-ALTER TABLE ia_mensajes ADD CONSTRAINT ia_mensajes_estado_check CHECK (estado IN ('listo', 'procesando', 'fallido'));
-ALTER TABLE ia_mensajes DROP CONSTRAINT IF EXISTS ia_mensajes_referencia_check;
-ALTER TABLE ia_mensajes ADD CONSTRAINT ia_mensajes_referencia_check
-    CHECK (referencia_tipo IS NULL OR referencia_tipo IN ('analisis', 'flujo', 'borrador', 'admision'));
 
-CREATE INDEX IF NOT EXISTS idx_ia_mensajes_conv ON ia_mensajes(conversacion_id, created_at);
--- Un mensaje en proceso por conversación (también lo comprueba el servicio con un candado).
-CREATE UNIQUE INDEX IF NOT EXISTS ux_ia_mensajes_procesando ON ia_mensajes(conversacion_id) WHERE estado = 'procesando';
+--
+-- Name: ia_tareas; Type: TABLE; Schema: public; Owner: -
+--
 
-ALTER TABLE ia_tareas ALTER COLUMN caso_id DROP NOT NULL;
-ALTER TABLE ia_tareas ADD COLUMN IF NOT EXISTS conversacion_id UUID REFERENCES ia_conversaciones(id) ON DELETE CASCADE;
-ALTER TABLE ia_tareas DROP CONSTRAINT IF EXISTS ia_tareas_caso_o_conversacion_check;
-ALTER TABLE ia_tareas ADD CONSTRAINT ia_tareas_caso_o_conversacion_check
-    CHECK (caso_id IS NOT NULL OR conversacion_id IS NOT NULL);
-CREATE INDEX IF NOT EXISTS idx_ia_tareas_conversacion ON ia_tareas(conversacion_id);
-
-ALTER TABLE citas ADD COLUMN IF NOT EXISTS caso_id UUID REFERENCES casos(id) ON DELETE SET NULL;
-CREATE INDEX IF NOT EXISTS idx_citas_caso ON citas(caso_id);
-
-ALTER TABLE anonimizaciones ADD COLUMN IF NOT EXISTS revision_automatica BOOLEAN NOT NULL DEFAULT FALSE;
--- caso_documentos.error_anonimizacion: nombre del error si la anonimización automática al subir falló (visible al abogado).
-ALTER TABLE caso_documentos ADD COLUMN IF NOT EXISTS error_anonimizacion VARCHAR(60);
-ALTER TABLE auditoria_documentos DROP CONSTRAINT IF EXISTS auditoria_documentos_accion_check;
-ALTER TABLE auditoria_documentos ADD CONSTRAINT auditoria_documentos_accion_check
-    CHECK (accion IN ('subir', 'ver_texto', 'descargar', 'eliminar', 'anonimizar', 'ajustar', 'revisar', 'ver_anonimizacion', 'revision_automatica'));
-
--- Acción `mover` en la auditoría de documentos (traspaso desde una admisión): ver migrations/013_auditoria_mover.sql
-ALTER TABLE auditoria_documentos DROP CONSTRAINT IF EXISTS auditoria_documentos_accion_check;
-ALTER TABLE auditoria_documentos ADD CONSTRAINT auditoria_documentos_accion_check
-    CHECK (accion IN ('subir', 'ver_texto', 'descargar', 'eliminar', 'anonimizar', 'ajustar', 'revisar', 'ver_anonimizacion', 'revision_automatica', 'mover'));
-
--- Revisión crítica, nuevos tipos de escrito y ficha del cliente (Fase 10): ver migrations/012_revision_y_ficha.sql
-CREATE TABLE IF NOT EXISTS ia_revisiones (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    caso_id UUID NOT NULL REFERENCES casos(id) ON DELETE CASCADE,
-    borrador_id UUID REFERENCES ia_borradores(id) ON DELETE CASCADE,
-    documento_id UUID REFERENCES caso_documentos(id) ON DELETE CASCADE,
-    tarea_id UUID REFERENCES ia_tareas(id) ON DELETE SET NULL,
-    estado VARCHAR(20) NOT NULL DEFAULT 'en_curso',
-    error_codigo VARCHAR(40),
-    citas JSONB NOT NULL DEFAULT '[]'::jsonb,
-    creado_por UUID REFERENCES usuarios(id) ON DELETE SET NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE public.ia_tareas (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    caso_id uuid,
+    agente character varying(40) NOT NULL,
+    documento_ids jsonb DEFAULT '[]'::jsonb NOT NULL,
+    estado character varying(20) DEFAULT 'en_cola'::character varying NOT NULL,
+    prompt_version character varying(20) NOT NULL,
+    resultado jsonb,
+    error_codigo character varying(40),
+    intentos integer DEFAULT 0 NOT NULL,
+    escenario character varying(20),
+    creado_por_usuario_id uuid,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    seudonimos_enviados text[] DEFAULT '{}'::text[] NOT NULL,
+    flujo_id uuid,
+    flujo_vuelta smallint,
+    contexto jsonb,
+    conversacion_id uuid,
+    CONSTRAINT ia_tareas_caso_o_conversacion_check CHECK (((caso_id IS NOT NULL) OR (conversacion_id IS NOT NULL))),
+    CONSTRAINT ia_tareas_estado_check CHECK (((estado)::text = ANY ((ARRAY['en_cola'::character varying, 'procesando'::character varying, 'completada'::character varying, 'fallida'::character varying])::text[])))
 );
 
-ALTER TABLE ia_revisiones DROP CONSTRAINT IF EXISTS ia_revisiones_estado_check;
-ALTER TABLE ia_revisiones ADD CONSTRAINT ia_revisiones_estado_check
-    CHECK (estado IN ('en_curso', 'completado', 'fallido'));
--- Una revisión es de un borrador o de un documento, nunca de los dos ni de ninguno.
-ALTER TABLE ia_revisiones DROP CONSTRAINT IF EXISTS ia_revisiones_origen_check;
-ALTER TABLE ia_revisiones ADD CONSTRAINT ia_revisiones_origen_check
-    CHECK ((borrador_id IS NOT NULL AND documento_id IS NULL) OR (borrador_id IS NULL AND documento_id IS NOT NULL));
 
-CREATE INDEX IF NOT EXISTS idx_ia_revisiones_caso ON ia_revisiones(caso_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_ia_revisiones_borrador ON ia_revisiones(borrador_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_ia_revisiones_documento ON ia_revisiones(documento_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_ia_revisiones_tarea ON ia_revisiones(tarea_id);
--- Una revisión en curso por borrador y por documento (también lo comprueba el servicio con un candado).
-CREATE UNIQUE INDEX IF NOT EXISTS ux_ia_revisiones_en_curso_borrador ON ia_revisiones(borrador_id)
-    WHERE estado = 'en_curso' AND borrador_id IS NOT NULL;
-CREATE UNIQUE INDEX IF NOT EXISTS ux_ia_revisiones_en_curso_documento ON ia_revisiones(documento_id)
-    WHERE estado = 'en_curso' AND documento_id IS NOT NULL;
+--
+-- Name: norma_articulos; Type: TABLE; Schema: public; Owner: -
+--
 
-ALTER TABLE ia_flujos ALTER COLUMN tipo_escrito TYPE VARCHAR(30);
-ALTER TABLE ia_flujos DROP CONSTRAINT IF EXISTS ia_flujos_tipo_check;
-ALTER TABLE ia_flujos ADD CONSTRAINT ia_flujos_tipo_check
-    CHECK (tipo_escrito IN ('demanda', 'contestacion', 'memorial', 'recurso', 'otro',
-                            'dictamen', 'informe_cliente', 'conciliacion', 'estrategia_probatoria'));
-
-ALTER TABLE clientes ADD COLUMN IF NOT EXISTS ci VARCHAR(20);
-ALTER TABLE clientes ADD COLUMN IF NOT EXISTS ci_extension VARCHAR(5);
-ALTER TABLE clientes ADD COLUMN IF NOT EXISTS direccion VARCHAR(255);
-ALTER TABLE clientes ADD COLUMN IF NOT EXISTS fecha_nacimiento DATE;
-ALTER TABLE clientes ADD COLUMN IF NOT EXISTS estado_civil VARCHAR(20);
-ALTER TABLE clientes ADD COLUMN IF NOT EXISTS ocupacion VARCHAR(100);
-ALTER TABLE clientes ADD COLUMN IF NOT EXISTS notas TEXT;
-ALTER TABLE clientes DROP CONSTRAINT IF EXISTS clientes_ci_extension_check;
-ALTER TABLE clientes ADD CONSTRAINT clientes_ci_extension_check
-    CHECK (ci_extension IS NULL OR ci_extension IN ('LP', 'CB', 'SC', 'OR', 'PT', 'CH', 'TJ', 'BE', 'PD'));
-ALTER TABLE clientes DROP CONSTRAINT IF EXISTS clientes_estado_civil_check;
-ALTER TABLE clientes ADD CONSTRAINT clientes_estado_civil_check
-    CHECK (estado_civil IS NULL OR estado_civil IN ('soltero', 'casado', 'divorciado', 'viudo', 'union_libre'));
-CREATE INDEX IF NOT EXISTS idx_clientes_ci ON clientes(ci) WHERE ci IS NOT NULL;
-
--- Control procesal (Fase 10C): ver migrations/014_control_procesal.sql
--- Etapas nuevas (lista en src/modules/casos/etapas.ts) y ámbito, fecha y etapa de cada actuación.
-UPDATE casos SET etapa_procesal = CASE etapa_procesal
-    WHEN 'demanda' THEN 'demanda_presentada'
-    WHEN 'prueba' THEN 'audiencia_complementaria'
-    WHEN 'alegatos' THEN 'audiencia_complementaria'
-    WHEN 'resolucion' THEN 'sentencia'
-    ELSE etapa_procesal END
-WHERE etapa_procesal IN ('demanda', 'prueba', 'alegatos', 'resolucion');
-ALTER TABLE caso_actuaciones ADD COLUMN IF NOT EXISTS ambito VARCHAR(20) NOT NULL DEFAULT 'despacho';
-ALTER TABLE caso_actuaciones DROP CONSTRAINT IF EXISTS caso_actuaciones_ambito_check;
-ALTER TABLE caso_actuaciones ADD CONSTRAINT caso_actuaciones_ambito_check CHECK (ambito IN ('juzgado', 'despacho'));
-ALTER TABLE caso_actuaciones ADD COLUMN IF NOT EXISTS fecha DATE;
-ALTER TABLE caso_actuaciones ADD COLUMN IF NOT EXISTS etapa VARCHAR(50);
--- Solo filas sin etapa (aún sin migrar): así una segunda ejecución no pisa cambios posteriores.
-UPDATE caso_actuaciones a SET etapa = c.etapa_procesal,
-    ambito = CASE WHEN a.tipo = 'cambio_estado' THEN 'juzgado' ELSE a.ambito END
-FROM casos c WHERE c.id = a.caso_id AND a.etapa IS NULL;
-
--- Etapa de origen de cada cambio de etapa: ver migrations/015_etapa_anterior.sql
-ALTER TABLE caso_actuaciones ADD COLUMN IF NOT EXISTS etapa_anterior VARCHAR(50);
-COMMENT ON COLUMN clientes.notas IS 'Notas internas: solo las ve el abogado responsable del cliente (y el admin).';
-
--- ia_mensajes: el chat también puede vincular una revisión crítica (tarjeta dentro de la conversación).
-ALTER TABLE ia_mensajes DROP CONSTRAINT IF EXISTS ia_mensajes_referencia_check;
-ALTER TABLE ia_mensajes ADD CONSTRAINT ia_mensajes_referencia_check
-    CHECK (referencia_tipo IS NULL OR referencia_tipo IN ('analisis', 'flujo', 'borrador', 'admision', 'revision'));
-
--- Bloqueos de horario del abogado: ver migrations/016_bloqueos.sql
-CREATE TABLE IF NOT EXISTS bloqueos_horario (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    abogado_id UUID NOT NULL REFERENCES abogados(id) ON DELETE CASCADE,
-    fecha_inicio DATE NOT NULL,
-    fecha_fin DATE NOT NULL,
-    hora_inicio TIME,
-    hora_fin TIME,
-    motivo VARCHAR(120),
-    creado_por_usuario_id UUID,
-    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
-    CONSTRAINT bloqueos_horario_fechas_check CHECK (fecha_fin >= fecha_inicio),
-    CONSTRAINT bloqueos_horario_horas_check CHECK (
-        (hora_inicio IS NULL AND hora_fin IS NULL)
-        OR (hora_inicio IS NOT NULL AND hora_fin IS NOT NULL AND hora_fin > hora_inicio)
-    )
-);
-CREATE INDEX IF NOT EXISTS idx_bloqueos_horario_abogado_fechas
-    ON bloqueos_horario (abogado_id, fecha_inicio, fecha_fin);
-
--- Simplificación del modelo: ver migrations/017_simplificar_campos.sql
--- Columnas SIN USO (no se borran; se podrán eliminar más adelante): citas.tipo_caso_id, citas.oficina_id, citas.urgencia,
--- casos.tipo_caso_id, casos.prioridad, clientes.plataforma, clientes.user_id_plataforma.
-ALTER TABLE citas ALTER COLUMN tipo_caso_id DROP NOT NULL;
-ALTER TABLE citas ALTER COLUMN oficina_id DROP NOT NULL;
-ALTER TABLE citas ALTER COLUMN urgencia DROP DEFAULT;
-ALTER TABLE casos ALTER COLUMN prioridad DROP NOT NULL;
-ALTER TABLE casos ALTER COLUMN prioridad DROP DEFAULT;
-COMMENT ON COLUMN citas.tipo_caso_id IS 'SIN USO desde 017: se podrá eliminar.';
-COMMENT ON COLUMN citas.oficina_id IS 'SIN USO desde 017: se podrá eliminar.';
-COMMENT ON COLUMN citas.urgencia IS 'SIN USO desde 017: se podrá eliminar.';
-COMMENT ON COLUMN casos.tipo_caso_id IS 'SIN USO desde 017: se podrá eliminar.';
-COMMENT ON COLUMN casos.prioridad IS 'SIN USO desde 017: se podrá eliminar.';
-COMMENT ON COLUMN clientes.plataforma IS 'SIN USO desde 017: se podrá eliminar.';
-COMMENT ON COLUMN clientes.user_id_plataforma IS 'SIN USO desde 017: se podrá eliminar.';
-
-CREATE TABLE IF NOT EXISTS normas (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    nombre VARCHAR(200) NOT NULL UNIQUE,
-    numero VARCHAR(50),
-    fecha DATE,
-    vigente BOOLEAN NOT NULL DEFAULT TRUE,
-    fuente_oficial TEXT,
-    -- TRUE solo en normas inventadas para pruebas: nunca se cita como ley real.
-    ficticia BOOLEAN NOT NULL DEFAULT FALSE,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+CREATE TABLE public.norma_articulos (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    norma_id uuid NOT NULL,
+    numero_articulo character varying(20) NOT NULL,
+    epigrafe character varying(300),
+    texto text NOT NULL,
+    vigente boolean DEFAULT true NOT NULL,
+    busqueda tsvector GENERATED ALWAYS AS (to_tsvector('spanish'::regconfig, (((COALESCE(epigrafe, ''::character varying))::text || ' '::text) || texto))) STORED,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
-CREATE TABLE IF NOT EXISTS norma_articulos (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
-    norma_id UUID NOT NULL REFERENCES normas(id) ON DELETE CASCADE,
-    numero_articulo VARCHAR(20) NOT NULL,
-    epigrafe VARCHAR(300),
-    texto TEXT NOT NULL,
-    vigente BOOLEAN NOT NULL DEFAULT TRUE,
-    busqueda TSVECTOR GENERATED ALWAYS AS (
-        to_tsvector('spanish', coalesce(epigrafe, '') || ' ' || texto)
-    ) STORED,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT norma_articulos_unico UNIQUE (norma_id, numero_articulo)
+
+--
+-- Name: normas; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.normas (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    nombre character varying(200) NOT NULL,
+    numero character varying(50),
+    fecha date,
+    vigente boolean DEFAULT true NOT NULL,
+    fuente_oficial text,
+    ficticia boolean DEFAULT false NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
 );
 
-CREATE INDEX IF NOT EXISTS idx_norma_articulos_busqueda ON norma_articulos USING GIN (busqueda);
 
--- ============================================
--- ÍNDICES PARA MEJORAR RENDIMIENTO
--- ============================================
+--
+-- Name: notificaciones; Type: TABLE; Schema: public; Owner: -
+--
 
-CREATE INDEX idx_citas_fecha ON citas(fecha);
-CREATE INDEX idx_citas_estado ON citas(estado);
-CREATE INDEX idx_citas_abogado_id ON citas(abogado_id);
-CREATE INDEX idx_citas_cliente_id ON citas(cliente_id);
-CREATE INDEX idx_citas_origen ON citas(origen);
-CREATE INDEX idx_tipos_caso_area_derecho_id ON tipos_caso(area_derecho_id);
-CREATE INDEX idx_abogados_oficina_id ON abogados(oficina_id);
-CREATE INDEX idx_notificaciones_cita_id ON notificaciones(cita_id);
+CREATE TABLE public.notificaciones (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    tipo character varying(50) NOT NULL,
+    destinatario_tipo character varying(20) NOT NULL,
+    destinatario_id uuid NOT NULL,
+    cita_id uuid,
+    plataforma character varying(20) NOT NULL,
+    mensaje text NOT NULL,
+    estado character varying(20) DEFAULT 'pendiente'::character varying,
+    error_mensaje text,
+    enviado_at timestamp without time zone,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP
+);
 
--- ============================================
+
+--
+-- Name: TABLE notificaciones; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.notificaciones IS 'SIN USO desde 018 (la entidad y el módulo se eliminaron): se podrá eliminar.';
+
+
+--
+-- Name: oficinas; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.oficinas (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    nombre character varying(100) NOT NULL,
+    direccion text,
+    telefono character varying(20),
+    activo boolean DEFAULT true,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP
+);
+
+
+--
+-- Name: schema_migrations; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.schema_migrations (
+    nombre character varying(255) NOT NULL,
+    aplicada_en timestamp without time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: tipos_caso; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.tipos_caso (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    area_derecho_id uuid NOT NULL,
+    nombre character varying(100) NOT NULL,
+    descripcion text,
+    activo boolean DEFAULT true,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP
+);
+
+
+--
+-- Name: tipos_cita; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.tipos_cita (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    nombre character varying(100) NOT NULL,
+    descripcion text,
+    duracion_estimada_minutos integer,
+    activo boolean DEFAULT true,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP
+);
+
+
+--
+-- Name: usuarios; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.usuarios (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    nombre_completo character varying(255) NOT NULL,
+    email character varying(255) NOT NULL,
+    password character varying(255) NOT NULL,
+    rol character varying(20) DEFAULT 'abogado'::character varying,
+    activo boolean DEFAULT true,
+    ultimo_acceso timestamp without time zone,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
+    reset_password_token character varying(255),
+    reset_password_expires timestamp without time zone,
+    token_version integer DEFAULT 0 NOT NULL,
+    CONSTRAINT usuarios_rol_check CHECK (((rol)::text = ANY ((ARRAY['admin'::character varying, 'abogado'::character varying])::text[])))
+);
+
+
+--
+-- Name: TABLE usuarios; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON TABLE public.usuarios IS 'Usuarios del panel administrativo (NO incluye abogados)';
+
+
+--
+-- Name: COLUMN usuarios.token_version; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.usuarios.token_version IS 'Versión de sesión: va dentro del JWT; subirla invalida los tokens anteriores.';
+
+
+--
+-- Name: abogados abogados_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.abogados
+    ADD CONSTRAINT abogados_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: abogados abogados_usuario_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.abogados
+    ADD CONSTRAINT abogados_usuario_id_key UNIQUE (usuario_id);
+
+
+--
+-- Name: anonimizaciones anonimizaciones_documento_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.anonimizaciones
+    ADD CONSTRAINT anonimizaciones_documento_id_key UNIQUE (documento_id);
+
+
+--
+-- Name: anonimizaciones anonimizaciones_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.anonimizaciones
+    ADD CONSTRAINT anonimizaciones_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: areas_derecho areas_derecho_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.areas_derecho
+    ADD CONSTRAINT areas_derecho_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: auditoria_documentos auditoria_documentos_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auditoria_documentos
+    ADD CONSTRAINT auditoria_documentos_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: bloqueos_horario bloqueos_horario_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bloqueos_horario
+    ADD CONSTRAINT bloqueos_horario_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: caso_actuaciones caso_actuaciones_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.caso_actuaciones
+    ADD CONSTRAINT caso_actuaciones_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: caso_documentos caso_documentos_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.caso_documentos
+    ADD CONSTRAINT caso_documentos_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: caso_seudonimos caso_seudonimos_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.caso_seudonimos
+    ADD CONSTRAINT caso_seudonimos_pkey PRIMARY KEY (caso_id);
+
+
+--
+-- Name: casos casos_codigo_caso_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.casos
+    ADD CONSTRAINT casos_codigo_caso_key UNIQUE (codigo_caso);
+
+
+--
+-- Name: casos casos_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.casos
+    ADD CONSTRAINT casos_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: citas citas_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.citas
+    ADD CONSTRAINT citas_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: clientes clientes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.clientes
+    ADD CONSTRAINT clientes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ia_analisis ia_analisis_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_analisis
+    ADD CONSTRAINT ia_analisis_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ia_auditoria ia_auditoria_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_auditoria
+    ADD CONSTRAINT ia_auditoria_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ia_borradores ia_borradores_flujo_id_version_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_borradores
+    ADD CONSTRAINT ia_borradores_flujo_id_version_key UNIQUE (flujo_id, version);
+
+
+--
+-- Name: ia_borradores ia_borradores_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_borradores
+    ADD CONSTRAINT ia_borradores_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ia_conversaciones ia_conversaciones_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_conversaciones
+    ADD CONSTRAINT ia_conversaciones_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ia_flujos ia_flujos_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_flujos
+    ADD CONSTRAINT ia_flujos_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ia_mensajes ia_mensajes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_mensajes
+    ADD CONSTRAINT ia_mensajes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ia_revisiones ia_revisiones_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_revisiones
+    ADD CONSTRAINT ia_revisiones_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: ia_tareas ia_tareas_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_tareas
+    ADD CONSTRAINT ia_tareas_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: norma_articulos norma_articulos_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.norma_articulos
+    ADD CONSTRAINT norma_articulos_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: norma_articulos norma_articulos_unico; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.norma_articulos
+    ADD CONSTRAINT norma_articulos_unico UNIQUE (norma_id, numero_articulo);
+
+
+--
+-- Name: normas normas_nombre_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.normas
+    ADD CONSTRAINT normas_nombre_key UNIQUE (nombre);
+
+
+--
+-- Name: normas normas_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.normas
+    ADD CONSTRAINT normas_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: notificaciones notificaciones_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notificaciones
+    ADD CONSTRAINT notificaciones_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: oficinas oficinas_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.oficinas
+    ADD CONSTRAINT oficinas_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.schema_migrations
+    ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (nombre);
+
+
+--
+-- Name: tipos_caso tipos_caso_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tipos_caso
+    ADD CONSTRAINT tipos_caso_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: tipos_cita tipos_cita_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tipos_cita
+    ADD CONSTRAINT tipos_cita_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: usuarios usuarios_email_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.usuarios
+    ADD CONSTRAINT usuarios_email_key UNIQUE (email);
+
+
+--
+-- Name: usuarios usuarios_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.usuarios
+    ADD CONSTRAINT usuarios_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: idx_abogados_oficina_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_abogados_oficina_id ON public.abogados USING btree (oficina_id);
+
+
+--
+-- Name: idx_auditoria_documentos_caso; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_auditoria_documentos_caso ON public.auditoria_documentos USING btree (caso_id);
+
+
+--
+-- Name: idx_auditoria_documentos_documento; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_auditoria_documentos_documento ON public.auditoria_documentos USING btree (documento_id);
+
+
+--
+-- Name: idx_bloqueos_horario_abogado_fechas; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_bloqueos_horario_abogado_fechas ON public.bloqueos_horario USING btree (abogado_id, fecha_inicio, fecha_fin);
+
+
+--
+-- Name: idx_caso_actuaciones_caso; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_caso_actuaciones_caso ON public.caso_actuaciones USING btree (caso_id);
+
+
+--
+-- Name: idx_caso_documentos_caso; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_caso_documentos_caso ON public.caso_documentos USING btree (caso_id);
+
+
+--
+-- Name: idx_casos_abogado; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_casos_abogado ON public.casos USING btree (abogado_id);
+
+
+--
+-- Name: idx_casos_cliente; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_casos_cliente ON public.casos USING btree (cliente_id);
+
+
+--
+-- Name: idx_casos_estado; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_casos_estado ON public.casos USING btree (estado);
+
+
+--
+-- Name: idx_citas_abogado_fecha; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_citas_abogado_fecha ON public.citas USING btree (abogado_id, fecha);
+
+
+--
+-- Name: idx_citas_abogado_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_citas_abogado_id ON public.citas USING btree (abogado_id);
+
+
+--
+-- Name: idx_citas_caso; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_citas_caso ON public.citas USING btree (caso_id);
+
+
+--
+-- Name: idx_citas_cliente_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_citas_cliente_id ON public.citas USING btree (cliente_id);
+
+
+--
+-- Name: idx_citas_estado; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_citas_estado ON public.citas USING btree (estado);
+
+
+--
+-- Name: idx_citas_fecha; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_citas_fecha ON public.citas USING btree (fecha);
+
+
+--
+-- Name: idx_citas_origen; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_citas_origen ON public.citas USING btree (origen);
+
+
+--
+-- Name: idx_clientes_abogado; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_clientes_abogado ON public.clientes USING btree (abogado_id);
+
+
+--
+-- Name: idx_clientes_ci; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_clientes_ci ON public.clientes USING btree (ci) WHERE (ci IS NOT NULL);
+
+
+--
+-- Name: idx_ia_analisis_caso; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_analisis_caso ON public.ia_analisis USING btree (caso_id, created_at DESC);
+
+
+--
+-- Name: idx_ia_analisis_documento; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_analisis_documento ON public.ia_analisis USING btree (documento_id, created_at DESC);
+
+
+--
+-- Name: idx_ia_analisis_tarea; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_analisis_tarea ON public.ia_analisis USING btree (tarea_id);
+
+
+--
+-- Name: idx_ia_auditoria_caso; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_auditoria_caso ON public.ia_auditoria USING btree (caso_id);
+
+
+--
+-- Name: idx_ia_auditoria_fecha; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_auditoria_fecha ON public.ia_auditoria USING btree (fecha);
+
+
+--
+-- Name: idx_ia_auditoria_tarea; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_auditoria_tarea ON public.ia_auditoria USING btree (tarea_id);
+
+
+--
+-- Name: idx_ia_auditoria_usuario_fecha; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_auditoria_usuario_fecha ON public.ia_auditoria USING btree (usuario_id, fecha);
+
+
+--
+-- Name: idx_ia_borradores_caso; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_borradores_caso ON public.ia_borradores USING btree (caso_id, created_at DESC);
+
+
+--
+-- Name: idx_ia_conv_abogado; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_conv_abogado ON public.ia_conversaciones USING btree (abogado_id, updated_at DESC);
+
+
+--
+-- Name: idx_ia_conv_caso; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_conv_caso ON public.ia_conversaciones USING btree (caso_id);
+
+
+--
+-- Name: idx_ia_flujos_caso; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_flujos_caso ON public.ia_flujos USING btree (caso_id, created_at DESC);
+
+
+--
+-- Name: idx_ia_flujos_tarea; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_flujos_tarea ON public.ia_flujos USING btree (tarea_actual_id);
+
+
+--
+-- Name: idx_ia_flujos_usuario_estado; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_flujos_usuario_estado ON public.ia_flujos USING btree (creado_por_usuario_id, estado);
+
+
+--
+-- Name: idx_ia_mensajes_conv; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_mensajes_conv ON public.ia_mensajes USING btree (conversacion_id, created_at);
+
+
+--
+-- Name: idx_ia_revisiones_borrador; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_revisiones_borrador ON public.ia_revisiones USING btree (borrador_id, created_at DESC);
+
+
+--
+-- Name: idx_ia_revisiones_caso; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_revisiones_caso ON public.ia_revisiones USING btree (caso_id, created_at DESC);
+
+
+--
+-- Name: idx_ia_revisiones_documento; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_revisiones_documento ON public.ia_revisiones USING btree (documento_id, created_at DESC);
+
+
+--
+-- Name: idx_ia_revisiones_tarea; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_revisiones_tarea ON public.ia_revisiones USING btree (tarea_id);
+
+
+--
+-- Name: idx_ia_tareas_caso; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_tareas_caso ON public.ia_tareas USING btree (caso_id, created_at DESC);
+
+
+--
+-- Name: idx_ia_tareas_cola; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_tareas_cola ON public.ia_tareas USING btree (estado, created_at);
+
+
+--
+-- Name: idx_ia_tareas_conversacion; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_tareas_conversacion ON public.ia_tareas USING btree (conversacion_id);
+
+
+--
+-- Name: idx_ia_tareas_usuario_estado; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_ia_tareas_usuario_estado ON public.ia_tareas USING btree (creado_por_usuario_id, estado);
+
+
+--
+-- Name: idx_norma_articulos_busqueda; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_norma_articulos_busqueda ON public.norma_articulos USING gin (busqueda);
+
+
+--
+-- Name: idx_notificaciones_cita_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_notificaciones_cita_id ON public.notificaciones USING btree (cita_id);
+
+
+--
+-- Name: idx_tipos_caso_area_derecho_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_tipos_caso_area_derecho_id ON public.tipos_caso USING btree (area_derecho_id);
+
+
+--
+-- Name: uq_caso_documentos_caso_hash; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX uq_caso_documentos_caso_hash ON public.caso_documentos USING btree (caso_id, hash_sha256);
+
+
+--
+-- Name: ux_ia_analisis_en_curso_documento; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX ux_ia_analisis_en_curso_documento ON public.ia_analisis USING btree (documento_id) WHERE ((estado)::text = 'en_curso'::text);
+
+
+--
+-- Name: ux_ia_analisis_flujo; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX ux_ia_analisis_flujo ON public.ia_analisis USING btree (flujo_id) WHERE (flujo_id IS NOT NULL);
+
+
+--
+-- Name: ux_ia_auditoria_ver_resultado; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX ux_ia_auditoria_ver_resultado ON public.ia_auditoria USING btree (tarea_id, usuario_id) WHERE ((resultado)::text = 'ver_resultado_ia'::text);
+
+
+--
+-- Name: ux_ia_borradores_aprobado_flujo; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX ux_ia_borradores_aprobado_flujo ON public.ia_borradores USING btree (flujo_id) WHERE ((estado)::text = 'aprobado'::text);
+
+
+--
+-- Name: ux_ia_flujos_en_curso_caso; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX ux_ia_flujos_en_curso_caso ON public.ia_flujos USING btree (caso_id) WHERE ((estado)::text = 'en_curso'::text);
+
+
+--
+-- Name: ux_ia_mensajes_procesando; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX ux_ia_mensajes_procesando ON public.ia_mensajes USING btree (conversacion_id) WHERE ((estado)::text = 'procesando'::text);
+
+
+--
+-- Name: ux_ia_revisiones_en_curso_borrador; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX ux_ia_revisiones_en_curso_borrador ON public.ia_revisiones USING btree (borrador_id) WHERE (((estado)::text = 'en_curso'::text) AND (borrador_id IS NOT NULL));
+
+
+--
+-- Name: ux_ia_revisiones_en_curso_documento; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX ux_ia_revisiones_en_curso_documento ON public.ia_revisiones USING btree (documento_id) WHERE (((estado)::text = 'en_curso'::text) AND (documento_id IS NOT NULL));
+
+
+--
+-- Name: ux_ia_tareas_flujo_paso; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX ux_ia_tareas_flujo_paso ON public.ia_tareas USING btree (flujo_id, agente, flujo_vuelta) WHERE (flujo_id IS NOT NULL);
+
+
+--
+-- Name: abogados abogados_oficina_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.abogados
+    ADD CONSTRAINT abogados_oficina_id_fkey FOREIGN KEY (oficina_id) REFERENCES public.oficinas(id) ON DELETE SET NULL;
+
+
+--
+-- Name: abogados abogados_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.abogados
+    ADD CONSTRAINT abogados_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: anonimizaciones anonimizaciones_documento_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.anonimizaciones
+    ADD CONSTRAINT anonimizaciones_documento_id_fkey FOREIGN KEY (documento_id) REFERENCES public.caso_documentos(id) ON DELETE CASCADE;
+
+
+--
+-- Name: anonimizaciones anonimizaciones_revisado_por_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.anonimizaciones
+    ADD CONSTRAINT anonimizaciones_revisado_por_usuario_id_fkey FOREIGN KEY (revisado_por_usuario_id) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: auditoria_documentos auditoria_documentos_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.auditoria_documentos
+    ADD CONSTRAINT auditoria_documentos_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: bloqueos_horario bloqueos_horario_abogado_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.bloqueos_horario
+    ADD CONSTRAINT bloqueos_horario_abogado_id_fkey FOREIGN KEY (abogado_id) REFERENCES public.abogados(id) ON DELETE CASCADE;
+
+
+--
+-- Name: caso_actuaciones caso_actuaciones_caso_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.caso_actuaciones
+    ADD CONSTRAINT caso_actuaciones_caso_id_fkey FOREIGN KEY (caso_id) REFERENCES public.casos(id) ON DELETE CASCADE;
+
+
+--
+-- Name: caso_actuaciones caso_actuaciones_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.caso_actuaciones
+    ADD CONSTRAINT caso_actuaciones_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: caso_documentos caso_documentos_caso_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.caso_documentos
+    ADD CONSTRAINT caso_documentos_caso_id_fkey FOREIGN KEY (caso_id) REFERENCES public.casos(id) ON DELETE CASCADE;
+
+
+--
+-- Name: caso_documentos caso_documentos_creado_por_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.caso_documentos
+    ADD CONSTRAINT caso_documentos_creado_por_usuario_id_fkey FOREIGN KEY (creado_por_usuario_id) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: caso_seudonimos caso_seudonimos_caso_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.caso_seudonimos
+    ADD CONSTRAINT caso_seudonimos_caso_id_fkey FOREIGN KEY (caso_id) REFERENCES public.casos(id) ON DELETE CASCADE;
+
+
+--
+-- Name: casos casos_abogado_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.casos
+    ADD CONSTRAINT casos_abogado_id_fkey FOREIGN KEY (abogado_id) REFERENCES public.abogados(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: casos casos_area_derecho_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.casos
+    ADD CONSTRAINT casos_area_derecho_id_fkey FOREIGN KEY (area_derecho_id) REFERENCES public.areas_derecho(id) ON DELETE SET NULL;
+
+
+--
+-- Name: casos casos_cita_origen_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.casos
+    ADD CONSTRAINT casos_cita_origen_id_fkey FOREIGN KEY (cita_origen_id) REFERENCES public.citas(id) ON DELETE SET NULL;
+
+
+--
+-- Name: casos casos_cliente_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.casos
+    ADD CONSTRAINT casos_cliente_id_fkey FOREIGN KEY (cliente_id) REFERENCES public.clientes(id) ON DELETE CASCADE;
+
+
+--
+-- Name: casos casos_creado_por_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.casos
+    ADD CONSTRAINT casos_creado_por_usuario_id_fkey FOREIGN KEY (creado_por_usuario_id) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: casos casos_tipo_caso_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.casos
+    ADD CONSTRAINT casos_tipo_caso_id_fkey FOREIGN KEY (tipo_caso_id) REFERENCES public.tipos_caso(id) ON DELETE SET NULL;
+
+
+--
+-- Name: citas citas_abogado_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.citas
+    ADD CONSTRAINT citas_abogado_id_fkey FOREIGN KEY (abogado_id) REFERENCES public.abogados(id) ON DELETE CASCADE;
+
+
+--
+-- Name: citas citas_area_derecho_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.citas
+    ADD CONSTRAINT citas_area_derecho_id_fkey FOREIGN KEY (area_derecho_id) REFERENCES public.areas_derecho(id) ON DELETE CASCADE;
+
+
+--
+-- Name: citas citas_cancelada_por_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.citas
+    ADD CONSTRAINT citas_cancelada_por_usuario_id_fkey FOREIGN KEY (cancelada_por_usuario_id) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: citas citas_caso_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.citas
+    ADD CONSTRAINT citas_caso_id_fkey FOREIGN KEY (caso_id) REFERENCES public.casos(id) ON DELETE SET NULL;
+
+
+--
+-- Name: citas citas_cliente_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.citas
+    ADD CONSTRAINT citas_cliente_id_fkey FOREIGN KEY (cliente_id) REFERENCES public.clientes(id) ON DELETE CASCADE;
+
+
+--
+-- Name: citas citas_creado_por_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.citas
+    ADD CONSTRAINT citas_creado_por_usuario_id_fkey FOREIGN KEY (creado_por_usuario_id) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: citas citas_oficina_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.citas
+    ADD CONSTRAINT citas_oficina_id_fkey FOREIGN KEY (oficina_id) REFERENCES public.oficinas(id) ON DELETE CASCADE;
+
+
+--
+-- Name: citas citas_tipo_caso_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.citas
+    ADD CONSTRAINT citas_tipo_caso_id_fkey FOREIGN KEY (tipo_caso_id) REFERENCES public.tipos_caso(id) ON DELETE CASCADE;
+
+
+--
+-- Name: citas citas_tipo_cita_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.citas
+    ADD CONSTRAINT citas_tipo_cita_id_fkey FOREIGN KEY (tipo_cita_id) REFERENCES public.tipos_cita(id) ON DELETE CASCADE;
+
+
+--
+-- Name: clientes clientes_abogado_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.clientes
+    ADD CONSTRAINT clientes_abogado_id_fkey FOREIGN KEY (abogado_id) REFERENCES public.abogados(id) ON DELETE SET NULL;
+
+
+--
+-- Name: ia_analisis ia_analisis_caso_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_analisis
+    ADD CONSTRAINT ia_analisis_caso_id_fkey FOREIGN KEY (caso_id) REFERENCES public.casos(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ia_analisis ia_analisis_creado_por_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_analisis
+    ADD CONSTRAINT ia_analisis_creado_por_fkey FOREIGN KEY (creado_por) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: ia_analisis ia_analisis_documento_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_analisis
+    ADD CONSTRAINT ia_analisis_documento_id_fkey FOREIGN KEY (documento_id) REFERENCES public.caso_documentos(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ia_analisis ia_analisis_flujo_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_analisis
+    ADD CONSTRAINT ia_analisis_flujo_id_fkey FOREIGN KEY (flujo_id) REFERENCES public.ia_flujos(id) ON DELETE SET NULL;
+
+
+--
+-- Name: ia_analisis ia_analisis_tarea_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_analisis
+    ADD CONSTRAINT ia_analisis_tarea_id_fkey FOREIGN KEY (tarea_id) REFERENCES public.ia_tareas(id) ON DELETE SET NULL;
+
+
+--
+-- Name: ia_auditoria ia_auditoria_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_auditoria
+    ADD CONSTRAINT ia_auditoria_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: ia_borradores ia_borradores_aprobado_por_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_borradores
+    ADD CONSTRAINT ia_borradores_aprobado_por_fkey FOREIGN KEY (aprobado_por) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: ia_borradores ia_borradores_caso_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_borradores
+    ADD CONSTRAINT ia_borradores_caso_id_fkey FOREIGN KEY (caso_id) REFERENCES public.casos(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ia_borradores ia_borradores_creado_por_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_borradores
+    ADD CONSTRAINT ia_borradores_creado_por_fkey FOREIGN KEY (creado_por) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: ia_borradores ia_borradores_flujo_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_borradores
+    ADD CONSTRAINT ia_borradores_flujo_id_fkey FOREIGN KEY (flujo_id) REFERENCES public.ia_flujos(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ia_conversaciones ia_conversaciones_abogado_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_conversaciones
+    ADD CONSTRAINT ia_conversaciones_abogado_id_fkey FOREIGN KEY (abogado_id) REFERENCES public.abogados(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ia_conversaciones ia_conversaciones_caso_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_conversaciones
+    ADD CONSTRAINT ia_conversaciones_caso_id_fkey FOREIGN KEY (caso_id) REFERENCES public.casos(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ia_conversaciones ia_conversaciones_creado_por_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_conversaciones
+    ADD CONSTRAINT ia_conversaciones_creado_por_usuario_id_fkey FOREIGN KEY (creado_por_usuario_id) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: ia_flujos ia_flujos_caso_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_flujos
+    ADD CONSTRAINT ia_flujos_caso_id_fkey FOREIGN KEY (caso_id) REFERENCES public.casos(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ia_flujos ia_flujos_creado_por_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_flujos
+    ADD CONSTRAINT ia_flujos_creado_por_usuario_id_fkey FOREIGN KEY (creado_por_usuario_id) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: ia_mensajes ia_mensajes_conversacion_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_mensajes
+    ADD CONSTRAINT ia_mensajes_conversacion_id_fkey FOREIGN KEY (conversacion_id) REFERENCES public.ia_conversaciones(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ia_mensajes ia_mensajes_tarea_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_mensajes
+    ADD CONSTRAINT ia_mensajes_tarea_id_fkey FOREIGN KEY (tarea_id) REFERENCES public.ia_tareas(id) ON DELETE SET NULL;
+
+
+--
+-- Name: ia_revisiones ia_revisiones_borrador_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_revisiones
+    ADD CONSTRAINT ia_revisiones_borrador_id_fkey FOREIGN KEY (borrador_id) REFERENCES public.ia_borradores(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ia_revisiones ia_revisiones_caso_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_revisiones
+    ADD CONSTRAINT ia_revisiones_caso_id_fkey FOREIGN KEY (caso_id) REFERENCES public.casos(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ia_revisiones ia_revisiones_creado_por_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_revisiones
+    ADD CONSTRAINT ia_revisiones_creado_por_fkey FOREIGN KEY (creado_por) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: ia_revisiones ia_revisiones_documento_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_revisiones
+    ADD CONSTRAINT ia_revisiones_documento_id_fkey FOREIGN KEY (documento_id) REFERENCES public.caso_documentos(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ia_revisiones ia_revisiones_tarea_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_revisiones
+    ADD CONSTRAINT ia_revisiones_tarea_id_fkey FOREIGN KEY (tarea_id) REFERENCES public.ia_tareas(id) ON DELETE SET NULL;
+
+
+--
+-- Name: ia_tareas ia_tareas_caso_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_tareas
+    ADD CONSTRAINT ia_tareas_caso_id_fkey FOREIGN KEY (caso_id) REFERENCES public.casos(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ia_tareas ia_tareas_conversacion_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_tareas
+    ADD CONSTRAINT ia_tareas_conversacion_id_fkey FOREIGN KEY (conversacion_id) REFERENCES public.ia_conversaciones(id) ON DELETE CASCADE;
+
+
+--
+-- Name: ia_tareas ia_tareas_creado_por_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_tareas
+    ADD CONSTRAINT ia_tareas_creado_por_usuario_id_fkey FOREIGN KEY (creado_por_usuario_id) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: ia_tareas ia_tareas_flujo_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.ia_tareas
+    ADD CONSTRAINT ia_tareas_flujo_id_fkey FOREIGN KEY (flujo_id) REFERENCES public.ia_flujos(id) ON DELETE CASCADE;
+
+
+--
+-- Name: norma_articulos norma_articulos_norma_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.norma_articulos
+    ADD CONSTRAINT norma_articulos_norma_id_fkey FOREIGN KEY (norma_id) REFERENCES public.normas(id) ON DELETE CASCADE;
+
+
+--
+-- Name: notificaciones notificaciones_cita_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.notificaciones
+    ADD CONSTRAINT notificaciones_cita_id_fkey FOREIGN KEY (cita_id) REFERENCES public.citas(id) ON DELETE CASCADE;
+
+
+--
+-- Name: tipos_caso tipos_caso_area_derecho_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.tipos_caso
+    ADD CONSTRAINT tipos_caso_area_derecho_id_fkey FOREIGN KEY (area_derecho_id) REFERENCES public.areas_derecho(id) ON DELETE CASCADE;
+
+
+--
+-- PostgreSQL database dump complete
+--
+
+
+
+
+-- ============================================================================
 -- DATOS INICIALES
--- ============================================
+-- ============================================================================
+SET search_path TO public;
 
--- Usuario Admin por defecto
--- Password: admin123 (hasheado con bcrypt)
-INSERT INTO usuarios (nombre_completo, email, password, rol, activo) VALUES
-('Administrador', 'admin@bufete.com', '$2b$10$EIXYGJx5IvDzqvQvP/Z3M.xH0qKx7FRo6t5qN8kfGP4Xq6YZX8jXW', 'admin', TRUE);
+-- Administrador inicial. La contraseña NO es utilizable ('!' no es un hash bcrypt): el login falla hasta que
+-- `node scripts/seed-dev.js` le asigne ADMIN_PASSWORD_INICIAL (o una aleatoria). Mínimo de 10 caracteres.
+INSERT INTO usuarios (nombre_completo, email, password, rol, activo)
+VALUES ('Administrador', 'admin@bufete.com', '!sin-contrasena', 'admin', TRUE);
 
--- Oficinas
-INSERT INTO oficinas (nombre, direccion, telefono, activo) VALUES
-('Oficina Principal', 'Av. Principal #123, La Paz', '2-2123456', TRUE),
-('Sucursal El Alto', 'Calle 16 de Julio #456, El Alto', '2-2987654', TRUE),
-('Sucursal Zona Sur', 'Av. Montenegro #789, La Paz', '2-2456789', TRUE);
+-- Catálogos
+INSERT INTO public.areas_derecho (id, nombre, descripcion, color, activo, created_at, updated_at) VALUES ('d81b1329-9c5c-4a17-bfa1-9c9084bbc419', 'Derecho Familiar', 'Divorcios, custodia, pensiones alimenticias', '#FF6B6B', true, '2026-10-29 02:07:55.994221', '2026-10-29 02:07:55.994221');
+INSERT INTO public.areas_derecho (id, nombre, descripcion, color, activo, created_at, updated_at) VALUES ('c96ae4ae-652d-4b75-83d1-f14dd4287aed', 'Derecho Civil', 'Contratos, propiedad, arrendamientos', '#4ECDC4', true, '2026-10-29 02:07:55.994221', '2026-10-29 02:07:55.994221');
+INSERT INTO public.areas_derecho (id, nombre, descripcion, color, activo, created_at, updated_at) VALUES ('8ceccb33-da14-4fce-8491-5cbc7ca21ed0', 'Derecho Penal', 'Denuncias, defensa penal, querellas', '#FFE66D', true, '2026-10-29 02:07:55.994221', '2026-10-29 02:07:55.994221');
+INSERT INTO public.areas_derecho (id, nombre, descripcion, color, activo, created_at, updated_at) VALUES ('e9ff88f0-3ba0-400e-b0b6-5de5b65ef390', 'Derecho Laboral', 'Despidos, liquidaciones, demandas laborales', '#95E1D3', true, '2026-10-29 02:07:55.994221', '2026-10-29 02:07:55.994221');
+INSERT INTO public.oficinas (id, nombre, direccion, telefono, activo, created_at, updated_at) VALUES ('a440251a-3297-4fce-af86-f7af70338b6a', 'Oficina Principal', 'Av. Principal #123, La Paz', '2-2123456', true, '2026-10-29 02:07:55.99083', '2026-10-29 02:07:55.99083');
+INSERT INTO public.oficinas (id, nombre, direccion, telefono, activo, created_at, updated_at) VALUES ('34e8c5ad-2242-48b5-b098-316cc52dab5d', 'Sucursal El Alto', 'Calle 16 de Julio #456, El Alto', '2-2987654', true, '2026-10-29 02:07:55.99083', '2026-10-29 02:07:55.99083');
+INSERT INTO public.oficinas (id, nombre, direccion, telefono, activo, created_at, updated_at) VALUES ('c478b149-2ff2-4732-9ea4-f5547b23232c', 'Sucursal Zona Sur', 'Av. Montenegro #789, La Paz', '2-2456789', true, '2026-10-29 02:07:55.99083', '2026-10-29 02:07:55.99083');
+INSERT INTO public.tipos_caso (id, area_derecho_id, nombre, descripcion, activo, created_at, updated_at) VALUES ('3e42239f-93f9-4ee4-a109-b75e575c1862', 'd81b1329-9c5c-4a17-bfa1-9c9084bbc419', 'Divorcio de Mutuo Acuerdo', 'Trámite voluntario de divorcio', true, '2026-10-29 03:35:45.148865', '2026-10-29 03:35:45.148865');
+INSERT INTO public.tipos_caso (id, area_derecho_id, nombre, descripcion, activo, created_at, updated_at) VALUES ('3ad33138-0a06-4921-9ad0-089c4df853c7', 'd81b1329-9c5c-4a17-bfa1-9c9084bbc419', 'Pensión de Asistencia Familiar', 'Fijación de asistencia familiar', true, '2026-10-29 03:35:45.171959', '2026-10-29 03:35:45.171959');
+INSERT INTO public.tipos_caso (id, area_derecho_id, nombre, descripcion, activo, created_at, updated_at) VALUES ('0b95d23e-44b9-44ff-a601-b88e495e4564', 'c96ae4ae-652d-4b75-83d1-f14dd4287aed', 'Incumplimiento de Contrato', 'Demandas por obligaciones contractuales', true, '2026-10-29 03:35:45.177493', '2026-10-29 03:35:45.177493');
+INSERT INTO public.tipos_caso (id, area_derecho_id, nombre, descripcion, activo, created_at, updated_at) VALUES ('a3902e3f-3598-476a-9c83-f64160446c12', 'c96ae4ae-652d-4b75-83d1-f14dd4287aed', 'Saneamiento de Propiedad', 'Regularización de bienes inmuebles', true, '2026-10-29 03:35:45.183078', '2026-10-29 03:35:45.183078');
+INSERT INTO public.tipos_caso (id, area_derecho_id, nombre, descripcion, activo, created_at, updated_at) VALUES ('5d247eb2-d176-4731-81e9-f356454abdfa', '8ceccb33-da14-4fce-8491-5cbc7ca21ed0', 'Defensa Penal General', 'Asistencia y patrocinio en procesos penales', true, '2026-10-29 03:35:45.188453', '2026-10-29 03:35:45.188453');
+INSERT INTO public.tipos_caso (id, area_derecho_id, nombre, descripcion, activo, created_at, updated_at) VALUES ('f2bfddee-b094-4a07-84be-2cb1a497a817', 'e9ff88f0-3ba0-400e-b0b6-5de5b65ef390', 'Cobro de Beneficios Sociales', 'Liquidación de desahucios y beneficios', true, '2026-10-29 03:35:45.193774', '2026-10-29 03:35:45.193774');
+INSERT INTO public.tipos_cita (id, nombre, descripcion, duracion_estimada_minutos, activo, created_at, updated_at) VALUES ('1e4dded4-c571-414a-a653-2e954aedd961', 'Consulta Inicial', 'Primera consulta con el cliente', 30, true, '2026-10-29 02:07:55.997857', '2026-10-29 02:07:55.997857');
+INSERT INTO public.tipos_cita (id, nombre, descripcion, duracion_estimada_minutos, activo, created_at, updated_at) VALUES ('a98ac9b0-a6dc-4abb-bca1-23cbfca4faa2', 'Audiencia', 'Asistencia a audiencia judicial', 120, true, '2026-10-29 02:07:55.997857', '2026-10-29 02:07:55.997857');
+INSERT INTO public.tipos_cita (id, nombre, descripcion, duracion_estimada_minutos, activo, created_at, updated_at) VALUES ('f5be5e3d-aa6f-4920-a1e0-040c596150cf', 'Firma de Documentos', 'Firma de contratos y documentos legales', 30, true, '2026-10-29 02:07:55.997857', '2026-10-29 02:07:55.997857');
+INSERT INTO public.tipos_cita (id, nombre, descripcion, duracion_estimada_minutos, activo, created_at, updated_at) VALUES ('da193cb3-b6fe-40fb-860b-9f2f2f4a4a9f', 'Seguimiento de Caso', 'Reunión de seguimiento del caso', 45, true, '2026-10-29 02:07:55.997857', '2026-10-29 02:07:55.997857');
+INSERT INTO public.tipos_cita (id, nombre, descripcion, duracion_estimada_minutos, activo, created_at, updated_at) VALUES ('59d46d70-8b8d-4805-b93a-2bb4897bdb4d', 'Consulta Virtual', 'Consulta por videollamada', 30, true, '2026-10-29 02:07:55.997857', '2026-10-29 02:07:55.997857');
 
--- Áreas de Derecho
-INSERT INTO areas_derecho (nombre, descripcion, color, activo) VALUES
-('Derecho Familiar', 'Divorcios, custodia, pensiones alimenticias', '#FF6B6B', TRUE),
-('Derecho Civil', 'Contratos, propiedad, arrendamientos', '#4ECDC4', TRUE),
-('Derecho Penal', 'Denuncias, defensa penal, querellas', '#FFE66D', TRUE),
-('Derecho Laboral', 'Despidos, liquidaciones, demandas laborales', '#95E1D3', TRUE);
-
--- Tipos de Caso (relacionados con Áreas de Derecho)
--- Nota: Necesitas reemplazar los UUIDs con los IDs reales generados
--- Ejecutar después: SELECT id, nombre FROM areas_derecho;
-
--- Tipos de Cita
-INSERT INTO tipos_cita (nombre, descripcion, duracion_estimada_minutos, activo) VALUES
-('Consulta Inicial', 'Primera consulta con el cliente', 30, TRUE),
-('Audiencia', 'Asistencia a audiencia judicial', 120, TRUE),
-('Firma de Documentos', 'Firma de contratos y documentos legales', 30, TRUE),
-('Seguimiento de Caso', 'Reunión de seguimiento del caso', 45, TRUE),
-('Consulta Virtual', 'Consulta por videollamada', 30, TRUE);
-
--- Abogados (necesitas reemplazar el oficina_id con un UUID real)
--- Ejecutar después: SELECT id, nombre FROM oficinas;
-
--- Ejemplo de creación de abogados (reemplaza 'UUID_OFICINA_1' con el ID real)
-/*
-INSERT INTO abogados (nombre, especialidad, email, telefono, oficina_id, plataforma_notificacion, recibir_notificaciones, activo) VALUES
-('Dr. Carlos Mendoza', 'Derecho Familiar', 'cmendoza@bufete.com', '72345678', 'UUID_OFICINA_1', 'whatsapp', TRUE, TRUE),
-('Dra. María López', 'Derecho Civil', 'mlopez@bufete.com', '72456789', 'UUID_OFICINA_1', 'telegram', TRUE, TRUE),
-('Dr. Juan Pérez', 'Derecho Penal', 'jperez@bufete.com', '72567890', 'UUID_OFICINA_2', 'whatsapp', TRUE, TRUE);
-*/
-
--- ============================================
--- COMENTARIOS SOBRE LAS TABLAS
--- ============================================
-
-COMMENT ON TABLE citas IS 'Tabla principal que almacena todas las citas del bufete';
-COMMENT ON TABLE usuarios IS 'Usuarios del panel: admin y abogado';
-COMMENT ON TABLE abogados IS 'Abogados del bufete (usuario_id: cuenta con la que entran al panel)';
-COMMENT ON TABLE clientes IS 'Clientes que solicitan citas';
-COMMENT ON TABLE notificaciones IS 'Registro de notificaciones enviadas';
-
--- ============================================
--- FINALIZADO
--- ============================================
-
--- Para verificar que todo se creó correctamente:
-SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' ORDER BY table_name;
+-- Migraciones ya incluidas en este esquema
+INSERT INTO schema_migrations (nombre) VALUES
+('001_casos.sql'),
+('002_propiedad_abogado.sql'),
+('003_documentos.sql'),
+('004_anonimizacion.sql'),
+('005_ia.sql'),
+('006_normas.sql'),
+('007_ia_ajustes.sql'),
+('008_admision.sql'),
+('009_redaccion.sql'),
+('010_analisis.sql'),
+('011_agente.sql'),
+('012_revision_y_ficha.sql'),
+('013_auditoria_mover.sql'),
+('014_control_procesal.sql'),
+('015_etapa_anterior.sql'),
+('016_bloqueos.sql'),
+('017_simplificar_campos.sql'),
+('018_sesion_cierre_indices.sql'),
+('019_canal_whatsapp.sql');

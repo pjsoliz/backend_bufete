@@ -85,6 +85,31 @@ async function probarClientes(adminToken, abogadoToken) {
     ok(r.status === 200 && r.data && Array.isArray(r.data.citas), `GET detalle -> 200 e incluye citas (obtenido ${r.status})`);
     r = await request('GET', `${base}?busqueda=ZZ-CHECK`, null, abogadoToken);
     ok(incluye(r, id), 'búsqueda por nombre lo encuentra');
+    r = await request('GET', `${base}?busqueda=zz-check CLIENTE`, null, abogadoToken);
+    ok(incluye(r, id), 'la búsqueda no distingue mayúsculas');
+    r = await request('GET', `${base}?busqueda=%25`, null, abogadoToken);
+    ok(r.status === 200 && Array.isArray(r.data) && !incluye(r, id), 'buscar "%" es literal: no devuelve todo');
+    r = await request('GET', `${base}?busqueda=ZZ_CHECK`, null, abogadoToken);
+    ok(r.status === 200 && !incluye(r, id), 'buscar con "_" es literal: no hace de comodín');
+
+    // Duplicados (misma CI o mismo teléfono del mismo abogado)
+    r = await request('POST', base, { nombreCompleto: 'ZZ-CHECK homónimo', telefono: nuevo.telefono }, abogadoToken);
+    ok(
+      r.status === 409 && r.data.codigo === 'cliente_posible_duplicado' && Array.isArray(r.data.candidatos) &&
+        r.data.candidatos.some((c) => c.id === id && ['id', 'nombreCompleto', 'ci', 'telefono'].every((k) => k in c)),
+      `mismo teléfono -> 409 cliente_posible_duplicado con candidatos (obtenido ${r.status})`,
+    );
+    r = await request('PUT', `${base}/${id}`, { ci: 'ZZ99887766' }, abogadoToken);
+    ok(r.status === 200, 'se le pone una CI al cliente de prueba');
+    r = await request('POST', base, { nombreCompleto: 'ZZ-CHECK otro', ci: 'zz99887766' }, abogadoToken);
+    ok(r.status === 409 && r.data.codigo === 'cliente_posible_duplicado', `misma CI (sin distinguir mayúsculas) -> 409 (obtenido ${r.status})`);
+    r = await request('POST', base, { nombreCompleto: 'ZZ-CHECK forzado', telefono: nuevo.telefono, forzar: true }, abogadoToken);
+    const forzadoId = r.data && r.data.id;
+    ok(r.status === 201 && !!forzadoId && !('forzar' in r.data), `con forzar:true se crea igual -> 201 (obtenido ${r.status})`);
+    if (forzadoId) await request('DELETE', `${base}/${forzadoId}`, null, adminToken);
+    r = await request('POST', base, { nombreCompleto: 'ZZ-CHECK sin datos repetidos', telefono: '0000001' }, abogadoToken);
+    ok(r.status === 201, `teléfono distinto -> 201 (obtenido ${r.status})`);
+    if (r.data && r.data.id) await request('DELETE', `${base}/${r.data.id}`, null, adminToken);
     r = await request('PUT', `${base}/${id}`, { nombreCompleto: 'ZZ-CHECK cliente editado' }, abogadoToken);
     ok(r.status === 200 && r.data && r.data.nombreCompleto === 'ZZ-CHECK cliente editado', `PUT como abogado -> 200 y cambia el nombre (obtenido ${r.status})`);
   } finally {

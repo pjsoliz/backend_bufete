@@ -1,14 +1,14 @@
 /**
  * scripts/crud-check-auth.js
- * Verifica login, perfil, logout, registro y recuperación de contraseña.
+ * Verifica login, perfil propio, cambio de contraseña, sesión (token viejo), límite de intentos (429) y logout.
+ * El 429 solo se puede probar si la API NO exime a las conexiones locales (THROTTLE_EXCLUIR_LOCAL=false en el .env de la
+ * API, con NODE_ENV=development); si la exención está activa, esa prueba se omite con un aviso. REQUIERE_429=1 la exige.
  * Crea usuarios temporales "ZZ Auth ..." y los elimina al terminar.
  * Uso (con el backend corriendo):
  *   node scripts/crud-check-auth.js            -> comprobaciones automáticas
- *   node scripts/crud-check-auth.js --reset    -> además, el flujo completo de recuperación (interactivo)
  *   node scripts/crud-check-auth.js --despues  -> exige que las respuestas ya NO incluyan el campo password
  */
 const http = require('http');
-const readline = require('readline');
 
 const BASE_URL = process.env.API_BASE_URL || 'http://localhost:3000/api';
 const ADMIN = {
@@ -16,13 +16,12 @@ const ADMIN = {
   password: process.env.SMOKE_PASSWORD || 'admin123',
 };
 const DESPUES = process.argv.includes('--despues');
-const RESET = process.argv.includes('--reset');
 
-function request(method, endpoint, body, token) {
+function request(method, endpoint, body, token, extraHeaders) {
   return new Promise((resolve, reject) => {
     const url = new URL(BASE_URL + endpoint);
     const payload = body ? JSON.stringify(body) : null;
-    const headers = { 'Content-Type': 'application/json' };
+    const headers = { 'Content-Type': 'application/json', ...(extraHeaders || {}) };
     if (token) headers.Authorization = `Bearer ${token}`;
     if (payload) headers['Content-Length'] = Buffer.byteLength(payload);
     const req = http.request(
@@ -63,16 +62,6 @@ async function login(credenciales) {
   return r.data && r.data.access_token;
 }
 
-function preguntar(texto) {
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  return new Promise((resolve) =>
-    rl.question(texto, (respuesta) => {
-      rl.close();
-      resolve(respuesta.trim());
-    }),
-  );
-}
-
 function revisarPassword(data, contexto) {
   const hay = !!(data && 'password' in data);
   if (!hay) return ok(true, `${contexto} no devuelve el campo password`);
@@ -86,25 +75,6 @@ async function crearUsuario(adminToken, extra = {}) {
   const password = 'Check12345';
   const r = await request('POST', '/usuarios', { nombreCompleto: 'ZZ Auth Check', email, password, ...extra }, adminToken);
   return { id: r.data && r.data.id, email, password, status: r.status, data: r.data };
-}
-
-async function flujoReset(adminToken, creados) {
-  console.log('\n--- flujo completo de recuperación (interactivo) ---');
-  const u = await crearUsuario(adminToken);
-  if (u.id) creados.push(u.id);
-  ok(u.status === 201, `crear usuario temporal -> 201 (obtenido ${u.status})`);
-
-  let r = await request('POST', '/auth/recuperar-contrasena', { email: u.email });
-  ok(r.status === 200, `solicitar recuperación -> 200 (obtenido ${r.status})`);
-  console.log(`\nMira la terminal del backend: debe aparecer el token de recuperación para ${u.email}.`);
-  const token = await preguntar('Pega aquí SOLO el token (64 caracteres) y presiona Enter: ');
-
-  r = await request('POST', '/auth/restablecer-contrasena', { token, nuevaContrasena: 'Nueva12345' });
-  ok(r.status === 200 && mensajeDe(r) === 'Contraseña restablecida exitosamente', `restablecer con el token -> 200 (obtenido ${r.status})`);
-  ok(!!(await login({ email: u.email, password: 'Nueva12345' })), 'login con la contraseña nueva funciona');
-  ok(!(await login({ email: u.email, password: u.password })), 'la contraseña anterior ya no funciona');
-  r = await request('POST', '/auth/restablecer-contrasena', { token, nuevaContrasena: 'Otra123456' });
-  ok(r.status === 400, `el token no se puede reutilizar -> 400 (obtenido ${r.status})`);
 }
 
 async function main() {
@@ -130,13 +100,17 @@ async function main() {
     if (inactivo.id) creados.push(inactivo.id);
     ok(inactivo.status === 201, `crear usuario inactivo temporal -> 201 (obtenido ${inactivo.status})`);
     r = await request('POST', '/auth/login', { email: inactivo.email, password: inactivo.password });
-    ok(r.status === 401 && mensajeDe(r) === 'Usuario inactivo', `usuario inactivo -> 401 con su mensaje (obtenido ${r.status})`);
+    ok(r.status === 401 && mensajeDe(r) === 'Usuario inactivo', `usuario inactivo con su contraseña -> 401 con su mensaje (obtenido ${r.status})`);
+    r = await request('POST', '/auth/login', { email: inactivo.email, password: 'clave_incorrecta_123' });
+    ok(r.status === 401 && mensajeDe(r) === 'Credenciales inválidas', `usuario inactivo con contraseña errónea -> mensaje genérico, no revela la cuenta (obtenido ${r.status}: ${mensajeDe(r)})`);
+    r = await request('POST', '/usuarios', { nombreCompleto: 'ZZ Auth Corta', email: `zz.auth.corta.${Date.now()}@example.com`, password: 'Corta123' }, adminToken);
+    ok(r.status === 400, `alta de usuario con contraseña de 8 caracteres -> 400 (obtenido ${r.status})`);
 
     const abogado = await crearUsuario(adminToken);
     if (abogado.id) creados.push(abogado.id);
     ok(abogado.status === 201, `crear abogado temporal -> 201 (obtenido ${abogado.status})`);
     revisarPassword(abogado.data, 'POST /usuarios');
-    const abogadoToken = await login({ email: abogado.email, password: abogado.password });
+    let abogadoToken = await login({ email: abogado.email, password: abogado.password });
     ok(!!abogadoToken, 'login del abogado temporal');
     r = await request('GET', `/usuarios/${abogado.id}`, null, adminToken);
     ok(r.status === 200 && !!(r.data && r.data.ultimoAcceso), 'el login actualiza ultimoAcceso');
@@ -155,40 +129,96 @@ async function main() {
     r = await request('POST', '/auth/logout');
     ok(r.status === 401, `logout sin token -> 401 (obtenido ${r.status})`);
 
-    console.log('\n--- registro ---');
-    const nuevo = {
-      nombreCompleto: 'ZZ Auth Registro',
-      email: `zz.auth.reg.${Date.now()}@example.com`,
-      password: 'Check12345',
-    };
-    r = await request('POST', '/auth/register', nuevo);
-    ok(r.status === 401, `registro sin token -> 401 (obtenido ${r.status})`);
-    r = await request('POST', '/auth/register', nuevo, abogadoToken);
-    ok(r.status === 403, `registro como abogado -> 403 (obtenido ${r.status})`);
-    r = await request('POST', '/auth/register', {}, adminToken);
-    ok(r.status === 400, `registro con cuerpo vacío -> 400 (obtenido ${r.status})`);
-    r = await request('POST', '/auth/register', nuevo, adminToken);
-    const regId = r.data && r.data.usuario && r.data.usuario.id;
-    if (regId) creados.push(regId);
-    ok(r.status === 201 && mensajeDe(r) === 'Usuario registrado exitosamente' && !!regId, `registro como admin -> 201 con su mensaje (obtenido ${r.status})`);
-    revisarPassword(r.data && r.data.usuario, 'POST /auth/register');
-    r = await request('POST', '/auth/register', nuevo, adminToken);
-    ok(r.status === 409 && mensajeDe(r) === 'El email ya está registrado', `registro con email repetido -> 409 (obtenido ${r.status})`);
+    console.log('\n--- /auth/register eliminado ---');
+    r = await request('POST', '/auth/register', { nombreCompleto: 'ZZ', email: 'zz.reg@example.com', password: 'Check12345' }, adminToken);
+    ok(r.status === 404, `POST /auth/register ya no existe -> 404 (obtenido ${r.status})`);
 
-    console.log('\n--- recuperación de contraseña ---');
-    const textoRecuperar = 'Si el correo existe, recibirás instrucciones para restablecer tu contraseña';
-    r = await request('POST', '/auth/recuperar-contrasena', { email: 'no.existe@example.com' });
-    ok(r.status === 200 && mensajeDe(r) === textoRecuperar, `recuperar con email desconocido -> 200 con el mismo mensaje (obtenido ${r.status})`);
-    r = await request('POST', '/auth/recuperar-contrasena', { email: abogado.email });
-    ok(r.status === 200 && mensajeDe(r) === textoRecuperar, `recuperar con email real -> 200 con el mismo mensaje (obtenido ${r.status})`);
-    r = await request('POST', '/auth/recuperar-contrasena', { email: 'no-es-email' });
-    ok(r.status === 400, `recuperar con email inválido -> 400 (obtenido ${r.status})`);
-    r = await request('POST', '/auth/restablecer-contrasena', { token: 'token-invalido', nuevaContrasena: 'Nueva12345' });
-    ok(r.status === 400 && mensajeDe(r) === 'Token inválido o expirado', `restablecer con token inválido -> 400 con su mensaje (obtenido ${r.status})`);
-    r = await request('POST', '/auth/restablecer-contrasena', { token: 'x', nuevaContrasena: '1' });
-    ok(r.status === 400, `restablecer con contraseña corta -> 400 (obtenido ${r.status})`);
+    console.log('\n--- perfil propio ---');
+    const otro = await crearUsuario(adminToken);
+    if (otro.id) creados.push(otro.id);
+    r = await request('PUT', '/auth/perfil', { nombreCompleto: 'ZZ Auth Renombrado' }, abogadoToken);
+    ok(r.status === 200 && r.data.nombreCompleto === 'ZZ Auth Renombrado' && !('password' in r.data), `PUT /auth/perfil cambia el nombre -> 200 sin password (obtenido ${r.status})`);
+    const emailNuevo = `ZZ.Auth.Nuevo.${Date.now()}@example.com`;
+    r = await request('PUT', '/auth/perfil', { email: emailNuevo }, abogadoToken);
+    ok(r.status === 400 && r.data.codigo === 'contrasena_requerida', `cambiar el email sin contraseña -> 400 contrasena_requerida (obtenido ${r.status})`);
+    r = await request('PUT', '/auth/perfil', { email: emailNuevo, actual: 'incorrecta-123' }, abogadoToken);
+    ok(r.status === 400 && r.data.codigo === 'contrasena_actual_incorrecta', `cambiar el email con contraseña errónea -> 400 contrasena_actual_incorrecta (obtenido ${r.status})`);
+    r = await request('PUT', '/auth/perfil', { email: otro.email, actual: abogado.password }, abogadoToken);
+    ok(r.status === 409 && r.data && r.data.codigo === 'email_en_uso', `email ajeno -> 409 email_en_uso (obtenido ${r.status})`);
+    r = await request('PUT', '/auth/perfil', { email: otro.email.toUpperCase(), actual: abogado.password }, abogadoToken);
+    ok(r.status === 409, `el correo ajeno en mayúsculas también está en uso -> 409 (obtenido ${r.status})`);
+    r = await request('PUT', '/auth/perfil', { nombreCompleto: '   ' }, abogadoToken);
+    ok(r.status === 400, `nombre vacío -> 400 (obtenido ${r.status})`);
+    r = await request('PUT', '/auth/perfil', { nombreCompleto: '  ZZ Auth Con Espacios  ' }, abogadoToken);
+    ok(r.status === 200 && r.data.nombreCompleto === 'ZZ Auth Con Espacios', `el nombre se guarda sin espacios sobrantes (obtenido ${r.status})`);
+    r = await request('PUT', '/auth/perfil', { email: emailNuevo, actual: abogado.password }, abogadoToken);
+    ok(r.status === 200 && r.data.email === emailNuevo.toLowerCase() && !('password' in r.data), `cambiar el email con la contraseña -> 200, guardado en minúsculas (obtenido ${r.status})`);
+    abogado.email = emailNuevo.toLowerCase();
+    r = await request('GET', '/auth/profile', null, abogadoToken);
+    ok(r.status === 401, `al cambiar el email, el token anterior queda invalidado -> 401 (obtenido ${r.status})`);
+    abogadoToken = await login({ email: emailNuevo.toUpperCase(), password: abogado.password });
+    ok(!!abogadoToken, 'login con el email nuevo (sin distinguir mayúsculas)');
+    r = await request('PUT', '/auth/perfil', { email: 'no-es-email' }, abogadoToken);
+    ok(r.status === 400, `email inválido -> 400 (obtenido ${r.status})`);
+    r = await request('PUT', '/auth/perfil', { rol: 'admin' }, abogadoToken);
+    ok(r.status === 400, `no se puede enviar el rol por el perfil -> 400 (obtenido ${r.status})`);
+    r = await request('PUT', '/auth/perfil', { nombreCompleto: 'X' });
+    ok(r.status === 401, `perfil sin token -> 401 (obtenido ${r.status})`);
 
-    if (RESET) await flujoReset(adminToken, creados);
+    console.log('\n--- contraseña propia y sesión ---');
+    r = await request('PUT', '/auth/contrasena', { actual: 'incorrecta-123', nueva: 'Nueva1234567' }, abogadoToken);
+    ok(r.status === 400 && r.data.codigo === 'contrasena_actual_incorrecta', `contraseña actual errónea -> 400 contrasena_actual_incorrecta (obtenido ${r.status})`);
+    r = await request('PUT', '/auth/contrasena', { actual: abogado.password, nueva: 'Corta123' }, abogadoToken);
+    ok(r.status === 400, `contraseña nueva de 8 caracteres -> 400 (obtenido ${r.status})`);
+    r = await request('PUT', '/auth/contrasena', { actual: abogado.password, nueva: abogado.password }, abogadoToken);
+    ok(r.status === 400, `contraseña nueva igual a la actual -> 400 (obtenido ${r.status})`);
+    r = await request('PUT', '/auth/contrasena', { actual: abogado.password, nueva: 'Cambiada12345' }, abogadoToken);
+    ok(r.status === 204, `cambio de contraseña -> 204 (obtenido ${r.status})`);
+    r = await request('GET', '/auth/profile', null, abogadoToken);
+    ok(r.status === 401, `el token anterior al cambio ya no vale -> 401 (obtenido ${r.status})`);
+    ok(!(await login({ email: abogado.email, password: abogado.password })), 'la contraseña anterior ya no entra');
+    const tokenNuevo = await login({ email: abogado.email, password: 'Cambiada12345' });
+    ok(!!tokenNuevo, 'login con la contraseña nueva');
+    r = await request('GET', '/auth/profile', null, tokenNuevo);
+    ok(r.status === 200, `el token nuevo funciona -> 200 (obtenido ${r.status})`);
+    // El admin que cambia la contraseña de otro también revoca sus tokens.
+    const tokenOtro = await login({ email: otro.email, password: otro.password });
+    r = await request('PUT', `/usuarios/${otro.id}`, { password: 'ClaveDelAdmin123' }, adminToken);
+    ok(r.status === 200 && !('tokenVersion' in r.data) && !('password' in r.data), `el admin cambia la contraseña de otro -> 200 sin campos internos (obtenido ${r.status})`);
+    r = await request('GET', '/auth/profile', null, tokenOtro);
+    ok(r.status === 401, `su token anterior queda invalidado -> 401 (obtenido ${r.status})`);
+    r = await request('PUT', `/usuarios/${otro.id}`, { password: 'Corta123' }, adminToken);
+    ok(r.status === 400, `el admin no puede poner una contraseña de 8 caracteres -> 400 (obtenido ${r.status})`);
+
+    console.log('\n--- límite de intentos (429) ---');
+    const correoLimite = `zz.limite.${Date.now()}@example.com`;
+    const estados = [];
+    for (let i = 0; i < 7; i++) {
+      r = await request('POST', '/auth/login', { email: correoLimite, password: 'incorrecta-123' });
+      estados.push(r.status);
+    }
+    if (!estados.includes(429) && process.env.REQUIERE_429 !== '1') {
+      console.log(`\u26a0\ufe0f  429 NO probado: la API no limitó (${estados.join(',')}); parece que la exención local (THROTTLE_EXCLUIR_LOCAL) está activa.`);
+    } else {
+      ok(estados.slice(0, 5).every((e) => e === 401) && estados[5] === 429 && estados[6] === 429, `login: 5 intentos fallidos y el sexto da 429 (${estados.join(',')})`);
+      ok(r.data && r.data.message === 'Demasiados intentos. Espera un minuto.', `el 429 trae el mensaje esperado (${mensajeDe(r)})`);
+      r = await request('POST', '/auth/login', { email: `otro.${correoLimite}`, password: 'incorrecta-123' });
+      ok(r.status === 401, `otro correo desde la misma IP no queda bloqueado (obtenido ${r.status})`);
+    }
+    r = await request('GET', '/salud');
+    ok(r.status === 200 && r.data.estado === 'ok' && r.data.bd === 'ok', `GET /salud es público -> estado ok, bd ok (obtenido ${r.status})`);
+    r = await request('GET', '/ia/estado', null, adminToken);
+    ok(r.status === 200 && ['falso', 'gemini'].includes(r.data.proveedor) && typeof r.data.soloDatosFicticios === 'boolean', `GET /ia/estado -> ${JSON.stringify(r.data)}`);
+    r = await request('GET', '/ia/estado');
+    ok(r.status === 401, `GET /ia/estado sin token -> 401 (obtenido ${r.status})`);
+
+    console.log('\n--- recuperación de contraseña retirada ---');
+    for (const ruta of ['/auth/recuperar-contrasena', '/auth/restablecer-contrasena']) {
+      r = await request('POST', ruta, { email: 'x@example.com' });
+      ok(r.status === 404, `POST ${ruta} sin token -> 404 (retirada, obtenido ${r.status})`);
+      r = await request('POST', ruta, { email: 'x@example.com' }, adminToken);
+      ok(r.status === 404, `POST ${ruta} ya no existe -> 404 (obtenido ${r.status})`);
+    }
   } finally {
     if (adminToken) {
       for (const id of creados) await request('DELETE', `/usuarios/${id}`, null, adminToken);

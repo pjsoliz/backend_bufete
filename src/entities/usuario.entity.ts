@@ -30,21 +30,13 @@ export class Usuario {
   @Column({ type: "boolean", default: true })
   activo: boolean;
 
+  /** Versión de sesión: va dentro del JWT; al cambiar la contraseña se incrementa y los tokens anteriores dejan de valer. */
+  @Column({ type: "int", name: "token_version", default: 0 })
+  @Exclude()
+  tokenVersion: number;
+
   @Column({ type: "timestamp", name: "ultimo_acceso", nullable: true })
   ultimoAcceso: Date;
-
-  @Column({
-    type: "varchar",
-    length: 255,
-    name: "reset_password_token",
-    nullable: true,
-  })
-  @Exclude()
-  resetPasswordToken: string | null;
-
-  @Column({ type: "timestamp", name: "reset_password_expires", nullable: true })
-  @Exclude()
-  resetPasswordExpires: Date | null;
 
   @CreateDateColumn({ name: "created_at" })
   createdAt: Date;

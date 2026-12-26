@@ -70,6 +70,10 @@ export class Caso {
   })
   fechaProximoVencimiento: string | null;
 
+  /** Día (hora de Bolivia) en que el caso pasó a cerrado o archivado; null mientras está abierto. */
+  @Column({ type: "date", name: "fecha_cierre", nullable: true })
+  fechaCierre: string | null;
+
   @Column({ type: "uuid", name: "creado_por_usuario_id", nullable: true })
   creadoPorUsuarioId: string | null;
 

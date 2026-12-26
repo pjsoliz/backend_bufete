@@ -1,47 +1,25 @@
 import {
   IsEmail,
   IsNotEmpty,
-  IsString,
-  MinLength,
-  IsEnum,
   IsOptional,
-  IsBoolean,
+  IsString,
+  MaxLength,
+  MinLength,
 } from "class-validator";
+
+/** Mínimo de caracteres de toda contraseña nueva (alta de usuario, cambio propio, restablecimiento). */
+export const MIN_CONTRASENA = 10;
 
 export class LoginDto {
   @IsEmail({}, { message: "El email debe ser válido" })
   @IsNotEmpty({ message: "El email es requerido" })
   email: string;
 
+  /** Sin mínimo aquí: las cuentas antiguas pueden tener contraseñas cortas y deben poder entrar. */
   @IsString()
   @IsNotEmpty({ message: "La contraseña es requerida" })
-  @MinLength(6, { message: "La contraseña debe tener al menos 6 caracteres" })
+  @MaxLength(200)
   password: string;
-}
-
-export class RegisterDto {
-  @IsString()
-  @IsNotEmpty({ message: "El nombre completo es requerido" })
-  nombreCompleto: string;
-
-  @IsEmail({}, { message: "El email debe ser válido" })
-  @IsNotEmpty({ message: "El email es requerido" })
-  email: string;
-
-  @IsString()
-  @IsNotEmpty({ message: "La contraseña es requerida" })
-  @MinLength(6, { message: "La contraseña debe tener al menos 6 caracteres" })
-  password: string;
-
-  @IsEnum(["admin", "abogado"], {
-    message: "El rol debe ser admin o abogado",
-  })
-  @IsOptional()
-  rol?: string;
-
-  @IsBoolean()
-  @IsOptional()
-  activo?: boolean;
 }
 
 export class LoginResponseDto {
@@ -54,19 +32,36 @@ export class LoginResponseDto {
   };
 }
 
-export class RecuperarContrasenaDto {
+/** Cambio de los datos propios (nombre y correo). */
+export class ActualizarPerfilDto {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty({ message: "El nombre no puede estar vacío" })
+  @MaxLength(255)
+  nombreCompleto?: string;
+
+  @IsOptional()
   @IsEmail({}, { message: "El email debe ser válido" })
-  @IsNotEmpty({ message: "El email es requerido" })
-  email: string;
+  @MaxLength(255)
+  email?: string;
+
+  /** Contraseña actual: obligatoria solo si cambia el email. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  actual?: string;
 }
 
-export class RestablecerContrasenaDto {
+/** Cambio de la contraseña propia. */
+export class CambiarContrasenaDto {
   @IsString()
-  @IsNotEmpty({ message: "El token es requerido" })
-  token: string;
+  @IsNotEmpty({ message: "La contraseña actual es requerida" })
+  @MaxLength(200)
+  actual: string;
 
   @IsString()
-  @IsNotEmpty({ message: "La nueva contraseña es requerida" })
-  @MinLength(6, { message: "La contraseña debe tener al menos 6 caracteres" })
-  nuevaContrasena: string;
+  @IsNotEmpty({ message: "La contraseña nueva es requerida" })
+  @MinLength(MIN_CONTRASENA, { message: `La contraseña debe tener al menos ${MIN_CONTRASENA} caracteres` })
+  @MaxLength(200)
+  nueva: string;
 }

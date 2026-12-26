@@ -3,7 +3,7 @@ const path = require('path');
 const { Client } = require('pg');
 
 // 1. Cargar archivo .env
-const envPath = path.join(__dirname, '.env');
+const envPath = path.join(__dirname, '..', '..', '.env');
 if (!fs.existsSync(envPath)) {
   console.error('Error: No se encontró el archivo .env');
   process.exit(1);

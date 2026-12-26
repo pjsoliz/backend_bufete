@@ -45,14 +45,6 @@ export class Abogado {
 
   @Column({
     type: "varchar",
-    length: 100,
-    name: "user_id_telegram",
-    nullable: true,
-  })
-  userIdTelegram: string;
-
-  @Column({
-    type: "varchar",
     length: 20,
     name: "numero_whatsapp",
     nullable: true,

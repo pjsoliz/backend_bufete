@@ -175,7 +175,7 @@ async function run() {
       await check('citas_por_abogado', '/citas/abogado/:id', 'GET', `/citas/abogado/${cita.abogadoId}`, { token, requireData: true });
     }
 
-    for (const r of ['casos-mas-solicitados', 'abogados-mas-solicitados', 'areas-mas-solicitadas']) {
+    for (const r of ['abogados-mas-solicitados', 'areas-mas-solicitadas']) {
       await check(`reportes_${r}`, `/reportes/${r}`, 'GET', `/reportes/${r}`, { token });
     }
     await check('reportes_estadisticas_mes', '/reportes/estadisticas-mes', 'GET', '/reportes/estadisticas-mes?mes=5&anio=2026', { token });

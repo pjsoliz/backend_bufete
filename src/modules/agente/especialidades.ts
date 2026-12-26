@@ -57,4 +57,8 @@ export function especialidadDisponible(clave: string | null | undefined): Especi
 }
 
 /** Respuesta fija cuando la consulta no es de ninguna especialidad disponible. */
-export const RESPUESTA_FUERA_DE_ALCANCE = "En esta versión solo atiendo Derecho de Familia.";
+export const RESPUESTA_FUERA_DE_ALCANCE = 
+  "En esta versión solo atiendo Derecho de Familia boliviano y su proceso (Ley 603): divorcio, asistencia familiar, guarda, " +
+  "régimen de visitas, filiación, bienes gananciales, medidas cautelares, audiencias, recursos y ejecución. " +
+  "Tu consulta parece de otra materia, así que prefiero no responderla. Si tiene relación con un proceso familiar, " +
+  "cuéntame cuál y la reviso desde ese punto de vista.";

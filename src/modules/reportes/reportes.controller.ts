@@ -10,7 +10,6 @@ import { ReportesService } from "./reportes.service";
 import {
   AbogadoSolicitado,
   AreaSolicitada,
-  CasoSolicitado,
   EstadisticasMes,
 } from "./reportes.types";
 
@@ -31,19 +30,6 @@ export class ReportesController {
     @Query("meses") meses?: string,
   ): Promise<MiDesempeno> {
     return this.desempenoService.getMiDesempeno(alcanceDe(user), abogadoId, meses);
-  }
-
-  @Get("casos-mas-solicitados")
-  getCasosMasSolicitados(
-    @CurrentUser() user: AuthUser,
-    @Query("mes") mes?: string,
-    @Query("anio") anio?: string,
-  ): Promise<CasoSolicitado[]> {
-    return this.reportesService.getCasosMasSolicitados(
-      alcanceDe(user),
-      parseOptionalInt(mes),
-      parseOptionalInt(anio),
-    );
   }
 
   @Get("abogados-mas-solicitados")

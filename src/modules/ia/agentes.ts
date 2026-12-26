@@ -101,8 +101,8 @@ export const AGENTES = {
     soloEnFlujo: true,
   },
   especialista_familia: {
-    version: 3,
-    maxTokens: 4096,
+    version: 4,
+    maxTokens: 6144,
     temperatura: 0.2,
     maxDocumentos: 3,
     instruccion:

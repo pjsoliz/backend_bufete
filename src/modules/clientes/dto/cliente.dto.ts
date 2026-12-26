@@ -1,5 +1,6 @@
 import { Transform } from "class-transformer";
 import {
+  IsBoolean,
   IsEmail,
   IsNotEmpty,
   IsIn,
@@ -79,6 +80,11 @@ export class CreateClienteDto {
   @IsString()
   @MaxLength(5000)
   notas?: string | null;
+
+  /** `true` confirma el alta aunque haya otro cliente con la misma CI o el mismo teléfono (no se guarda). */
+  @IsOptional()
+  @IsBoolean()
+  forzar?: boolean;
 }
 
 export class UpdateClienteDto {

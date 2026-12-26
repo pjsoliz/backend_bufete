@@ -79,7 +79,7 @@ curl -X POST http://localhost:3000/api/auth/login \
   -H "Content-Type: application/json" \
   -d '{
     "email": "admin@bufete.com",
-    "password": "admin123"
+    "password": "<la contraseña del admin>"
   }'
 ```
 
@@ -179,7 +179,9 @@ SELECT * FROM oficinas;
 Una vez que el backend esté funcionando:
 
 1. El frontend Angular se conectará a: `http://localhost:3000/api`
-2. Panel de admin disponible con el usuario: `admin@bufete.com` / `admin123`
+2. Panel de admin disponible con el usuario `admin@bufete.com`. En una instalación nueva, `node scripts/seed-dev.js` le asigna la contraseña de `ADMIN_PASSWORD_INICIAL` (o una aleatoria que imprime una sola vez). Mínimo 10 caracteres.
+3. Contraseña olvidada: no hay recuperación por correo; el admin la restablece desde la gestión de usuarios (`PUT /api/usuarios/:id`).
+4. Esquema y migraciones: `database.sql` crea una base nueva ya al día; después `node scripts/migrar.js` aplica las migraciones pendientes. Respaldos: `docs/RESPALDOS.md`.
 
 ## 📞 SOPORTE
 

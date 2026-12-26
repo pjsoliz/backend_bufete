@@ -6,14 +6,12 @@ import {
   JoinColumn,
   CreateDateColumn,
   UpdateDateColumn,
-  OneToMany,
 } from "typeorm";
 import { Cliente } from "./cliente.entity";
 import { Abogado } from "./abogado.entity";
 import { AreaDerecho } from "./area-derecho.entity";
 import { TipoCita } from "./tipo-cita.entity";
 import { Usuario } from "./usuario.entity";
-import { Notificacion } from "./notificacion.entity";
 
 @Entity("citas")
 export class Cita {
@@ -122,7 +120,4 @@ export class Cita {
   })
   @JoinColumn({ name: "cancelada_por_usuario_id" })
   canceladaPorUsuario: Usuario;
-
-  @OneToMany(() => Notificacion, (notificacion) => notificacion.cita)
-  notificaciones: Notificacion[];
 }

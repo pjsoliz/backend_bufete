@@ -13,7 +13,7 @@ export interface MiDesempeno {
   resumen: {
     casosActivos: number;
     casosNuevosPeriodo: number;
-    /** Fecha de cierre = la última actuación de cambio a cerrado/archivado; si no hay, `updated_at` del caso (aproximada). */
+    /** Se cuenta por `casos.fecha_cierre` (el día en que pasó a cerrado o archivado, hora de Bolivia). */
     casosCerradosPeriodo: number;
     citasPeriodo: number;
     citasAtendidas: number;
@@ -36,4 +36,24 @@ export interface MiDesempeno {
     casoCodigo: string | null;
   }[];
   recomendaciones: Recomendacion[];
+  /** Lo que viene en los próximos 15 días (plazos, audiencias y citas), ordenado por fecha y hora. */
+  proximos: ProximoEvento[];
+  /** Casos activos con el vencimiento anterior a hoy (hora de Bolivia). */
+  plazosVencidos: number;
+  /** Casos activos sin actuación hace más de 30 días (hasta 10, los más antiguos primero). */
+  casosSinMovimiento: { casoId: string; codigoCaso: string; titulo: string; diasSinMovimiento: number }[];
+  /** Citas pasadas que siguen pendientes o confirmadas (nadie registró cómo terminaron). */
+  citasSinResultado: number;
+  /** Días promedio que los casos del abogado pasan en cada etapa procesal (`etapa` es la clave de la etapa). */
+  diasPromedioPorEtapa: { etapa: string; dias: number }[];
+}
+
+export interface ProximoEvento {
+  tipo: "plazo" | "audiencia" | "cita";
+  fecha: string;
+  hora: string | null;
+  titulo: string;
+  casoId: string | null;
+  codigoCaso: string | null;
+  citaId: string | null;
 }

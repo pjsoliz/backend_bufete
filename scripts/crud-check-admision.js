@@ -391,7 +391,7 @@ ejecutar(async (admin, creados) => {
     }
     r = await request('GET', '/reportes/estadisticas-mes', null, admin);
     ok(r.status === 200 && JSON.stringify(r.data) === JSON.stringify(antes.data), 'las estadísticas no cambian con los borradores');
-    for (const ruta of ['/reportes/casos-mas-solicitados', '/reportes/areas-mas-solicitadas', '/areas-derecho', '/tipos-caso', '/clientes', '/citas']) {
+    for (const ruta of ['/reportes/areas-mas-solicitadas', '/areas-derecho', '/tipos-caso', '/clientes', '/citas']) {
       esperar(await request('GET', ruta, null, admin), 200, `GET ${ruta} sigue respondiendo`);
     }
 

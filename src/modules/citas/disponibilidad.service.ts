@@ -6,6 +6,7 @@ import {
 import { InjectRepository } from "@nestjs/typeorm";
 import { EntityManager, In, Repository } from "typeorm";
 import { Cita } from "../../entities/cita.entity";
+import { citasSeSuperponen, DURACION_CITA_MIN, minutosDeHora } from "./citas.constants";
 
 @Injectable()
 export class DisponibilidadService {
@@ -56,12 +57,12 @@ export class DisponibilidadService {
       if (citaIdExcluir && cita.id === citaIdExcluir) {
         return false;
       }
-      return cita.hora.toString().substring(0, 5) === horaNormalizada;
+      return citasSeSuperponen(cita.hora, horaNormalizada);
     });
 
     if (citaExistente) {
       throw new ConflictException(
-        "Ya existe una cita para este abogado en la fecha y hora especificadas",
+        "Ya existe una cita para este abogado que se superpone con esa hora (cada cita dura 60 minutos)",
       );
     }
   }
@@ -80,9 +81,11 @@ export class DisponibilidadService {
     const filas: { motivo: string | null }[] = await ejecutor.query(
       `SELECT motivo FROM bloqueos_horario
         WHERE abogado_id = $1 AND $2::date BETWEEN fecha_inicio AND fecha_fin
-          AND (hora_inicio IS NULL OR ($3::time >= hora_inicio AND $3::time < hora_fin))
+          AND (hora_inicio IS NULL OR (
+                $3::int < EXTRACT(EPOCH FROM hora_fin) / 60
+            AND $3::int + $4::int > EXTRACT(EPOCH FROM hora_inicio) / 60))
         LIMIT 1`,
-      [abogadoId, fecha, hora],
+      [abogadoId, fecha, minutosDeHora(hora), DURACION_CITA_MIN],
     );
     if (filas.length > 0) {
       const motivo = filas[0].motivo;

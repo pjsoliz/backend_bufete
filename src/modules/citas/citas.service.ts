@@ -16,6 +16,7 @@ import {
   CITAS_POR_ATENDER,
 } from "../../common/utils/cliente-responsable";
 import { Alcance } from "../../common/utils/alcance";
+import { patronContiene } from "../../common/utils/like";
 import { soloDefinidos } from "../../common/utils/solo-definidos";
 import { Cita } from "../../entities/cita.entity";
 import { Cliente } from "../../entities/cliente.entity";
@@ -84,22 +85,7 @@ export class CitasService {
     alcance: Alcance,
     casoId: string | null,
   ): Promise<string> {
-    const { hoyStr, limite60DiasStr } = getFechaHoraBolivia();
-
-    if (!esFechaReal(createCitaDto.fecha)) {
-      throw new BadRequestException("La fecha de la cita no es una fecha válida");
-    }
-    if (createCitaDto.fecha < hoyStr) {
-      throw new BadRequestException(
-        "No se puede crear una cita en una fecha pasada",
-      );
-    }
-
-    if (createCitaDto.fecha > limite60DiasStr) {
-      throw new BadRequestException(
-        "No se puede crear una cita con más de 60 días de anticipación",
-      );
-    }
+    validarFechaCita(createCitaDto.fecha);
 
     createCitaDto.origen = createCitaDto.origen || "panel_web";
 
@@ -187,7 +173,7 @@ export class CitasService {
     if (filterDto.busqueda) {
       query.andWhere(
         "(cliente.nombreCompleto ILIKE :busqueda OR abogado.nombre ILIKE :busqueda)",
-        { busqueda: `%${filterDto.busqueda}%` },
+        { busqueda: patronContiene(filterDto.busqueda) },
       );
     }
 
@@ -241,65 +227,57 @@ export class CitasService {
 
     const cambiaAbogado =
       !!updateCitaDto.abogadoId && updateCitaDto.abogadoId !== cita.abogadoId;
-    if (cambiaAbogado) {
-      asegurarMismoResponsable(cita.cliente, updateCitaDto.abogadoId);
-      await asegurarAbogadoActivo(
-        this.abogadoRepository,
-        updateCitaDto.abogadoId,
-      );
-    }
-
-    if (updateCitaDto.casoId) {
-      // El caso debe ser del abogado que quedará con la cita y del cliente de la cita.
-      await this.validarCasoDeCita(
-        this.citaRepository.manager,
-        updateCitaDto.casoId,
-        cita.clienteId,
-        updateCitaDto.abogadoId || cita.abogadoId,
-        alcance,
-      );
-    }
-
     const abogadoId = updateCitaDto.abogadoId || cita.abogadoId;
     const fecha = updateCitaDto.fecha || cita.fecha;
     const hora = updateCitaDto.hora || cita.hora;
+    const cambiaFecha = String(fecha) !== String(cita.fecha);
+    // La fecha se valida igual que al crear, pero solo si cambia: así se pueden editar notas de una cita ya pasada.
+    if (cambiaFecha) validarFechaCita(fecha);
+
     // Solo si cambia fecha, hora o abogado: así se puede editar (notas, descripción...) una cita que quedó dentro de
     // un bloqueo creado con «forzar».
     const cambiaHorario =
       cambiaAbogado ||
-      String(fecha) !== String(cita.fecha) ||
+      cambiaFecha ||
       String(hora).substring(0, 5) !== String(cita.hora).substring(0, 5);
-    if (cambiaHorario) {
-      await this.disponibilidadService.validateCitaDisponibilidad(
-        abogadoId,
-        fecha,
-        hora,
-        id,
-      );
-    }
 
-    // Si cambia el abogado y el caso ligado no es del nuevo abogado, la cita se desliga del caso.
-    let desligarCaso = false;
-    if (cambiaAbogado && cita.casoId && updateCitaDto.casoId === undefined) {
-      const caso = await this.citaRepository.manager
-        .getRepository(Caso)
-        .findOne({ where: { id: cita.casoId }, select: { id: true, abogadoId: true } });
-      desligarCaso = !caso || caso.abogadoId !== updateCitaDto.abogadoId;
-    }
+    await this.citaRepository.manager.transaction(async (em) => {
+      // Mismo candado que el alta: dos ediciones o altas simultáneas no toman la misma hora.
+      await em.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`cita:${abogadoId}:${fecha}`]);
 
-    // update() y no save(): con las relaciones cargadas, save() ignora el cambio de ids
-    const cambios: Partial<Cita> = soloDefinidos(updateCitaDto);
-    if (desligarCaso) cambios.casoId = null;
-    if (Object.keys(cambios).length > 0) {
-      await this.citaRepository.update(id, cambios);
-    }
-    if (cambiaAbogado) {
-      await asignarSiSinResponsable(
-        this.clienteRepository,
-        cita.clienteId,
-        updateCitaDto.abogadoId,
-      );
-    }
+      if (cambiaAbogado) {
+        asegurarMismoResponsable(cita.cliente, updateCitaDto.abogadoId);
+        await asegurarAbogadoActivo(em.getRepository(Abogado), updateCitaDto.abogadoId as string);
+      }
+
+      if (updateCitaDto.casoId) {
+        // El caso debe ser del abogado que quedará con la cita y del cliente de la cita.
+        await this.validarCasoDeCita(em, updateCitaDto.casoId, cita.clienteId, abogadoId, alcance);
+      }
+
+      if (cambiaHorario) {
+        await this.disponibilidadService.validateCitaDisponibilidad(abogadoId, fecha, hora, id, em);
+      }
+
+      // Si cambia el abogado y el caso ligado no es del nuevo abogado, la cita se desliga del caso.
+      let desligarCaso = false;
+      if (cambiaAbogado && cita.casoId && updateCitaDto.casoId === undefined) {
+        const caso = await em
+          .getRepository(Caso)
+          .findOne({ where: { id: cita.casoId }, select: { id: true, abogadoId: true } });
+        desligarCaso = !caso || caso.abogadoId !== updateCitaDto.abogadoId;
+      }
+
+      // update() y no save(): con las relaciones cargadas, save() ignora el cambio de ids
+      const cambios: Partial<Cita> = soloDefinidos(updateCitaDto);
+      if (desligarCaso) cambios.casoId = null;
+      if (Object.keys(cambios).length > 0) {
+        await em.getRepository(Cita).update(id, cambios);
+      }
+      if (cambiaAbogado) {
+        await asignarSiSinResponsable(em.getRepository(Cliente), cita.clienteId, updateCitaDto.abogadoId as string);
+      }
+    });
     return await this.findOne(id, alcance);
   }
 
@@ -399,48 +377,6 @@ export class CitasService {
     });
   }
 
-  async cancelarCitasPendientesVencidas(): Promise<{ canceladas: number }> {
-    const { hoyStr, horaStr } = getFechaHoraBolivia();
-    this.logger.log(
-      `Auto-cancelación ejecutada a las ${hoyStr} ${horaStr} (Bolivia)`,
-    );
-
-    const citasVencidas = await this.citaRepository.query(
-      `
-      SELECT id, fecha, hora FROM citas
-      WHERE estado = 'pendiente'
-        AND (
-          fecha < $1
-          OR (fecha = $1 AND hora < $2)
-        )
-    `,
-      [hoyStr, horaStr],
-    );
-
-    if (citasVencidas.length === 0) {
-      this.logger.log("No hay citas pendientes vencidas");
-      return { canceladas: 0 };
-    }
-
-    const ids = citasVencidas.map((c: any) => c.id);
-
-    await this.citaRepository.query(
-      `
-      UPDATE citas
-      SET
-        estado = 'cancelada',
-        motivo_cancelacion = 'Cancelada automáticamente por no confirmar antes de la hora de la cita',
-        fecha_cancelacion = NOW(),
-        updated_at = NOW()
-      WHERE id = ANY($1::uuid[])
-    `,
-      [ids],
-    );
-
-    this.logger.warn(`Auto-canceladas ${ids.length} citas pendientes vencidas`);
-    return { canceladas: ids.length };
-  }
-
   /**
    * El caso ligado a una cita: 404 si no existe, es una admisión o es de otro abogado (para un abogado); 400 si no es del
    * mismo cliente o del mismo abogado que la cita.
@@ -507,4 +443,22 @@ export function esFechaReal(fecha: string): boolean {
   if (!m) return false;
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
   return d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]);
+}
+
+/**
+ * Fecha de una cita nueva o reprogramada: real, no pasada (hora de Bolivia) y a lo sumo a 60 días.
+ * Lanza 400 con el motivo.
+ */
+export function validarFechaCita(fecha: string | Date): void {
+  const texto = typeof fecha === "string" ? fecha : fecha.toISOString().split("T")[0];
+  const { hoyStr, limite60DiasStr } = getFechaHoraBolivia();
+  if (!esFechaReal(texto)) {
+    throw new BadRequestException("La fecha de la cita no es una fecha válida");
+  }
+  if (texto < hoyStr) {
+    throw new BadRequestException("No se puede agendar una cita en una fecha pasada");
+  }
+  if (texto > limite60DiasStr) {
+    throw new BadRequestException("No se puede crear una cita con más de 60 días de anticipación");
+  }
 }

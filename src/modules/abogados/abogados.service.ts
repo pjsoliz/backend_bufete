@@ -5,7 +5,8 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { FindOptionsWhere, Like, Repository } from "typeorm";
+import { FindOptionsWhere, ILike, Repository } from "typeorm";
+import { patronContiene } from "../../common/utils/like";
 import { AuthUser } from "../../auth/auth.types";
 import { Usuario } from "../../entities/usuario.entity";
 import { Abogado } from "../../entities/abogado.entity";
@@ -34,8 +35,8 @@ export class AbogadosService {
     const where: FindOptionsWhere<Abogado> | FindOptionsWhere<Abogado>[] =
       busqueda
         ? [
-            { ...base, nombre: Like(`%${busqueda}%`) },
-            { ...base, especialidad: Like(`%${busqueda}%`) },
+            { ...base, nombre: ILike(patronContiene(busqueda)) },
+            { ...base, especialidad: ILike(patronContiene(busqueda)) },
           ]
         : base;
 

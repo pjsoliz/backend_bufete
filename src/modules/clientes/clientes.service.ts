@@ -1,10 +1,12 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { FindOptionsWhere, Like, Repository } from "typeorm";
+import { FindOptionsWhere, ILike, Repository } from "typeorm";
+import { patronContiene } from "../../common/utils/like";
 import { Alcance } from "../../common/utils/alcance";
 import { soloDefinidos } from "../../common/utils/solo-definidos";
 import { asegurarAbogadoActivo } from "../../common/utils/asegurar-abogado-activo";
@@ -56,9 +58,43 @@ export class ClientesService {
     if (!alcance && abogadoId) {
       await this.asegurarAbogado(abogadoId);
     }
+    const { forzar, ...datos } = dto;
+    if (forzar !== true) {
+      const candidatos = await this.buscarDuplicados(datos.ci, datos.telefono, alcance);
+      if (candidatos.length > 0) {
+        throw new ConflictException({
+          statusCode: 409,
+          error: "Conflict",
+          codigo: "cliente_posible_duplicado",
+          message: "Ya hay un cliente con la misma CI o el mismo teléfono. Confirma para crearlo igual.",
+          candidatos,
+        });
+      }
+    }
     return this.clienteRepository.save(
-      this.clienteRepository.create({ ...dto, abogadoId }),
+      this.clienteRepository.create({ ...datos, abogadoId }),
     );
+  }
+
+  /** Clientes con la misma CI o el mismo teléfono: los del abogado, o cualquiera si es el admin. */
+  private async buscarDuplicados(
+    ci: string | null | undefined,
+    telefono: string | null | undefined,
+    alcance: Alcance,
+  ): Promise<{ id: string; nombreCompleto: string; ci: string | null; telefono: string | null }[]> {
+    const ciLimpia = ci?.trim() || null;
+    const telefonoLimpio = telefono?.trim() || null;
+    if (!ciLimpia && !telefonoLimpio) return [];
+    const consulta = this.clienteRepository
+      .createQueryBuilder("c")
+      .select(["c.id", "c.nombreCompleto", "c.ci", "c.telefono"])
+      .where(
+        "((:ci::text IS NOT NULL AND lower(c.ci) = lower(:ci)) OR (:telefono::text IS NOT NULL AND c.telefono = :telefono))",
+        { ci: ciLimpia, telefono: telefonoLimpio },
+      );
+    if (alcance) consulta.andWhere("c.abogadoId = :alcance", { alcance });
+    const filas = await consulta.orderBy("c.nombreCompleto", "ASC").limit(10).getMany();
+    return filas.map((c) => ({ id: c.id, nombreCompleto: c.nombreCompleto, ci: c.ci, telefono: c.telefono }));
   }
 
   /**
@@ -119,7 +155,7 @@ export class ClientesService {
     const base: FindOptionsWhere<Cliente> = alcance
       ? { abogadoId: alcance }
       : {};
-    const patron = busqueda ? Like(`%${busqueda}%`) : undefined;
+    const patron = busqueda ? ILike(patronContiene(busqueda)) : undefined;
     const where: FindOptionsWhere<Cliente> | FindOptionsWhere<Cliente>[] =
       patron
         ? [

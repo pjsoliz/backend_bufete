@@ -633,8 +633,9 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
     documentoIds: string[],
     textosDocumentos: string[],
   ): Promise<ContextoChat> {
-    const articulos = await articulosDeEspecialidad(this.normas, especialidad, [
-      ...historial.filter((m) => m.rol === "abogado").map((m) => m.texto),
+    const preguntas = historial.filter((m) => m.rol === "abogado").map((m) => m.texto);
+    const articulos = await articulosDeEspecialidad(this.normas, especialidad, preguntas.at(-1) ?? "", [
+      ...preguntas.slice(0, -1),
       ...textosDocumentos,
     ]);
     let tipoProceso: string | null = null;

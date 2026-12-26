@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { Client } = require('pg');
 
-const envPath = path.join(__dirname, '.env');
+const envPath = path.join(__dirname, '..', '..', '.env');
 const envContent = fs.readFileSync(envPath, 'utf8');
 const config = {};
 envContent.split(/\r?\n/).forEach(line => {

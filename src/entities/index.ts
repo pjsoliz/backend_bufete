@@ -6,5 +6,4 @@ export { Usuario } from "./usuario.entity";
 export { Cliente } from "./cliente.entity";
 export { Abogado } from "./abogado.entity";
 export { Cita } from "./cita.entity";
-export { Notificacion } from "./notificacion.entity";
 export { BloqueoHorario } from "./bloqueo-horario.entity";

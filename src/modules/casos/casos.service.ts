@@ -17,6 +17,7 @@ import {
   CASOS_CERRADOS,
 } from "../../common/utils/cliente-responsable";
 import { Alcance } from "../../common/utils/alcance";
+import { patronContiene } from "../../common/utils/like";
 import { soloDefinidos } from "../../common/utils/solo-definidos";
 import { Caso } from "../../entities/caso.entity";
 import { CasoActuacion } from "../../entities/caso-actuacion.entity";
@@ -118,16 +119,20 @@ export class CasosService {
     }
   }
 
-  /** Guarda el caso con un código nuevo; reintenta si otro alta simultánea tomó el mismo. */
+  /**
+   * Guarda el caso con un código nuevo dentro de la transacción `em`; reintenta (con punto de guardado) si otra alta
+   * simultánea tomó el mismo código.
+   */
   private async guardarConCodigoUnico(
+    em: EntityManager,
     datos: Omit<Partial<Caso>, "codigoCaso">,
   ): Promise<Caso> {
     const INTENTOS = 3;
     for (let intento = 1; ; intento++) {
-      const codigoCaso = await this.generarCodigoCaso();
+      const codigoCaso = await this.generarCodigoCaso(em);
       try {
-        return await this.casoRepository.save(
-          this.casoRepository.create({ ...datos, codigoCaso }),
+        return await em.transaction((punto) =>
+          punto.save(punto.create(Caso, { ...datos, codigoCaso })),
         );
       } catch (error) {
         if (!this.esCodigoRepetido(error)) throw error;
@@ -158,41 +163,50 @@ export class CasosService {
 
     const hoy = getFechaHoraBolivia().hoyStr;
 
-    const guardado = await this.guardarConCodigoUnico({
-      titulo: dto.titulo.trim(),
-      descripcion: dto.descripcion?.trim() ?? null,
-      clienteId: dto.clienteId,
-      abogadoId,
-      areaDerechoId: dto.areaDerechoId ?? null,
-      citaOrigenId: dto.citaOrigenId ?? null,
-      estado: dto.estado ?? "en_evaluacion",
-      etapaProcesal: dto.etapaProcesal ?? "inicio",
-      nurej: dto.nurej?.trim() ?? null,
-      juzgado: dto.juzgado?.trim() ?? null,
-      fechaInicio: dto.fechaInicio ?? hoy,
-      fechaProximoVencimiento: dto.fechaProximoVencimiento ?? null,
-      creadoPorUsuarioId: usuarioId ?? null,
+    // Código, caso, responsable del cliente y actuación de apertura: todo o nada.
+    const casoId = await this.casoRepository.manager.transaction(async (em) => {
+      // Serializa las altas de casos: dos peticiones simultáneas no calculan el mismo código.
+      await em.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
+        "codigo_caso",
+      ]);
+      const estado = dto.estado ?? "en_evaluacion";
+      const guardado = await this.guardarConCodigoUnico(em, {
+        titulo: dto.titulo.trim(),
+        descripcion: dto.descripcion?.trim() ?? null,
+        clienteId: dto.clienteId,
+        abogadoId,
+        areaDerechoId: dto.areaDerechoId ?? null,
+        citaOrigenId: dto.citaOrigenId ?? null,
+        estado,
+        fechaCierre: CASOS_CERRADOS.includes(estado) ? hoy : null,
+        etapaProcesal: dto.etapaProcesal ?? "inicio",
+        nurej: dto.nurej?.trim() ?? null,
+        juzgado: dto.juzgado?.trim() ?? null,
+        fechaInicio: dto.fechaInicio ?? hoy,
+        fechaProximoVencimiento: dto.fechaProximoVencimiento ?? null,
+        creadoPorUsuarioId: usuarioId ?? null,
+      });
+
+      await asignarSiSinResponsable(
+        em.getRepository(Cliente),
+        dto.clienteId,
+        abogadoId,
+      );
+
+      await em.save(
+        em.create(CasoActuacion, {
+          casoId: guardado.id,
+          tipo: "creacion",
+          titulo: "Apertura de expediente",
+          etapa: guardado.etapaProcesal,
+          descripcion: `Caso ${guardado.codigoCaso} registrado para ${cliente.nombreCompleto}.`,
+          usuarioId: usuarioId ?? null,
+        }),
+      );
+      return guardado.id;
     });
-    const codigoCaso = guardado.codigoCaso;
 
-    await asignarSiSinResponsable(
-      this.clienteRepository,
-      dto.clienteId,
-      abogadoId,
-    );
-
-    await this.actuacionRepository.save(
-      this.actuacionRepository.create({
-        casoId: guardado.id,
-        tipo: "creacion",
-        titulo: "Apertura de expediente",
-        etapa: guardado.etapaProcesal,
-        descripcion: `Caso ${codigoCaso} registrado para ${cliente.nombreCompleto}.`,
-        usuarioId: usuarioId ?? null,
-      }),
-    );
-
-    return this.findOne(guardado.id, alcance);
+    return this.findOne(casoId, alcance);
   }
 
   async findAll(filterDto: FilterCasosDto, alcance: Alcance): Promise<Caso[]> {
@@ -219,11 +233,17 @@ export class CasosService {
     if (filterDto.busqueda) {
       query.andWhere(
         "(caso.titulo ILIKE :b OR caso.codigoCaso ILIKE :b OR caso.nurej ILIKE :b OR cliente.nombreCompleto ILIKE :b)",
-        { b: `%${filterDto.busqueda}%` },
+        { b: patronContiene(filterDto.busqueda) },
       );
     }
 
-    query.orderBy("caso.createdAt", "DESC");
+    if (filterDto.orden === "vencimiento") {
+      query
+        .orderBy("caso.fechaProximoVencimiento", "ASC", "NULLS LAST")
+        .addOrderBy("caso.createdAt", "DESC");
+    } else {
+      query.orderBy("caso.createdAt", "DESC");
+    }
     return query.getMany();
   }
 
@@ -233,12 +253,7 @@ export class CasosService {
       where: alcance
         ? { id, abogadoId: alcance, estado: SIN_ADMISIONES }
         : { id, estado: SIN_ADMISIONES },
-      relations: [
-        "cliente",
-        "abogado",
-        "areaDerecho",
-        "actuaciones",
-      ],
+      relations: ["cliente", "abogado", "areaDerecho", "actuaciones"],
       order: { actuaciones: { createdAt: "DESC" } },
     });
     if (!caso) throw new NotFoundException(`Caso con ID ${id} no encontrado`);
@@ -255,7 +270,10 @@ export class CasosService {
     for (const doc of caso.documentos) {
       const resumen = estados.get(doc.id);
       doc.estadoAnonimizacion = resumen?.estado ?? "sin_anonimizar";
-      doc.anonimizacion = { automatica: resumen?.automatica ?? false, error: resumen?.error ?? null };
+      doc.anonimizacion = {
+        automatica: resumen?.automatica ?? false,
+        error: resumen?.error ?? null,
+      };
     }
     return caso;
   }
@@ -296,7 +314,9 @@ export class CasosService {
       const actual = await this.bloquearCaso(em, id, alcance);
       const avanza = this.validarAvance(actual, dto.etapaProcesal, reabre);
       // update() y no save(): con las relaciones cargadas, save() ignora el cambio de ids
-      const cambios = soloDefinidos(dto);
+      const cambios: QueryDeepPartialEntity<Caso> = { ...soloDefinidos(dto) };
+      if (dto.estado)
+        cambios.fechaCierre = this.fechaCierreAlCambiar(actual, dto.estado);
       if (Object.keys(cambios).length > 0) {
         await em.update(Caso, { id }, cambios);
       }
@@ -306,7 +326,10 @@ export class CasosService {
           tipo: "nota",
           titulo: "Expediente actualizado",
           descripcion: "Se modificaron los datos generales del caso.",
-          etapa: avanza && dto.etapaProcesal ? dto.etapaProcesal : actual.etapaProcesal,
+          etapa:
+            avanza && dto.etapaProcesal
+              ? dto.etapaProcesal
+              : actual.etapaProcesal,
           usuarioId: usuarioId ?? null,
         }),
       );
@@ -349,7 +372,15 @@ export class CasosService {
       const avanza = this.validarAvance(actual, dto.etapaProcesal, reabre);
       const etapaNueva =
         avanza && dto.etapaProcesal ? dto.etapaProcesal : actual.etapaProcesal;
-      await em.update(Caso, { id }, { estado: dto.estado, etapaProcesal: etapaNueva });
+      await em.update(
+        Caso,
+        { id },
+        {
+          estado: dto.estado,
+          etapaProcesal: etapaNueva,
+          fechaCierre: this.fechaCierreAlCambiar(actual, dto.estado),
+        },
+      );
       await em.save(
         em.create(CasoActuacion, {
           casoId: id,
@@ -374,6 +405,14 @@ export class CasosService {
     });
 
     return this.findOne(id, alcance);
+  }
+
+  /** Día de cierre tras pasar al estado `nuevo`: hoy al cerrar, el mismo si ya estaba cerrado, null al reabrir. */
+  private fechaCierreAlCambiar(actual: Caso, nuevo: string): string | null {
+    if (!CASOS_CERRADOS.includes(nuevo)) return null;
+    return CASOS_CERRADOS.includes(actual.estado) && actual.fechaCierre
+      ? actual.fechaCierre
+      : getFechaHoraBolivia().hoyStr;
   }
 
   async addActuacion(
@@ -425,7 +464,11 @@ export class CasosService {
    * Avanzar un caso cerrado o archivado da 409, salvo que la misma petición lo reabra.
    * Devuelve si la etapa realmente avanza.
    */
-  private validarAvance(caso: Caso, etapa: string | undefined, reabre: boolean): boolean {
+  private validarAvance(
+    caso: Caso,
+    etapa: string | undefined,
+    reabre: boolean,
+  ): boolean {
     if (!etapa) return false;
     const actual = ordenEtapaSeguro(caso.etapaProcesal);
     const nueva = ordenEtapa(etapa);
@@ -489,7 +532,12 @@ export class CasosService {
         : { id, estado: SIN_ADMISIONES },
     });
     if (!caso) throw new NotFoundException(`Caso con ID ${id} no encontrado`);
-    return this.armarControl(this.casoRepository.manager, caso, alcance, usuarioActualId);
+    return this.armarControl(
+      this.casoRepository.manager,
+      caso,
+      alcance,
+      usuarioActualId,
+    );
   }
 
   /**
@@ -554,13 +602,23 @@ export class CasosService {
            FROM caso_actuaciones a WHERE a.caso_id = $1 AND a.tipo = 'cambio_etapa'`,
         [id],
       );
-      const minima = [caso.fechaInicio, ultimo[0]?.fecha].filter(Boolean).sort().pop() as string;
+      const minima = [caso.fechaInicio, ultimo[0]?.fecha]
+        .filter(Boolean)
+        .sort()
+        .pop() as string;
       if (fecha < minima) {
         throw new BadRequestException(
           `La fecha no puede ser anterior al ${minima} (inicio del caso o último cambio de etapa)`,
         );
       }
-      await this.registrarCambioEtapa(em, caso, ETAPAS[nueva].clave, fecha, nota, usuarioId);
+      await this.registrarCambioEtapa(
+        em,
+        caso,
+        ETAPAS[nueva].clave,
+        fecha,
+        nota,
+        usuarioId,
+      );
       const actualizado = await em.findOneOrFail(Caso, { where: { id } });
       return this.armarControl(em, actualizado, alcance, usuarioId);
     });

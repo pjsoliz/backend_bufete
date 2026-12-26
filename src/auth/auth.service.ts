@@ -8,19 +8,23 @@ import {
 import { JwtService } from "@nestjs/jwt";
 import { InjectRepository } from "@nestjs/typeorm";
 import * as bcrypt from "bcrypt";
-import { createHash, randomBytes } from "crypto";
-import { Repository } from "typeorm";
+import { QueryFailedError, Repository } from "typeorm";
+import { QueryDeepPartialEntity } from "typeorm/query-builder/QueryPartialEntity";
 import { hashPassword } from "../common/utils/password";
-import { sinPassword, UsuarioPublico } from "../common/utils/usuario";
 import { Usuario } from "../entities/usuario.entity";
 import { JwtPayload } from "./auth.types";
-import { LoginDto, LoginResponseDto, RegisterDto } from "./dto/auth.dto";
+import {
+  ActualizarPerfilDto,
+  CambiarContrasenaDto,
+  LoginDto,
+  LoginResponseDto,
+} from "./dto/auth.dto";
 
-const VIGENCIA_TOKEN_RECUPERACION_MS = 60 * 60 * 1000;
+/** Hash de relleno: se compara igualmente cuando el correo no existe, para que el tiempo de respuesta no lo delate. */
+const HASH_RELLENO = bcrypt.hashSync("relleno-sin-uso", 10);
 
-/** El token de recuperación se guarda con SHA-256: así se puede buscar directamente en la BD. */
-const hashToken = (token: string): string =>
-  createHash("sha256").update(token).digest("hex");
+/** Campos del usuario que se devuelven al consultar o editar el perfil propio (nunca la contraseña). */
+const CAMPOS_PERFIL: (keyof Usuario)[] = ["id", "nombreCompleto", "email", "rol", "activo", "ultimoAcceso"];
 
 @Injectable()
 export class AuthService {
@@ -33,15 +37,14 @@ export class AuthService {
   ) {}
 
   async login({ email, password }: LoginDto): Promise<LoginResponseDto> {
-    const usuario = await this.usuarioRepository.findOne({ where: { email } });
-    if (!usuario) {
+    const usuario = await this.buscarPorEmail(email);
+    // Primero la contraseña: no se revela que una cuenta existe (ni que está inactiva) a quien no la conoce.
+    const coincide = await bcrypt.compare(password, usuario?.password ?? HASH_RELLENO);
+    if (!usuario || !coincide) {
       throw new UnauthorizedException("Credenciales inválidas");
     }
     if (!usuario.activo) {
       throw new UnauthorizedException("Usuario inactivo");
-    }
-    if (!(await bcrypt.compare(password, usuario.password))) {
-      throw new UnauthorizedException("Credenciales inválidas");
     }
 
     await this.usuarioRepository.update(usuario.id, {
@@ -52,6 +55,7 @@ export class AuthService {
       sub: usuario.id,
       email: usuario.email,
       rol: usuario.rol,
+      tv: usuario.tokenVersion ?? 0,
     };
     return {
       access_token: this.jwtService.sign(payload),
@@ -64,35 +68,10 @@ export class AuthService {
     };
   }
 
-  async register(dto: RegisterDto): Promise<UsuarioPublico> {
-    const existente = await this.usuarioRepository.findOne({
-      where: { email: dto.email },
-    });
-    if (existente) {
-      throw new ConflictException("El email ya está registrado");
-    }
-
-    const usuario = this.usuarioRepository.create({
-      nombreCompleto: dto.nombreCompleto,
-      email: dto.email,
-      password: await hashPassword(dto.password),
-      rol: dto.rol || "abogado",
-      activo: dto.activo ?? true,
-    });
-    return sinPassword(await this.usuarioRepository.save(usuario));
-  }
-
   async getProfile(userId: string): Promise<Usuario> {
     const usuario = await this.usuarioRepository.findOne({
       where: { id: userId },
-      select: [
-        "id",
-        "nombreCompleto",
-        "email",
-        "rol",
-        "activo",
-        "ultimoAcceso",
-      ],
+      select: CAMPOS_PERFIL,
     });
     if (!usuario) {
       throw new BadRequestException("Usuario no encontrado");
@@ -100,56 +79,110 @@ export class AuthService {
     return usuario;
   }
 
-  async recuperarContrasena(email: string): Promise<void> {
-    const usuario = await this.usuarioRepository.findOne({ where: { email } });
+  /**
+   * Cambia el nombre y/o el correo de la propia cuenta. Cambiar el correo exige la contraseña actual (`actual`), se guarda
+   * en minúsculas y cierra las sesiones (sube la versión de sesión). Un correo ya usado responde 409 `email_en_uso`.
+   */
+  async actualizarPerfil(userId: string, dto: ActualizarPerfilDto): Promise<Usuario> {
+    const usuario = await this.usuarioRepository.findOne({ where: { id: userId } });
+    if (!usuario) throw new UnauthorizedException("Usuario no autorizado");
 
-    // Por seguridad no se revela si el email existe.
-    if (!usuario) {
-      this.logger.warn("Intento de recuperación con un email no registrado");
-      return;
+    const cambios: QueryDeepPartialEntity<Usuario> = {};
+    if (dto.nombreCompleto !== undefined) {
+      const nombre = dto.nombreCompleto.trim();
+      if (nombre === "") throw new BadRequestException("El nombre no puede estar vacío");
+      cambios.nombreCompleto = nombre;
     }
 
-    const token = randomBytes(32).toString("hex");
-    const expira = new Date(Date.now() + VIGENCIA_TOKEN_RECUPERACION_MS);
-    await this.usuarioRepository.update(usuario.id, {
-      resetPasswordToken: hashToken(token),
-      resetPasswordExpires: expira,
-    });
+    let cambiaEmail = false;
+    if (dto.email !== undefined) {
+      const email = dto.email.trim().toLowerCase();
+      cambiaEmail = email !== usuario.email.toLowerCase();
+      if (cambiaEmail) {
+        if (!dto.actual) {
+          throw new BadRequestException({
+            statusCode: 400,
+            error: "Bad Request",
+            codigo: "contrasena_requerida",
+            message: "Para cambiar el correo debes indicar tu contraseña actual",
+          });
+        }
+        if (!(await bcrypt.compare(dto.actual, usuario.password))) {
+          throw this.contrasenaActualIncorrecta();
+        }
+        const otro = await this.buscarPorEmail(email);
+        if (otro && otro.id !== userId) throw this.emailEnUso();
+        cambios.email = email;
+        // Las sesiones abiertas se cierran: el correo es la llave de entrada de la cuenta.
+        cambios.tokenVersion = () => '"token_version" + 1';
+      }
+    }
 
-    this.logger.log(
-      `Recuperación de contraseña solicitada por el usuario ${usuario.id}`,
-    );
-    // TODO: enviar el enlace por correo. Hasta entonces, SOLO en development/test, se muestra
-    // el enlace en el log para poder probar el flujo; en producción nunca se registra.
-    // Solo con NODE_ENV explícito en development/test: sin definir (o cualquier otro valor) el enlace no se registra.
-    if (process.env.NODE_ENV === "development" || process.env.NODE_ENV === "test") {
+    if (Object.keys(cambios).length > 0) {
+      try {
+        await this.usuarioRepository.update(userId, cambios);
+      } catch (error) {
+        // Otra petición tomó el mismo correo entre la comprobación y el guardado.
+        if (error instanceof QueryFailedError && (error.driverError as { code?: string })?.code === "23505") {
+          throw this.emailEnUso();
+        }
+        throw error;
+      }
       this.logger.log(
-        `[SOLO DESARROLLO, no se registra en producción] enlace de recuperación del usuario ${usuario.id}: ` +
-          `http://localhost:4200/auth/restablecer-contrasena?token=${token}`,
+        `El usuario ${userId} actualizó su perfil${cambiaEmail ? " (cambió el correo: sesiones cerradas)" : ""}`,
       );
     }
+    return this.getProfile(userId);
   }
 
-  async restablecerContrasena(
-    token: string,
-    nuevaContrasena: string,
-  ): Promise<void> {
-    const usuario = await this.usuarioRepository.findOne({
-      where: { resetPasswordToken: hashToken(token), activo: true },
-    });
-    if (
-      !usuario ||
-      !usuario.resetPasswordExpires ||
-      usuario.resetPasswordExpires <= new Date()
-    ) {
-      throw new BadRequestException("Token inválido o expirado");
+  /**
+   * Cambia la contraseña propia. Sube la versión de sesión: todos los tokens emitidos antes (también el actual)
+   * dejan de valer y hay que iniciar sesión de nuevo.
+   */
+  async cambiarContrasena(userId: string, dto: CambiarContrasenaDto): Promise<void> {
+    const usuario = await this.usuarioRepository.findOne({ where: { id: userId } });
+    if (!usuario) throw new UnauthorizedException("Usuario no autorizado");
+    if (!(await bcrypt.compare(dto.actual, usuario.password))) {
+      throw this.contrasenaActualIncorrecta();
     }
-
-    await this.usuarioRepository.update(usuario.id, {
-      password: await hashPassword(nuevaContrasena),
-      resetPasswordToken: null,
-      resetPasswordExpires: null,
+    if (dto.nueva === dto.actual) {
+      throw new BadRequestException({
+        statusCode: 400,
+        error: "Bad Request",
+        codigo: "contrasena_igual",
+        message: "La contraseña nueva debe ser distinta de la actual",
+      });
+    }
+    await this.usuarioRepository.update(userId, {
+      password: await hashPassword(dto.nueva),
+      tokenVersion: () => '"token_version" + 1',
     });
-    this.logger.log(`Contraseña restablecida para el usuario ${usuario.id}`);
+    this.logger.log(`El usuario ${userId} cambió su contraseña`);
+  }
+
+  /** Búsqueda del correo sin distinguir mayúsculas. */
+  private buscarPorEmail(email: string): Promise<Usuario | null> {
+    return this.usuarioRepository
+      .createQueryBuilder("u")
+      .where("lower(u.email) = lower(:email)", { email: email.trim() })
+      .getOne();
+  }
+
+  private contrasenaActualIncorrecta(): BadRequestException {
+    return new BadRequestException({
+      statusCode: 400,
+      error: "Bad Request",
+      codigo: "contrasena_actual_incorrecta",
+      message: "La contraseña actual no es correcta",
+    });
+  }
+
+  private emailEnUso(): ConflictException {
+    return new ConflictException({
+      statusCode: 409,
+      error: "Conflict",
+      codigo: "email_en_uso",
+      message: "El email ya está registrado",
+    });
   }
 }

@@ -1,11 +1,13 @@
 import { ClassSerializerInterceptor, Module } from "@nestjs/common";
 import { ConfigModule, ConfigService } from "@nestjs/config";
 import { TypeOrmModule } from "@nestjs/typeorm";
+import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
 import { APP_GUARD, APP_INTERCEPTOR, Reflector } from "@nestjs/core";
 
 // Config
 import { getDatabaseConfig } from "./config/database.config";
 import { validateEnv } from "./config/env.validation";
+import { getThrottleConfig } from "./config/throttle.config";
 
 // Modules
 import { AuthModule } from "./auth/auth.module";
@@ -29,6 +31,7 @@ import { RedaccionModule } from "./modules/redaccion/redaccion.module";
 import { AnalisisModule } from "./modules/analisis/analisis.module";
 import { AgenteModule } from "./modules/agente/agente.module";
 import { RevisionesModule } from "./modules/revisiones/revisiones.module";
+import { SaludModule } from "./modules/salud/salud.module";
 
 // Guards
 import { JwtAuthGuard } from "./auth/guards/jwt-auth.guard";
@@ -50,7 +53,15 @@ import { RolesGuard } from "./auth/guards/roles.guard";
       inject: [ConfigService],
     }),
 
+    // Límite de peticiones por IP (global y estricto en el acceso)
+    ThrottlerModule.forRootAsync({
+      imports: [ConfigModule],
+      useFactory: getThrottleConfig,
+      inject: [ConfigService],
+    }),
+
     // Módulos de la aplicación
+    SaludModule,
     AuthModule,
     UsuariosModule,
     ClientesModule,
@@ -81,7 +92,11 @@ import { RolesGuard } from "./auth/guards/roles.guard";
         new ClassSerializerInterceptor(reflector),
       inject: [Reflector],
     },
-    // Guards globales
+    // Guards globales (el límite de peticiones va primero: frena también a quien no tiene token)
+    {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,

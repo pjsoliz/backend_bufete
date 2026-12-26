@@ -13,6 +13,7 @@ import { IaAuditoriaService } from "./ia-auditoria.service";
 import { IaColaService } from "./ia-cola.service";
 import { GEMINI_TIMEOUT_DEFECTO_MS, leerConfigIa, PROVEEDORES_ADMITIDOS } from "./ia-config";
 import { IaController } from "./ia.controller";
+import { IaEstadoController } from "./ia-estado.controller";
 import { IaService } from "./ia.service";
 import { LLM_PROVIDER, LlmProvider } from "./proveedores/llm-provider";
 import { ProveedorFalso } from "./proveedores/proveedor-falso";
@@ -25,7 +26,7 @@ import { GEMINI_MODELO_DEFECTO, GEMINI_MODELO_RESPALDO_DEFECTO, GEMINI_PRESUPUES
     NormasModule,
     TypeOrmModule.forFeature([IaTarea, IaAuditoria, Anonimizacion, Caso]),
   ],
-  controllers: [IaController],
+  controllers: [IaController, IaEstadoController],
   exports: [IaColaService, GuardiaEnvioService, IaAuditoriaService],
   providers: [
     IaService,

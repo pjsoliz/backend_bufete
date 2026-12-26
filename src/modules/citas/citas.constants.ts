@@ -14,6 +14,20 @@ export const HORARIOS_LABORALES_BASE = [
 
 export const MAX_DIAS_ANTICIPACION = 60;
 
+/** Duración fija de toda cita, en minutos: una cita a las 09:00 ocupa hasta las 10:00 y choca con otra a las 09:30. */
+export const DURACION_CITA_MIN = 60;
+
+/** Minutos desde medianoche de una hora `HH:mm` o `HH:mm:ss`. */
+export function minutosDeHora(hora: string): number {
+  const [h, m] = hora.toString().split(":");
+  return Number(h) * 60 + Number(m);
+}
+
+/** Dos citas de duración fija chocan si sus horas de inicio distan menos que la duración. */
+export function citasSeSuperponen(horaA: string, horaB: string): boolean {
+  return Math.abs(minutosDeHora(horaA) - minutosDeHora(horaB)) < DURACION_CITA_MIN;
+}
+
 export const ESTADOS_CITA = [
   "pendiente",
   "confirmada",

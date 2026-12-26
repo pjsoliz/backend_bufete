@@ -35,6 +35,11 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException("Usuario no autorizado");
     }
 
+    // Cambiar la contraseña sube la versión de sesión: los tokens emitidos antes dejan de valer.
+    if ((payload.tv ?? 0) !== (usuario.tokenVersion ?? 0)) {
+      throw new UnauthorizedException("Sesión caducada. Inicia sesión de nuevo.");
+    }
+
     const ultimoAcceso = usuario.ultimoAcceso?.getTime() ?? 0;
     if (Date.now() - ultimoAcceso > INTERVALO_ULTIMO_ACCESO_MS) {
       await this.usuarioRepository.update(usuario.id, {

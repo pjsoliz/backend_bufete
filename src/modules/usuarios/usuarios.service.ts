@@ -5,9 +5,11 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { FindOptionsWhere, Like, Repository } from "typeorm";
+import { FindOptionsWhere, ILike, Repository } from "typeorm";
+import { patronContiene } from "../../common/utils/like";
 import { hashPassword } from "../../common/utils/password";
 import { sinPassword, UsuarioPublico } from "../../common/utils/usuario";
+import { QueryDeepPartialEntity } from "typeorm/query-builder/QueryPartialEntity";
 import { Usuario } from "../../entities/usuario.entity";
 import { CreateUsuarioDto, UpdateUsuarioDto } from "./dto/usuario.dto";
 
@@ -53,8 +55,8 @@ export class UsuariosService {
     const where: FindOptionsWhere<Usuario> | FindOptionsWhere<Usuario>[] =
       busqueda
         ? [
-            { ...base, nombreCompleto: Like(`%${busqueda}%`) },
-            { ...base, email: Like(`%${busqueda}%`) },
+            { ...base, nombreCompleto: ILike(patronContiene(busqueda)) },
+            { ...base, email: ILike(patronContiene(busqueda)) },
           ]
         : base;
 
@@ -83,10 +85,13 @@ export class UsuariosService {
     }
 
     const cambios: UpdateUsuarioDto = { ...dto };
+    const parche: QueryDeepPartialEntity<Usuario> = { ...cambios };
     if (dto.password) {
-      cambios.password = await hashPassword(dto.password);
+      parche.password = await hashPassword(dto.password);
+      // Los tokens emitidos antes del cambio de contraseña dejan de valer.
+      parche.tokenVersion = () => '"token_version" + 1';
     }
-    await this.usuarioRepository.update(id, cambios);
+    await this.usuarioRepository.update(id, parche);
     return this.findOne(id);
   }
 

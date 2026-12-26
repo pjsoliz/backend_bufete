@@ -3,6 +3,8 @@ export interface JwtPayload {
   sub: string;
   email: string;
   rol: string;
+  /** Versión de sesión del usuario al emitir el token (si no coincide con la de la BD, el token ya no vale). */
+  tv: number;
 }
 
 /** Usuario autenticado que Passport deja disponible en cada petición. */
