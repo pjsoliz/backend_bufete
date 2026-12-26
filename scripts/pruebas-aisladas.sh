@@ -20,6 +20,6 @@ for _ in $(seq 40); do curl -sf "localhost:$puerto/api/salud" >/dev/null && brea
 fallos=0
 for s in "$@"; do
   node "scripts/crud-check-$s.js" </dev/null > "$tmp/$s.log" 2>&1 || fallos=1
-  echo "== $s"; grep -E "❌|🎉|Error:" "$tmp/$s.log" | head -12
+  echo "== $s"; grep -E "❌|🎉|Error" "$tmp/$s.log" | head -12
 done
 exit $fallos

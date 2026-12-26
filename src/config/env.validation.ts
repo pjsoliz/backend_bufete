@@ -107,6 +107,8 @@ function validarIa(config: Record<string, unknown>): void {
     ["IA_REINTENTOS", 0],
     ["IA_TOPE_DIARIO_TOKENS", 0],
     ["IA_TOPE_DIARIO_TOKENS_USUARIO", 0],
+    ["IA_TAREAS_SIMULTANEAS", 1],
+    ["IA_TAREAS_POR_USUARIO", 1],
   ];
   for (const [nombre, minimo] of enteros) {
     const valor = config[nombre];

@@ -205,7 +205,7 @@ Crear cliente
 Actualizar cliente
 
 #### DELETE /api/clientes/:id
-Eliminar cliente
+Archivar cliente (borra solo con `?definitivo=true`)
 
 ---
 

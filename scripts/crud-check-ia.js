@@ -18,6 +18,8 @@
  * Códigos de salida: 0 todo bien, 1 fallos, 2 el servidor no tiene ANONIMIZACION_CLAVE.
  */
 const { execFileSync } = require('child_process');
+// El mismo límite que usa el servidor (IA_TAREAS_POR_USUARIO).
+const POR_USUARIO = Number(process.env.IA_TAREAS_POR_USUARIO) || 5;
 const { request, subirArchivo, ok, esperar, crearAbogado, ejecutar } = require('./lib/comun');
 
 const SIN_LENTO = process.argv.includes('--sin-lento');
@@ -269,13 +271,13 @@ ejecutar(async (admin, creados) => {
     let x = await request('POST', base, { agente: 'resumen', documentoIds: [docGrande] }, a.token);
     ok(x.status === 413, `texto de más de 200 000 caracteres -> 413 (obtenido ${x.status})`);
     ok(x.data && x.data.codigo === 'texto_demasiado_largo' && typeof x.data.message === 'string', '413: el cuerpo trae codigo texto_demasiado_largo y message');
-    const activas = [1, 2, 3].map(() =>
+    const activas = Array.from({ length: POR_USUARIO }).map(() =>
       sql(`INSERT INTO ia_tareas (caso_id, agente, documento_ids, estado, prompt_version, creado_por_usuario_id)
            VALUES ('${casoId}', 'resumen', '["${docOk}"]'::jsonb, 'procesando', 'v1', '${usuarioA}') RETURNING id`),
     );
     if (activas.every(Boolean)) {
       x = await request('POST', base, { agente: 'resumen', documentoIds: [docOk] }, a.token);
-      ok(x.status === 429, `con 3 tareas activas, la siguiente -> 429 (obtenido ${x.status})`);
+      ok(x.status === 429, `con el límite de tareas activas, la siguiente -> 429 (obtenido ${x.status})`);
       ok(x.data && x.data.codigo === 'demasiadas_tareas' && typeof x.data.message === 'string', '429: el cuerpo trae codigo demasiadas_tareas y message');
       const deB = await request('POST', `/casos/${casoId}/ia/tareas`, { agente: 'resumen', documentoIds: [docOk] }, b.token);
       ok(deB.status === 404, 'el límite es por usuario: B sigue recibiendo su 404 de alcance');

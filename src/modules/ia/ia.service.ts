@@ -19,7 +19,7 @@ import { DocumentosService } from "../documentos/documentos.service";
 import { AGENTES, AGENTES_RESULTADO_OCULTO, ConfigAgente, esAgente, etiquetaVersion, NombreAgente } from "./agentes";
 import { CrearTareaDto, TareaIaVista } from "./dto/crear-tarea.dto";
 import { GuardiaBloqueoError, GuardiaEnvioService } from "./guardia-envio.service";
-import { leerConfigIa, MAX_CARACTERES_TAREA, MAX_TAREAS_ACTIVAS_USUARIO } from "./ia-config";
+import { leerConfigIa, MAX_CARACTERES_TAREA } from "./ia-config";
 import { IaAuditoriaService } from "./ia-auditoria.service";
 import { escenarioDeCabecera } from "./escenario";
 import { rehidratar } from "./rehidratar";
@@ -38,6 +38,7 @@ export function excepcionDeGuardia(error: GuardiaBloqueoError): UnprocessableEnt
     message: error.message,
     codigo: error.codigo,
     documentoId: error.documentoId,
+    ...(error.casoId ? { casoId: error.casoId } : {}),
     ...(error.motivo ? { motivo: error.motivo } : {}),
     ...(error.codigo === "riesgo_residual" ? { riesgos: error.riesgos ?? [] } : {}),
   });
@@ -125,12 +126,13 @@ export class IaService {
       const activas = await em.count(IaTarea, {
         where: { creadoPorUsuarioId: usuarioId, conversacionId: IsNull(), estado: In(["en_cola", "procesando"]) },
       });
-      if (activas >= MAX_TAREAS_ACTIVAS_USUARIO) {
+      const maximo = leerConfigIa(this.config).tareasPorUsuario;
+      if (activas >= maximo) {
         throw new HttpException(
           {
             statusCode: 429,
             error: "Too Many Requests",
-            message: `Ya tienes ${MAX_TAREAS_ACTIVAS_USUARIO} tareas de IA en curso: espera a que termine alguna`,
+            message: `Ya tienes ${maximo} tareas de IA en curso: espera a que termine alguna`,
             codigo: "demasiadas_tareas",
           },
           HttpStatus.TOO_MANY_REQUESTS,

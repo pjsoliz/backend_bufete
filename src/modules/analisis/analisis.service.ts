@@ -24,7 +24,7 @@ import { escenarioDeCabecera } from "../ia/escenario";
 import { GuardiaBloqueoError, GuardiaEnvioService } from "../ia/guardia-envio.service";
 import { IaAuditoriaService } from "../ia/ia-auditoria.service";
 import { IaColaService } from "../ia/ia-cola.service";
-import { leerConfigIa, MAX_CARACTERES_TAREA, MAX_TAREAS_ACTIVAS_USUARIO } from "../ia/ia-config";
+import { leerConfigIa, MAX_CARACTERES_TAREA } from "../ia/ia-config";
 import { ADVERTENCIA_DATOS_AJENOS, excepcionDeGuardia } from "../ia/ia.service";
 import {
   ContextoAnalisis,
@@ -286,10 +286,11 @@ export class AnalisisService implements OnModuleInit, OnModuleDestroy {
       const activas = await em.count(IaTarea, {
         where: { creadoPorUsuarioId: usuario.id, conversacionId: IsNull(), estado: In(["en_cola", "procesando"]) },
       });
-      if (activas >= MAX_TAREAS_ACTIVAS_USUARIO) {
+      const maximo = leerConfigIa(this.config).tareasPorUsuario;
+      if (activas >= maximo) {
         throw demasiados(
           "demasiadas_tareas",
-          `Ya tienes ${MAX_TAREAS_ACTIVAS_USUARIO} tareas de IA en curso: espera a que termine alguna`,
+          `Ya tienes ${maximo} tareas de IA en curso: espera a que termine alguna`,
         );
       }
       const tarea = await em.save(

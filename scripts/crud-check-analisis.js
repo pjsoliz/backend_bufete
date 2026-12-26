@@ -25,6 +25,8 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
+// El mismo límite que usa el servidor (IA_TAREAS_POR_USUARIO).
+const POR_USUARIO = Number(process.env.IA_TAREAS_POR_USUARIO) || 5;
 const { request, subirArchivo, ok, esperar, crearAbogado, ejecutar } = require('./lib/comun');
 
 const PG_CONTENEDOR = process.env.PG_CONTENEDOR || 'bufete-postgres';
@@ -320,13 +322,13 @@ ejecutar(async (admin, creados) => {
     const casoL = await nuevoCaso(a.token, 'limites');
     const docL = await subirRevisado(a.token, casoL);
     const falsas = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < POR_USUARIO; i++) {
       const t = sql(`INSERT INTO ia_tareas (caso_id, agente, documento_ids, estado, prompt_version, creado_por_usuario_id) VALUES ('${casoL}', 'resumen', '[]', 'procesando', 'v1', '${a.usuarioId}') RETURNING id`)?.[0]?.[0];
       if (t) falsas.push(t);
     }
-    ok(falsas.length === 3, 'tres tareas activas inventadas');
+    ok(falsas.length === POR_USUARIO, 'tareas activas inventadas hasta el límite');
     r = await request('POST', `/casos/${casoL}/documentos/${docL}/analisis`, null, a.token);
-    ok(r.status === 429 && !!r.data && r.data.codigo === 'demasiadas_tareas', `tres tareas activas del usuario: 429 demasiadas_tareas (${r.status})`);
+    ok(r.status === 429 && !!r.data && r.data.codigo === 'demasiadas_tareas', `límite de tareas activas del usuario: 429 demasiadas_tareas (${r.status})`);
     if (falsas.length > 0) sql(`DELETE FROM ia_tareas WHERE id IN (${falsas.map((i) => `'${i}'`).join(',')})`);
     ok(sql(`SELECT count(*) FROM ia_analisis WHERE caso_id = '${casoL}'`)?.[0]?.[0] === '0', 'el 429 no dejó análisis a medias');
 
@@ -456,7 +458,7 @@ ejecutar(async (admin, creados) => {
     }
   } finally {
     for (const [tabla, id] of filasFalsas) sql(`DELETE FROM ${tabla} WHERE id = '${id}'`);
-    for (const id of casos) await request('DELETE', `/casos/${id}`, null, admin);
+    for (const id of casos) await request('DELETE', `/casos/${id}?definitivo=true`, null, admin);
     sql(`DELETE FROM normas WHERE nombre = ${lit(NORMA)}`);
     const ids = [...new Set(casosAuditados)].filter(Boolean);
     if (ids.length > 0) sql(`DELETE FROM ia_auditoria WHERE caso_id IN (${ids.map((i) => `'${i}'`).join(',')})`);

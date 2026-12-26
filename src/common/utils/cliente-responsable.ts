@@ -13,6 +13,9 @@ export function asegurarMismoResponsable(
   cliente: Cliente,
   abogadoId: string,
 ): void {
+  if (cliente.archivadoEn) {
+    throw new BadRequestException("El cliente está archivado: restáuralo antes de abrir casos o citas");
+  }
   if (cliente.abogadoId && cliente.abogadoId !== abogadoId) {
     throw new BadRequestException(
       "El cliente está a cargo de otro abogado. Reasigne primero el cliente.",

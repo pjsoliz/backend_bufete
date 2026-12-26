@@ -42,7 +42,6 @@ import {
 
 /** Flujos `en_curso` por caso y por usuario. */
 export const MAX_FLUJOS_POR_CASO = 1;
-export const MAX_FLUJOS_POR_USUARIO = 2;
 /** Flujos que lista `GET /redaccion`. */
 const MAX_LISTADO = 50;
 
@@ -111,6 +110,13 @@ export class RedaccionService {
 
     // Guardia síncrona por los documentos (responde 422 antes de crear nada); la cola la repite en cada paso.
     const textos: string[] = [];
+    try {
+      await this.guardia.asegurarConsentimiento(casoId);
+    } catch (error) {
+      if (!(error instanceof GuardiaBloqueoError)) throw error;
+      await auditarBloqueo(error.codigo);
+      throw excepcionDeGuardia(error);
+    }
     for (const id of dto.documentoIds) {
       try {
         textos.push(await this.guardia.verificar(casoId, id));
@@ -278,13 +284,11 @@ export class RedaccionService {
     if ((await em.count(IaFlujo, { where: { casoId, estado: "en_curso" } })) >= MAX_FLUJOS_POR_CASO) {
       throw demasiados("flujo_en_curso", "Este caso ya tiene un borrador en redacción: espera a que termine");
     }
-    if (
-      (await em.count(IaFlujo, { where: { creadoPorUsuarioId: usuarioId, estado: "en_curso" } })) >=
-      MAX_FLUJOS_POR_USUARIO
-    ) {
+    const maximo = leerConfigIa(this.config).tareasPorUsuario;
+    if ((await em.count(IaFlujo, { where: { creadoPorUsuarioId: usuarioId, estado: "en_curso" } })) >= maximo) {
       throw demasiados(
         "demasiados_flujos",
-        `Ya tienes ${MAX_FLUJOS_POR_USUARIO} borradores en redacción: espera a que termine alguno`,
+        `Ya tienes ${maximo} borradores en redacción: espera a que termine alguno`,
       );
     }
     const nuevo = await em.save(

@@ -31,7 +31,6 @@ import { IaColaService } from "../ia/ia-cola.service";
 import {
   leerConfigIa,
   MAX_CARACTERES_TAREA,
-  MAX_TAREAS_ACTIVAS_USUARIO,
   MARGEN_BARRIDO_MS,
   TOPE_TOTAL_TAREA_MS,
 } from "../ia/ia-config";
@@ -232,6 +231,13 @@ export class RevisionesService implements OnModuleInit, OnModuleDestroy {
         throw error;
       }
     } else {
+      try {
+        await this.guardia.asegurarConsentimiento(casoId);
+      } catch (error) {
+        if (!(error instanceof GuardiaBloqueoError)) throw error;
+        await auditarBloqueo(error.codigo);
+        throw excepcionDeGuardia(error);
+      }
       const borrador = await this.borradores.findOne({ where: { id: dto.borradorId as string, casoId } });
       if (!borrador) throw new NotFoundException("Borrador no encontrado");
       const flujo = await this.flujos.findOne({ where: { id: borrador.flujoId } });
@@ -283,10 +289,11 @@ export class RevisionesService implements OnModuleInit, OnModuleDestroy {
       const activas = await em.count(IaTarea, {
         where: { creadoPorUsuarioId: usuario.id, conversacionId: IsNull(), estado: In(["en_cola", "procesando"]) },
       });
-      if (activas >= MAX_TAREAS_ACTIVAS_USUARIO) {
+      const maximo = leerConfigIa(this.config).tareasPorUsuario;
+      if (activas >= maximo) {
         throw demasiados(
           "demasiadas_tareas",
-          `Ya tienes ${MAX_TAREAS_ACTIVAS_USUARIO} tareas de IA en curso: espera a que termine alguna`,
+          `Ya tienes ${maximo} tareas de IA en curso: espera a que termine alguna`,
         );
       }
       const tarea = await em.save(

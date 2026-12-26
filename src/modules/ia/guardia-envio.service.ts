@@ -3,15 +3,18 @@ import { InjectRepository } from "@nestjs/typeorm";
 import { ConfigService } from "@nestjs/config";
 import { Repository } from "typeorm";
 import { Anonimizacion } from "../../entities/anonimizacion.entity";
-import { revisionAutomaticaPermitida } from "./ia-config";
+import { Caso } from "../../entities/caso.entity";
+import { consentimientoExigido, revisionAutomaticaPermitida } from "./ia-config";
 import { AnonimizacionService } from "../anonimizacion/anonimizacion.service";
 
 export type CodigoGuardia =
+  | "sin_consentimiento"
   | "documento_no_revisado"
   | "documento_desactualizado"
   | "riesgo_residual";
 
 export const CODIGOS_GUARDIA: readonly CodigoGuardia[] = [
+  "sin_consentimiento",
   "documento_no_revisado",
   "documento_desactualizado",
   "riesgo_residual",
@@ -24,6 +27,7 @@ export interface RiesgoPosicion {
 }
 
 const MENSAJES: Record<CodigoGuardia, string> = {
+  sin_consentimiento: "Falta registrar que el cliente autoriza usar IA en este caso",
   documento_no_revisado:
     "El documento no está revisado: anonimízalo y márcalo como revisado antes de enviarlo a la IA",
   documento_desactualizado: "El documento cambió: revísalo de nuevo",
@@ -35,10 +39,13 @@ const MENSAJES: Record<CodigoGuardia, string> = {
 export class GuardiaBloqueoError extends Error {
   constructor(
     readonly codigo: CodigoGuardia,
-    readonly documentoId: string,
+    /** null solo con `sin_consentimiento` (es del caso, no de un documento). */
+    readonly documentoId: string | null,
     readonly riesgos?: RiesgoPosicion[],
     /** Solo con `documento_no_revisado`: por qué no basta la revisión que tiene. */
     readonly motivo?: "revision_automatica_no_permitida",
+    /** Solo con `sin_consentimiento`. */
+    readonly casoId?: string,
   ) {
     super(MENSAJES[codigo]);
     this.name = "GuardiaBloqueoError";
@@ -46,7 +53,7 @@ export class GuardiaBloqueoError extends Error {
 }
 
 /**
- * Guardia de envío: antes de CUALQUIER llamada al proveedor, por cada documento, comprueba que esté revisado, que
+ * Guardia de envío: antes de CUALQUIER llamada al proveedor, por cada documento, comprueba que el cliente autorizó usar IA en el caso, que esté revisado, que
  * siga igual que cuando se revisó (recalculado con el mapa actual y los ajustes guardados) y que el escáner de
  * riesgo residual no encuentre nada. Devuelve solo el texto anonimizado.
  */
@@ -59,9 +66,21 @@ export class GuardiaEnvioService {
     private readonly anonimizacion: AnonimizacionService,
     @InjectRepository(Anonimizacion)
     private readonly anonimizaciones: Repository<Anonimizacion>,
+    @InjectRepository(Caso)
+    private readonly casos: Repository<Caso>,
   ) {}
 
+  /** Bloquea si el caso no tiene registrada la autorización del cliente (ver `consentimientoExigido`). */
+  async asegurarConsentimiento(casoId: string): Promise<void> {
+    if (!consentimientoExigido(this.config)) return;
+    const caso = await this.casos.findOne({ where: { id: casoId }, select: { id: true, iaConsentimientoEn: true } });
+    if (!caso?.iaConsentimientoEn) {
+      throw new GuardiaBloqueoError("sin_consentimiento", null, undefined, undefined, casoId);
+    }
+  }
+
   async verificar(casoId: string, documentoId: string): Promise<string> {
+    await this.asegurarConsentimiento(casoId);
     const fila = await this.anonimizaciones.findOne({ where: { documentoId } });
     if (!fila || fila.estado !== "revisado") {
       throw new GuardiaBloqueoError("documento_no_revisado", documentoId);

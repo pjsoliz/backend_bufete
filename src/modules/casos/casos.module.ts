@@ -8,6 +8,7 @@ import { Abogado } from "../../entities/abogado.entity";
 import { Cita } from "../../entities/cita.entity";
 import { CasosController } from "./casos.controller";
 import { CasosService } from "./casos.service";
+import { ConsentimientoService } from "./consentimiento.service";
 
 @Module({
   imports: [
@@ -21,7 +22,7 @@ import { CasosService } from "./casos.service";
     ]),
   ],
   controllers: [CasosController],
-  providers: [CasosService],
+  providers: [CasosService, ConsentimientoService],
   exports: [CasosService],
 })
 export class CasosModule {}

@@ -17,6 +17,7 @@ import {
   CASOS_CERRADOS,
 } from "../../common/utils/cliente-responsable";
 import { Alcance } from "../../common/utils/alcance";
+import { leerPagina, Listado } from "../../common/utils/paginacion";
 import { patronContiene } from "../../common/utils/like";
 import { soloDefinidos } from "../../common/utils/solo-definidos";
 import { Caso } from "../../entities/caso.entity";
@@ -209,7 +210,7 @@ export class CasosService {
     return this.findOne(casoId, alcance);
   }
 
-  async findAll(filterDto: FilterCasosDto, alcance: Alcance): Promise<Caso[]> {
+  async findAll(filterDto: FilterCasosDto, alcance: Alcance): Promise<Listado<Caso>> {
     const query = this.casoRepository
       .createQueryBuilder("caso")
       .leftJoinAndSelect("caso.cliente", "cliente")
@@ -218,6 +219,7 @@ export class CasosService {
       // Una admisión es un borrador de `/admisiones`: nunca aparece en los casos.
       .where("caso.estado <> :admision", { admision: ESTADO_ADMISION });
 
+    if (filterDto.sinArchivados) query.andWhere("caso.estado <> 'archivado'");
     if (filterDto.estado) {
       query.andWhere("caso.estado = :estado", { estado: filterDto.estado });
     }
@@ -232,7 +234,7 @@ export class CasosService {
     }
     if (filterDto.busqueda) {
       query.andWhere(
-        "(caso.titulo ILIKE :b OR caso.codigoCaso ILIKE :b OR caso.nurej ILIKE :b OR cliente.nombreCompleto ILIKE :b)",
+        "(caso.titulo ILIKE :b OR caso.codigoCaso ILIKE :b OR caso.nurej ILIKE :b OR cliente.nombreCompleto ILIKE :b OR abogado.nombre ILIKE :b)",
         { b: patronContiene(filterDto.busqueda) },
       );
     }
@@ -244,7 +246,15 @@ export class CasosService {
     } else {
       query.orderBy("caso.createdAt", "DESC");
     }
-    return query.getMany();
+    const pagina = leerPagina(filterDto.pagina, filterDto.porPagina);
+    if (!pagina) {
+      const filas = await query.getMany();
+      return { filas, total: filas.length };
+    }
+    // Todas las uniones son de muchos a uno: LIMIT/OFFSET directos no parten ningún caso.
+    query.addOrderBy("caso.id", "ASC").limit(pagina.limite).offset(pagina.salto);
+    const [filas, total] = await query.getManyAndCount();
+    return { filas, total };
   }
 
   /** Un caso ajeno responde 404 para no revelar que existe. */
@@ -624,6 +634,14 @@ export class CasosService {
     });
   }
 
+  /** Archiva sin borrar nada; queda como actuación del caso. */
+  async archivar(id: string, usuarioId: string): Promise<{ message: string }> {
+    const caso = await this.findOne(id, undefined);
+    if (caso.estado !== "archivado") await this.updateEstado(id, { estado: "archivado" }, undefined, usuarioId);
+    return { message: "Caso archivado" };
+  }
+
+  /** Borrado definitivo (`?definitivo=true`): elimina el caso y sus archivos. */
   async remove(id: string): Promise<{ message: string }> {
     const caso = await this.findOne(id, undefined);
     await this.casoRepository.remove(caso);

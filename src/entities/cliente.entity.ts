@@ -55,6 +55,10 @@ export class Cliente {
   @Column({ type: "uuid", name: "abogado_id", nullable: true })
   abogadoId: string | null;
 
+  /** Cuándo se archivó; null = vigente. Un cliente archivado no sale en los listados ni admite casos o citas nuevos. */
+  @Column({ type: "timestamp", name: "archivado_en", nullable: true })
+  archivadoEn: Date | null;
+
   @CreateDateColumn({ name: "created_at" })
   createdAt: Date;
 

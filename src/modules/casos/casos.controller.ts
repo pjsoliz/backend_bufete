@@ -9,16 +9,21 @@ import {
   Post,
   Put,
   Query,
+  Res,
   UseInterceptors,
 } from "@nestjs/common";
+import { Response } from "express";
 import { CurrentUser, Roles } from "../../auth/decorators/auth.decorators";
 import { AuthUser } from "../../auth/auth.types";
 import { alcanceDe } from "../../common/utils/alcance";
 import { NoStoreInterceptor } from "../../common/interceptors/no-store.interceptor";
+import { CABECERA_TOTAL } from "../../common/utils/paginacion";
 import { CasosService } from "./casos.service";
+import { ConsentimientoService, ConsentimientoVista } from "./consentimiento.service";
 import { ControlProcesal } from "./control-procesal";
 import {
   AvanzarEtapaDto,
+  ConsentimientoIaDto,
   CreateActuacionDto,
   CreateCasoDto,
   FilterCasosDto,
@@ -31,7 +36,10 @@ import { CasoActuacion } from "../../entities/caso-actuacion.entity";
 @Controller("casos")
 @Roles("admin", "abogado")
 export class CasosController {
-  constructor(private readonly casosService: CasosService) {}
+  constructor(
+    private readonly casosService: CasosService,
+    private readonly consentimiento: ConsentimientoService,
+  ) {}
 
   @Post()
   create(
@@ -42,11 +50,14 @@ export class CasosController {
   }
 
   @Get()
-  findAll(
+  async findAll(
     @Query() filterDto: FilterCasosDto,
     @CurrentUser() user: AuthUser,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<Caso[]> {
-    return this.casosService.findAll(filterDto, alcanceDe(user));
+    const { filas, total } = await this.casosService.findAll(filterDto, alcanceDe(user));
+    res.setHeader(CABECERA_TOTAL, total);
+    return filas;
   }
 
   @Get(":id")
@@ -104,9 +115,24 @@ export class CasosController {
     return this.casosService.avanzarEtapa(id, dto, alcanceDe(user), user.id);
   }
 
+  /** Registra o retira la autorización del cliente para usar IA. Vale también para una admisión en curso. */
+  @Put(":id/consentimiento-ia")
+  consentimientoIa(
+    @Param("id", ParseUUIDPipe) id: string,
+    @Body() dto: ConsentimientoIaDto,
+    @CurrentUser() user: AuthUser,
+  ): Promise<ConsentimientoVista> {
+    return this.consentimiento.registrar(id, dto.otorgado, alcanceDe(user), user.id);
+  }
+
+  /** Archiva el caso (no borra nada). Solo con `?definitivo=true` se eliminan el caso y sus archivos. */
   @Delete(":id")
   @Roles("admin")
-  remove(@Param("id", ParseUUIDPipe) id: string): Promise<{ message: string }> {
-    return this.casosService.remove(id);
+  remove(
+    @Param("id", ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Query("definitivo") definitivo?: string,
+  ): Promise<{ message: string }> {
+    return definitivo === "true" ? this.casosService.remove(id) : this.casosService.archivar(id, user.id);
   }
 }

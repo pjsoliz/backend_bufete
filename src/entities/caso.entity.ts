@@ -74,6 +74,13 @@ export class Caso {
   @Column({ type: "date", name: "fecha_cierre", nullable: true })
   fechaCierre: string | null;
 
+  /** Cuándo se registró que el cliente autoriza usar IA en el caso; null = sin autorización. */
+  @Column({ type: "timestamp", name: "ia_consentimiento_en", nullable: true })
+  iaConsentimientoEn: Date | null;
+
+  @Column({ type: "uuid", name: "ia_consentimiento_por", nullable: true, select: false })
+  iaConsentimientoPor: string | null;
+
   @Column({ type: "uuid", name: "creado_por_usuario_id", nullable: true })
   creadoPorUsuarioId: string | null;
 

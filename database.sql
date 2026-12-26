@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Bufete Genesis: esquema completo de la base de datos
 -- ============================================================================
--- Generado con `pg_dump --schema-only --no-owner --no-privileges` de la base al día con la migración 019,
+-- Generado con `pg_dump --schema-only --no-owner --no-privileges` de la base al día con la migración 020,
 -- más los datos de catálogo (oficinas, áreas de derecho, tipos de cita y de caso) y el usuario administrador SIN
 -- contraseña utilizable. No contiene datos personales de clientes.
 --
@@ -243,6 +243,8 @@ CREATE TABLE public.casos (
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
     updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
     fecha_cierre date,
+    ia_consentimiento_en timestamp without time zone,
+    ia_consentimiento_por uuid,
     CONSTRAINT casos_cliente_o_admision_check CHECK (((cliente_id IS NOT NULL) OR ((estado)::text = 'admision'::text)))
 );
 
@@ -266,6 +268,20 @@ COMMENT ON COLUMN public.casos.prioridad IS 'SIN USO desde 017: se podrá elimin
 --
 
 COMMENT ON COLUMN public.casos.fecha_cierre IS 'Día (hora de Bolivia) en que el caso pasó a cerrado o archivado; NULL mientras está abierto.';
+
+
+--
+-- Name: COLUMN casos.ia_consentimiento_en; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.casos.ia_consentimiento_en IS 'Cuándo se registró que el cliente autoriza usar IA en este caso; NULL = sin autorización.';
+
+
+--
+-- Name: COLUMN casos.ia_consentimiento_por; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.casos.ia_consentimiento_por IS 'Usuario que registró la autorización.';
 
 
 --
@@ -349,6 +365,7 @@ CREATE TABLE public.clientes (
     estado_civil character varying(20),
     ocupacion character varying(100),
     notas text,
+    archivado_en timestamp without time zone,
     CONSTRAINT clientes_ci_extension_check CHECK (((ci_extension IS NULL) OR ((ci_extension)::text = ANY ((ARRAY['LP'::character varying, 'CB'::character varying, 'SC'::character varying, 'OR'::character varying, 'PT'::character varying, 'CH'::character varying, 'TJ'::character varying, 'BE'::character varying, 'PD'::character varying])::text[])))),
     CONSTRAINT clientes_estado_civil_check CHECK (((estado_civil IS NULL) OR ((estado_civil)::text = ANY ((ARRAY['soltero'::character varying, 'casado'::character varying, 'divorciado'::character varying, 'viudo'::character varying, 'union_libre'::character varying])::text[]))))
 );
@@ -380,6 +397,13 @@ COMMENT ON COLUMN public.clientes.user_id_plataforma IS 'SIN USO desde 017: se p
 --
 
 COMMENT ON COLUMN public.clientes.notas IS 'Notas internas: solo las ve el abogado responsable del cliente (y el admin).';
+
+
+--
+-- Name: COLUMN clientes.archivado_en; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.clientes.archivado_en IS 'Cuándo se archivó el cliente; NULL = vigente.';
 
 
 --
@@ -1500,6 +1524,14 @@ ALTER TABLE ONLY public.casos
 
 
 --
+-- Name: casos casos_ia_consentimiento_por_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.casos
+    ADD CONSTRAINT casos_ia_consentimiento_por_fkey FOREIGN KEY (ia_consentimiento_por) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
 -- Name: casos casos_tipo_caso_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1876,4 +1908,5 @@ INSERT INTO schema_migrations (nombre) VALUES
 ('016_bloqueos.sql'),
 ('017_simplificar_campos.sql'),
 ('018_sesion_cierre_indices.sql'),
-('019_canal_whatsapp.sql');
+('019_canal_whatsapp.sql'),
+('020_consentimiento_y_archivado.sql');

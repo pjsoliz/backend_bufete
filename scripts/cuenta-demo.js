@@ -29,7 +29,7 @@ async function main() {
     const abogado = (await pedir('GET', '/abogados')).find((a) => a.email === DEMO.email);
     if (abogado) {
       const clientes = (await pedir('GET', '/clientes')).filter((c) => c.abogadoId === abogado.id);
-      for (const c of clientes) await pedir('DELETE', `/clientes/${c.id}`);
+      for (const c of clientes) await pedir('DELETE', `/clientes/${c.id}?definitivo=true`);
       await pedir('DELETE', `/abogados/${abogado.id}`);
     }
     await pedir('DELETE', `/usuarios/${usuario.id}`);

@@ -242,7 +242,12 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
     }[] = await this.dataSource.query(
       `SELECT c.id, c.titulo, c.caso_id AS "casoId", ca.codigo_caso AS "casoCodigo", c.especialidad,
               COALESCE((SELECT max(m.created_at) FROM ia_mensajes m WHERE m.conversacion_id = c.id), c.created_at) AS "ultimoMensajeEn",
-              EXISTS (SELECT 1 FROM ia_mensajes m WHERE m.conversacion_id = c.id AND m.estado = 'procesando') AS procesando,
+              EXISTS (SELECT 1 FROM ia_mensajes m
+                        LEFT JOIN ia_analisis an ON m.referencia_tipo = 'analisis' AND an.id = m.referencia_id
+                        LEFT JOIN ia_flujos fl ON m.referencia_tipo = 'flujo' AND fl.id = m.referencia_id
+                        LEFT JOIN ia_revisiones re ON m.referencia_tipo = 'revision' AND re.id = m.referencia_id
+                       WHERE m.conversacion_id = c.id AND (m.estado = 'procesando' OR an.estado = 'en_curso'
+                          OR fl.estado = 'en_curso' OR re.estado = 'en_curso')) AS procesando,
               c.seudonimos_enviados AS seudonimos
          FROM ia_conversaciones c LEFT JOIN casos ca ON ca.id = c.caso_id
         ${condiciones.length > 0 ? `WHERE ${condiciones.join(" AND ")}` : ""}
@@ -365,6 +370,15 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
 
     // Documentos: del caso del abogado, revisados y sin riesgo (guardia completa). 404 / 422.
     const textosDocumentos: string[] = [];
+    if (casoId) {
+      try {
+        await this.guardia.asegurarConsentimiento(casoId);
+      } catch (error) {
+        if (!(error instanceof GuardiaBloqueoError)) throw error;
+        await this.auditar(usuarioId, casoId, error.codigo, conversacionId);
+        throw excepcionDeGuardia(error);
+      }
+    }
     for (const documentoId of documentoIds) {
       await this.documentos.asegurarDocumento(casoId as string, documentoId, alcance);
       try {

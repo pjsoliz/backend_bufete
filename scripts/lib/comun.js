@@ -117,7 +117,7 @@ async function crearAbogado(adminToken, etiqueta, creados) {
 
 /** El orden importa: borrar un cliente arrastra sus citas y casos, que impiden borrar al abogado. */
 async function limpiar(adminToken, creados) {
-  for (const id of creados.clientes) await request('DELETE', `/clientes/${id}`, null, adminToken);
+  for (const id of creados.clientes) await request('DELETE', `/clientes/${id}?definitivo=true`, null, adminToken);
   for (const id of creados.abogados) await request('DELETE', `/abogados/${id}`, null, adminToken);
   for (const id of creados.usuarios) await request('DELETE', `/usuarios/${id}`, null, adminToken);
 }

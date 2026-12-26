@@ -66,8 +66,6 @@ export type CodigoError =
   | "texto_demasiado_largo"
   | (typeof CODIGOS_GUARDIA)[number];
 
-/** Tareas que se procesan a la vez. */
-export const MAX_TAREAS_SIMULTANEAS = 2;
 const INTERVALO_MS = 1000;
 const INTERVALO_BARRIDO_MS = 30_000;
 const ESPERA_BASE_MS = 200;
@@ -115,7 +113,7 @@ interface Acumulado {
 
 /**
  * Procesador de tareas dentro del backend: cada segundo toma tareas `en_cola` con `FOR UPDATE SKIP LOCKED` (como
- * máximo 2 a la vez). Al arrancar devuelve a la cola las que quedaron en `procesando` (el proceso se cayó) y cada
+ * máximo `IA_TAREAS_SIMULTANEAS` a la vez, repartidas entre usuarios). Al arrancar devuelve a la cola las que quedaron en `procesando` (el proceso se cayó) y cada
  * 30 s un barrido reencola las que llevan en `procesando` más que el tope total de una tarea más 60 s.
  */
 @Injectable()
@@ -195,7 +193,8 @@ export class IaColaService implements OnModuleInit, OnModuleDestroy {
     if (this.tomando) return;
     this.tomando = true;
     try {
-      while (this.enCurso < MAX_TAREAS_SIMULTANEAS && this.temporizador) {
+      const cupos = leerConfigIa(this.config).tareasSimultaneas;
+      while (this.enCurso < cupos && this.temporizador) {
         const tarea = await this.reclamar();
         if (!tarea) break;
         this.enCurso++;
@@ -216,12 +215,18 @@ export class IaColaService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** Reclama la tarea más antigua en cola en una sola sentencia (el bloqueo `SKIP LOCKED` evita duplicados). */
+  /**
+   * Reclama una tarea en cola en una sola sentencia (el bloqueo `SKIP LOCKED` evita duplicados). Reparto justo: primero
+   * quien tiene menos tareas procesándose y, a igualdad, la más antigua; así un abogado con muchas no hace esperar a otro.
+   */
   private async reclamar(): Promise<IaTarea | null> {
     const resultado = await this.dataSource.query(
       `UPDATE ia_tareas SET estado = 'procesando', updated_at = CURRENT_TIMESTAMP
-        WHERE id = (SELECT id FROM ia_tareas WHERE estado = 'en_cola'
-                     ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+        WHERE id = (SELECT t.id FROM ia_tareas t WHERE t.estado = 'en_cola'
+                     ORDER BY (SELECT count(*) FROM ia_tareas p
+                                WHERE p.estado = 'procesando' AND p.creado_por_usuario_id = t.creado_por_usuario_id),
+                              t.created_at
+                     LIMIT 1 FOR UPDATE OF t SKIP LOCKED)
         RETURNING id`,
     );
     const filas: { id: string }[] = Array.isArray(resultado[0]) ? resultado[0] : resultado;
@@ -392,8 +397,16 @@ export class IaColaService implements OnModuleInit, OnModuleDestroy {
       throw new FalloDefinitivo("prompt_no_disponible");
     }
 
-    // Guardia, por segunda vez, justo antes de llamar al proveedor.
+    // Guardia, por segunda vez, justo antes de llamar al proveedor (la autorización del cliente pudo retirarse).
     const textos: string[] = [];
+    if (tarea.casoId) {
+      try {
+        await this.guardia.asegurarConsentimiento(tarea.casoId);
+      } catch (error) {
+        if (error instanceof GuardiaBloqueoError) throw new FalloDefinitivo(error.codigo);
+        throw error;
+      }
+    }
     if (tarea.documentoIds.length > 0 && !tarea.casoId) throw new FalloDefinitivo("error_proveedor");
     for (const documentoId of tarea.documentoIds) {
       try {

@@ -12,6 +12,7 @@ Reglas del espacio de trabajo, roles y política de modelos: `../CLAUDE.md`. Pla
 ## Convenciones
 - Alcance por abogado: `alcanceDe(user)` (`src/common/utils/alcance.ts`) en el controlador; el servicio lo recibe como parámetro y responde 404 a lo ajeno. La cuenta se vincula con `abogados.usuario_id`.
 - Controladores delgados; lógica y filtros de propiedad en el servicio. DTOs con `class-validator`.
+- `DELETE` de casos y clientes archiva; solo `?definitivo=true` borra. Paginación, autorización de IA y cola en paralelo: `docs/FASE11_PARALELO_Y_ARCHIVO.md`.
 - Errores con excepciones HTTP de Nest; registros con `Logger`, nunca `console.*`.
 - Propiedad de datos por abogado: ver `../.claude/rules/roles-y-datos.md`.
 - Skills: `bufete-backend-modulo` (cómo crear o cambiar un módulo aquí) y `nestjs-best-practices` (referencia general; ignorar `micro-*`).
@@ -20,7 +21,7 @@ Reglas del espacio de trabajo, roles y política de modelos: `../CLAUDE.md`. Pla
 1. `npm run build`
 2. Con la base levantada y el backend corriendo (`npm run start:dev`):
    - `node scripts/smoke-test.js --compare`
-   - `node scripts/crud-check.js`, `crud-check-personas.js`, `crud-check-auth.js` y el `crud-check-<modulo>.js` del módulo tocado (IA: `crud-check-ia.js`; corpus legal: `crud-check-normas.js`; admisión: `crud-check-admision.js`; redacción con IA: `crud-check-redaccion.js`)
+   - `node scripts/crud-check.js`, `crud-check-personas.js`, `crud-check-auth.js` y el `crud-check-<modulo>.js` del módulo tocado (IA: `crud-check-ia.js`; corpus legal: `crud-check-normas.js`; admisión: `crud-check-admision.js`; redacción con IA: `crud-check-redaccion.js`; archivado y autorización: `crud-check-archivo.js`; cola en paralelo: `crud-check-paralelo.js`)
 3. Si cambió la API: exportar OpenAPI y `node scripts/openapi-diff.js docs/openapi.baseline.json docs/openapi.nuevo.json`; regenerar baselines solo con aprobación.
    - Suites de IA (o todas, en paralelo) sin gastar cuota ni tocar datos: `bash scripts/pruebas-aisladas.sh <n> <suite...>`.
 No hay Jest: las pruebas son estos scripts. Todo módulo nuevo trae su `scripts/crud-check-<modulo>.js`.

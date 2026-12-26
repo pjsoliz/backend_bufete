@@ -7,6 +7,10 @@ export interface ConfigIa {
   reintentos: number;
   topeDiarioTokens: number;
   topeDiarioTokensUsuario: number;
+  /** Tareas que el servidor procesa a la vez (IA_TAREAS_SIMULTANEAS). */
+  tareasSimultaneas: number;
+  /** Tareas en cola o en proceso por usuario, y también sus borradores en redacción (IA_TAREAS_POR_USUARIO). */
+  tareasPorUsuario: number;
   /** `x-ia-escenario` se acepta (y se respeta al procesar). */
   escenariosPermitidos: boolean;
 }
@@ -15,8 +19,6 @@ export interface ConfigIa {
 export const TOPE_TOTAL_TAREA_MS = 120_000;
 /** Margen tras el tope total antes de que el barrido reencole una tarea que quedó en `procesando`. */
 export const MARGEN_BARRIDO_MS = 60_000;
-/** Máximo de tareas en cola o procesando por usuario. */
-export const MAX_TAREAS_ACTIVAS_USUARIO = 3;
 /** Máximo de caracteres de texto anonimizado enviados en una tarea. */
 export const MAX_CARACTERES_TAREA = 200_000;
 /** Tamaño máximo de la respuesta del proveedor que se intenta interpretar como JSON. */
@@ -46,6 +48,14 @@ export function revisionAutomaticaPermitida(config: ConfigService): boolean {
   return leerConfigIa(config).proveedor === "falso" || config.get<string>("IA_REVISION_AUTOMATICA") === "true";
 }
 
+/**
+ * ¿Hace falta la autorización del cliente registrada en el caso? Siempre con un proveedor real; con el falso nada sale del
+ * servidor, así que solo si IA_EXIGIR_CONSENTIMIENTO=true (pruebas).
+ */
+export function consentimientoExigido(config: ConfigService): boolean {
+  return leerConfigIa(config).proveedor !== "falso" || String(config.get("IA_EXIGIR_CONSENTIMIENTO")) === "true";
+}
+
 /** Lee la configuración de IA de `.env` (validada al arrancar en `config/env.validation.ts`). */
 export function leerConfigIa(config: ConfigService): ConfigIa {
   const proveedor = config.get<string>("IA_PROVEEDOR");
@@ -61,6 +71,8 @@ export function leerConfigIa(config: ConfigService): ConfigIa {
     reintentos: entero(config.get("IA_REINTENTOS"), 2),
     topeDiarioTokens: entero(config.get("IA_TOPE_DIARIO_TOKENS"), 200_000),
     topeDiarioTokensUsuario: entero(config.get("IA_TOPE_DIARIO_TOKENS_USUARIO"), 50_000),
+    tareasSimultaneas: Math.max(1, entero(config.get("IA_TAREAS_SIMULTANEAS"), 4)),
+    tareasPorUsuario: Math.max(1, entero(config.get("IA_TAREAS_POR_USUARIO"), 5)),
     escenariosPermitidos,
   };
 }

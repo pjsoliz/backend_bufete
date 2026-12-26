@@ -5,6 +5,7 @@ import { NestExpressApplication } from "@nestjs/platform-express";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import helmet from "helmet";
 import { AppModule } from "./app.module";
+import { CABECERA_TOTAL } from "./common/utils/paginacion";
 import { esEntornoDePruebas } from "./config/throttle.config";
 
 const ORIGENES_CORS_POR_DEFECTO = "http://localhost:4200,http://localhost:4201";
@@ -54,6 +55,7 @@ async function bootstrap() {
   app.enableCors({
     origin: origenesPermitidos(),
     credentials: true,
+    exposedHeaders: [CABECERA_TOTAL],
   });
 
   app.setGlobalPrefix("api");

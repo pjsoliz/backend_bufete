@@ -5,8 +5,9 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
-import { FindOptionsWhere, ILike, Repository } from "typeorm";
+import { In, Repository } from "typeorm";
 import { patronContiene } from "../../common/utils/like";
+import { Listado, Pagina } from "../../common/utils/paginacion";
 import { Alcance } from "../../common/utils/alcance";
 import { soloDefinidos } from "../../common/utils/solo-definidos";
 import { asegurarAbogadoActivo } from "../../common/utils/asegurar-abogado-activo";
@@ -22,7 +23,7 @@ import {
   reasignarPendientes,
 } from "./reasignar-pendientes";
 
-export const FILTROS_ESTADO_CLIENTE = ["activos", "inactivos", "todos"] as const;
+export const FILTROS_ESTADO_CLIENTE = ["activos", "inactivos", "todos", "archivados"] as const;
 export type FiltroEstadoCliente = (typeof FILTROS_ESTADO_CLIENTE)[number];
 
 /** Cliente de la lista con su actividad (para ordenar y filtrar Activos/Inactivos). */
@@ -100,75 +101,63 @@ export class ClientesService {
   /**
    * Lista de clientes con `casosActivos` y `ultimaActividad`. Activo = tiene un caso no cerrado ni archivado o una cita
    * pendiente o confirmada de hoy en adelante. Orden: activos primero y, dentro de cada grupo, la actividad más reciente
-   * primero. `estado`: `activos`, `inactivos` o `todos` (por defecto). El abogado solo cuenta sus propios casos y citas.
+   * primero. `estado`: `activos`, `inactivos`, `todos` (por defecto) o `archivados` (solo estos los incluye). El abogado
+   * solo cuenta sus propios casos y citas. Con `pagina` sale solo esa parte; `total` cuenta todos los que cumplen el filtro.
    */
-  async findAll(alcance: Alcance, busqueda?: string, estado: FiltroEstadoCliente = "todos"): Promise<ClienteConActividad[]> {
+  async findAll(
+    alcance: Alcance,
+    busqueda?: string,
+    estado: FiltroEstadoCliente = "todos",
+    pagina: Pagina | null = null,
+  ): Promise<Listado<ClienteConActividad>> {
     if (!(FILTROS_ESTADO_CLIENTE as readonly string[]).includes(estado)) {
-      throw new BadRequestException("El estado debe ser: activos, inactivos o todos");
+      throw new BadRequestException("El estado debe ser: activos, inactivos, todos o archivados");
     }
-    const clientes = await this.buscar(alcance, busqueda);
-    if (clientes.length === 0) return [];
     const { hoyStr, horaStr } = getFechaHoraBolivia();
-    const filas: { id: string; casosActivos: number; citaFutura: boolean; ultimaActividad: Date | null }[] =
+    const actividad: { id: string; casosActivos: number; activo: boolean; ultimaActividad: Date | null; total: number }[] =
       await this.clienteRepository.query(
-        `SELECT c.id,
-                (SELECT count(*)::int FROM casos k WHERE k.cliente_id = c.id AND k.estado NOT IN ('cerrado', 'archivado', 'admision')
-                    AND ($2::uuid IS NULL OR k.abogado_id = $2)) AS "casosActivos",
-                EXISTS (SELECT 1 FROM citas t WHERE t.cliente_id = c.id AND t.estado IN ('pendiente', 'confirmada')
-                    AND (t.fecha > $3::date OR (t.fecha = $3::date AND t.hora >= $4::time))
-                    AND ($2::uuid IS NULL OR t.abogado_id = $2)) AS "citaFutura",
-                GREATEST(
-                  c.updated_at,
-                  (SELECT max(k.updated_at) FROM casos k WHERE k.cliente_id = c.id AND ($2::uuid IS NULL OR k.abogado_id = $2)),
-                  (SELECT max(a.created_at) FROM caso_actuaciones a JOIN casos k ON k.id = a.caso_id
-                    WHERE k.cliente_id = c.id AND ($2::uuid IS NULL OR k.abogado_id = $2)),
-                  (SELECT max(t.updated_at) FROM citas t WHERE t.cliente_id = c.id AND ($2::uuid IS NULL OR t.abogado_id = $2))
-                ) AS "ultimaActividad"
-           FROM clientes c WHERE c.id = ANY($1::uuid[])`,
-        [clientes.map((c) => c.id), alcance ?? null, hoyStr, horaStr],
+        `WITH base AS (
+           SELECT c.id, c.nombre_completo,
+                  (SELECT count(*)::int FROM casos k WHERE k.cliente_id = c.id AND k.estado NOT IN ('cerrado', 'archivado', 'admision')
+                      AND ($1::uuid IS NULL OR k.abogado_id = $1)) AS casos_activos,
+                  EXISTS (SELECT 1 FROM citas t WHERE t.cliente_id = c.id AND t.estado IN ('pendiente', 'confirmada')
+                      AND (t.fecha > $2::date OR (t.fecha = $2::date AND t.hora >= $3::time))
+                      AND ($1::uuid IS NULL OR t.abogado_id = $1)) AS cita_futura,
+                  GREATEST(
+                    c.updated_at,
+                    (SELECT max(k.updated_at) FROM casos k WHERE k.cliente_id = c.id AND ($1::uuid IS NULL OR k.abogado_id = $1)),
+                    (SELECT max(a.created_at) FROM caso_actuaciones a JOIN casos k ON k.id = a.caso_id
+                      WHERE k.cliente_id = c.id AND ($1::uuid IS NULL OR k.abogado_id = $1)),
+                    (SELECT max(t.updated_at) FROM citas t WHERE t.cliente_id = c.id AND ($1::uuid IS NULL OR t.abogado_id = $1))
+                  ) AS ultima
+             FROM clientes c
+            WHERE ($1::uuid IS NULL OR c.abogado_id = $1)
+              AND (c.archivado_en IS NOT NULL) = ($5::text = 'archivados')
+              AND ($4::text IS NULL OR c.nombre_completo ILIKE $4 OR c.email ILIKE $4 OR c.telefono ILIKE $4 OR c.ci ILIKE $4)
+         ), marcados AS (SELECT *, (casos_activos > 0 OR cita_futura) AS activo FROM base)
+         SELECT id, casos_activos AS "casosActivos", activo, ultima AS "ultimaActividad", (count(*) OVER ())::int AS total
+           FROM marcados
+          WHERE $5::text IN ('todos', 'archivados') OR activo = ($5::text = 'activos')
+          ORDER BY activo DESC, ultima DESC NULLS LAST, nombre_completo, id
+          LIMIT $6::int OFFSET $7::int`,
+        [alcance ?? null, hoyStr, horaStr, busqueda ? patronContiene(busqueda) : null, estado, pagina?.limite ?? null, pagina?.salto ?? 0],
       );
-    const actividad = new Map(filas.map((f) => [f.id, f]));
-    const lista = clientes.map((c) => {
-      const a = actividad.get(c.id);
-      const casosActivos = a?.casosActivos ?? 0;
-      return {
-        activo: casosActivos > 0 || a?.citaFutura === true,
-        cliente: Object.assign(c, {
-          activo: casosActivos > 0 || a?.citaFutura === true,
-          casosActivos,
-          ultimaActividad: a?.ultimaActividad ? new Date(a.ultimaActividad).toISOString() : null,
-        }) as ClienteConActividad,
-      };
-    });
-    return lista
-      .filter((x) => estado === "todos" || (estado === "activos") === x.activo)
-      .sort(
-        (x, y) =>
-          Number(y.activo) - Number(x.activo) ||
-          (y.cliente.ultimaActividad ?? "").localeCompare(x.cliente.ultimaActividad ?? "") ||
-          x.cliente.nombreCompleto.localeCompare(y.cliente.nombreCompleto, "es"),
-      )
-      .map((x) => x.cliente);
-  }
-
-  private buscar(alcance: Alcance, busqueda?: string): Promise<Cliente[]> {
-    const base: FindOptionsWhere<Cliente> = alcance
-      ? { abogadoId: alcance }
-      : {};
-    const patron = busqueda ? ILike(patronContiene(busqueda)) : undefined;
-    const where: FindOptionsWhere<Cliente> | FindOptionsWhere<Cliente>[] =
-      patron
-        ? [
-            { ...base, nombreCompleto: patron },
-            { ...base, email: patron },
-            { ...base, telefono: patron },
-            { ...base, ci: patron },
-          ]
-        : base;
-    return this.clienteRepository.find({
-      where,
-      order: { nombreCompleto: "ASC" },
-    });
+    if (actividad.length === 0) return { filas: [], total: 0 };
+    const clientes = await this.clienteRepository.find({ where: { id: In(actividad.map((a) => a.id)) } });
+    const porId = new Map(clientes.map((c) => [c.id, c]));
+    const filas: ClienteConActividad[] = [];
+    for (const a of actividad) {
+      const cliente = porId.get(a.id);
+      if (!cliente) continue;
+      filas.push(
+        Object.assign(cliente, {
+          activo: a.activo,
+          casosActivos: a.casosActivos,
+          ultimaActividad: a.ultimaActividad ? new Date(a.ultimaActividad).toISOString() : null,
+        }),
+      );
+    }
+    return { filas, total: actividad[0].total };
   }
 
   /** Un cliente ajeno responde 404 para no revelar que existe. */
@@ -225,6 +214,41 @@ export class ClientesService {
     return this.findOne(id, alcance);
   }
 
+  /** Archiva sin borrar nada. 409 si aún tiene casos abiertos (admisiones incluidas) o citas por venir. */
+  async archivar(id: string, alcance: Alcance): Promise<{ message: string }> {
+    await this.clienteRepository.manager.transaction(async (em) => {
+      const cliente = await em.findOne(Cliente, {
+        where: alcance ? { id, abogadoId: alcance } : { id },
+        lock: { mode: "pessimistic_write" },
+      });
+      if (!cliente) throw new NotFoundException(`Cliente con ID ${id} no encontrado`);
+      if (cliente.archivadoEn) return;
+      const { hoyStr } = getFechaHoraBolivia();
+      const [pendiente]: { casos: number; citas: number }[] = await em.query(
+        `SELECT (SELECT count(*)::int FROM casos WHERE cliente_id = $1 AND estado NOT IN ('cerrado', 'archivado')) AS casos,
+                (SELECT count(*)::int FROM citas WHERE cliente_id = $1 AND estado IN ('pendiente', 'confirmada') AND fecha >= $2::date) AS citas`,
+        [id, hoyStr],
+      );
+      if (pendiente.casos > 0 || pendiente.citas > 0) {
+        throw new ConflictException({
+          statusCode: 409,
+          error: "Conflict",
+          codigo: "cliente_con_pendientes",
+          message: `No se puede archivar: tiene ${pendiente.casos} caso(s) abierto(s) y ${pendiente.citas} cita(s) por atender`,
+        });
+      }
+      await em.update(Cliente, { id }, { archivadoEn: new Date() });
+    });
+    return { message: "Cliente archivado" };
+  }
+
+  async restaurar(id: string, alcance: Alcance): Promise<{ message: string }> {
+    await this.findOne(id, alcance);
+    await this.clienteRepository.update({ id }, { archivadoEn: null });
+    return { message: "Cliente restaurado" };
+  }
+
+  /** Borrado definitivo (`?definitivo=true`): elimina al cliente, sus citas, sus casos y sus archivos. */
   async remove(id: string): Promise<{ message: string }> {
     const cliente = await this.findOne(id, undefined);
     const casos = await this.clienteRepository.manager.find(Caso, {

@@ -1,14 +1,20 @@
+import { Type } from "class-transformer";
 import {
+  IsBoolean,
   IsEnum,
   IsIn,
+  IsInt,
   IsNotEmpty,
   IsOptional,
   ValidateIf,
   IsString,
   IsUUID,
   Matches,
+  Max,
   MaxLength,
+  Min,
 } from "class-validator";
+import { MAX_POR_PAGINA } from "../../../common/utils/paginacion";
 import {
   AMBITOS_ACTUACION,
   ETAPAS_PROCESALES,
@@ -193,7 +199,33 @@ export class AvanzarEtapaDto {
   nota?: string;
 }
 
+export class ConsentimientoIaDto {
+  /** true: el cliente autoriza usar IA en el caso; false: se retira la autorización. */
+  @IsBoolean()
+  otorgado: boolean;
+}
+
 export class FilterCasosDto {
+  /** Con `pagina` (desde 1) el listado sale por partes y el total va en la cabecera `X-Total-Count`. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(1_000_000)
+  pagina?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(MAX_POR_PAGINA)
+  porPagina?: number;
+
+  /** `true`: sin los casos archivados. */
+  @IsOptional()
+  @IsIn(["true"])
+  sinArchivados?: string;
+
   @IsOptional()
   @IsEnum(ESTADOS_CASO)
   estado?: string;

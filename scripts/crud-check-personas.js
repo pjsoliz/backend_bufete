@@ -106,16 +106,16 @@ async function probarClientes(adminToken, abogadoToken) {
     r = await request('POST', base, { nombreCompleto: 'ZZ-CHECK forzado', telefono: nuevo.telefono, forzar: true }, abogadoToken);
     const forzadoId = r.data && r.data.id;
     ok(r.status === 201 && !!forzadoId && !('forzar' in r.data), `con forzar:true se crea igual -> 201 (obtenido ${r.status})`);
-    if (forzadoId) await request('DELETE', `${base}/${forzadoId}`, null, adminToken);
+    if (forzadoId) await request('DELETE', `${base}/${forzadoId}?definitivo=true`, null, adminToken);
     r = await request('POST', base, { nombreCompleto: 'ZZ-CHECK sin datos repetidos', telefono: '0000001' }, abogadoToken);
     ok(r.status === 201, `teléfono distinto -> 201 (obtenido ${r.status})`);
-    if (r.data && r.data.id) await request('DELETE', `${base}/${r.data.id}`, null, adminToken);
+    if (r.data && r.data.id) await request('DELETE', `${base}/${r.data.id}?definitivo=true`, null, adminToken);
     r = await request('PUT', `${base}/${id}`, { nombreCompleto: 'ZZ-CHECK cliente editado' }, abogadoToken);
     ok(r.status === 200 && r.data && r.data.nombreCompleto === 'ZZ-CHECK cliente editado', `PUT como abogado -> 200 y cambia el nombre (obtenido ${r.status})`);
   } finally {
     r = await request('DELETE', `${base}/${id}`, null, abogadoToken);
     ok(r.status === 403, `DELETE como abogado -> 403 (obtenido ${r.status})`);
-    r = await request('DELETE', `${base}/${id}`, null, adminToken);
+    r = await request('DELETE', `${base}/${id}?definitivo=true`, null, adminToken);
     ok(r.status === 200, `DELETE como admin -> 200 (obtenido ${r.status})`);
     r = await request('GET', `${base}/${id}`, null, adminToken);
     ok(r.status === 404 && mensajeDe(r) === `Cliente con ID ${id} no encontrado`, `GET tras borrar -> 404 con su mensaje (obtenido ${r.status})`);

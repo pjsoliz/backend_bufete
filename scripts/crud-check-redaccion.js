@@ -27,6 +27,8 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const { execFileSync } = require('child_process');
+// El mismo límite que usa el servidor (IA_TAREAS_POR_USUARIO).
+const POR_USUARIO = Number(process.env.IA_TAREAS_POR_USUARIO) || 5;
 const { request, subirArchivo, descargar, ok, esperar, crearAbogado, ejecutar } = require('./lib/comun');
 
 const PG_CONTENEDOR = process.env.PG_CONTENEDOR || 'bufete-postgres';
@@ -598,14 +600,15 @@ ejecutar(async (admin, creados) => {
     r = await request('POST', rutaRed, cuerpoOk, a.token);
     ok(r.status === 429 && !!r.data && r.data.codigo === 'flujo_en_curso', 'un flujo en curso por caso: 429 flujo_en_curso');
     if (f1) sql(`DELETE FROM ia_flujos WHERE id = '${f1}'`);
-    const casoB1 = await nuevoCaso(a.token, 'limite 1');
-    const casoB2 = await nuevoCaso(a.token, 'limite 2');
-    const f2 = falso(casoB1, a.usuarioId);
-    const f3 = falso(casoB2, a.usuarioId);
+    const enCurso = [];
+    const casosLimite = [];
+    for (let i = 0; i < POR_USUARIO; i++) casosLimite.push(await nuevoCaso(a.token, `limite ${i}`));
+    for (const id of casosLimite) enCurso.push(falso(id, a.usuarioId));
+    const [casoB1, casoB2] = casosLimite;
     r = await request('POST', rutaRed, cuerpoOk, a.token);
-    ok(r.status === 429 && !!r.data && r.data.codigo === 'demasiados_flujos', 'dos flujos en curso por usuario: 429 demasiados_flujos');
+    ok(r.status === 429 && !!r.data && r.data.codigo === 'demasiados_flujos', 'límite de flujos en curso por usuario: 429 demasiados_flujos');
     ok(!!r.data && claves(r.data) === 'codigo,error,message,statusCode', `forma del 429 (${claves(r.data)})`);
-    if (f2 && f3) sql(`DELETE FROM ia_flujos WHERE id IN ('${f2}', '${f3}')`);
+    sql(`DELETE FROM ia_flujos WHERE id IN (${enCurso.filter(Boolean).map((i) => `'${i}'`).join(',')})`);
 
     if (!SIN_RETOMA) {
       console.log('\n--- Retoma de un flujo cuya tarea ya terminó (hasta ~75 s) ---');
@@ -654,7 +657,7 @@ ejecutar(async (admin, creados) => {
     r = await request('GET', `/casos/${casoA}/redaccion`, null, admin);
     ok(r.status === 200 && Array.isArray(r.data) && r.data.length >= 4, 'el admin ve los flujos de A');
   } finally {
-    for (const id of casos) await request('DELETE', `/casos/${id}`, null, admin);
+    for (const id of casos) await request('DELETE', `/casos/${id}?definitivo=true`, null, admin);
     sql(`DELETE FROM normas WHERE nombre = ${lit(NORMA)}`);
     const ids = [...new Set(casosAuditados)].filter(Boolean);
     if (ids.length > 0) sql(`DELETE FROM ia_auditoria WHERE caso_id IN (${ids.map((i) => `'${i}'`).join(',')})`);

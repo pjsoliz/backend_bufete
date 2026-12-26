@@ -19,6 +19,8 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
+// El mismo límite que usa el servidor (IA_TAREAS_POR_USUARIO).
+const POR_USUARIO = Number(process.env.IA_TAREAS_POR_USUARIO) || 5;
 const { request, subirArchivo, ok, esperar, crearAbogado, ejecutar } = require('./lib/comun');
 
 const PG_CONTENEDOR = process.env.PG_CONTENEDOR || 'bufete-postgres';
@@ -298,12 +300,12 @@ ejecutar(async (admin, creados) => {
 
     console.log('\n--- Límites (429) ---');
     const falsas = [];
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < POR_USUARIO; i++) {
       const t = sql(`INSERT INTO ia_tareas (caso_id, agente, documento_ids, estado, prompt_version, creado_por_usuario_id) VALUES ('${casoA}', 'resumen', '[]', 'procesando', 'v1', '${a.usuarioId}') RETURNING id`)?.[0]?.[0];
       if (t) falsas.push(t);
     }
     r = await request('POST', ruta, { documentoId: docA }, a.token);
-    ok(r.status === 429 && !!r.data && r.data.codigo === 'demasiadas_tareas', `tres tareas activas del usuario: 429 demasiadas_tareas (${r.status})`);
+    ok(r.status === 429 && !!r.data && r.data.codigo === 'demasiadas_tareas', `límite de tareas activas del usuario: 429 demasiadas_tareas (${r.status})`);
     if (falsas.length > 0) sql(`DELETE FROM ia_tareas WHERE id IN (${falsas.map((i) => `'${i}'`).join(',')})`);
 
     console.log('\n--- Nada real en la base; datos reales solo para el dueño ---');
@@ -347,7 +349,7 @@ ejecutar(async (admin, creados) => {
       esperar(await request('GET', `/casos/${casoA}/revisiones/${r.data.id}`, null, b.token), 404, 'ni con otro casoId');
     }
   } finally {
-    for (const id of casos) await request('DELETE', `/casos/${id}`, null, admin);
+    for (const id of casos) await request('DELETE', `/casos/${id}?definitivo=true`, null, admin);
     sql(`DELETE FROM normas WHERE nombre = ${lit(NORMA)}`);
     const ids = [...new Set(casosAuditados)].filter(Boolean);
     if (ids.length > 0) sql(`DELETE FROM ia_auditoria WHERE caso_id IN (${ids.map((i) => `'${i}'`).join(',')})`);
