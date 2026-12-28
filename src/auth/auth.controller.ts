@@ -15,6 +15,7 @@ import { CurrentUser, Public } from "./decorators/auth.decorators";
 import {
   ActualizarPerfilDto,
   CambiarContrasenaDto,
+  DefinirContrasenaDto,
   LoginDto,
   LoginResponseDto,
 } from "./dto/auth.dto";
@@ -71,6 +72,15 @@ export class AuthController {
     @Body() dto: CambiarContrasenaDto,
   ): Promise<void> {
     return this.authService.cambiarContrasena(user.id, dto);
+  }
+
+  /** Define la contraseña con el enlace de un solo uso. Cierra las sesiones que hubiera abiertas. */
+  @Public()
+  @Post("definir-contrasena")
+  @Throttle(ESTRICTO)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  definirContrasena(@Body() dto: DefinirContrasenaDto): Promise<void> {
+    return this.authService.definirContrasena(dto);
   }
 
   @Post("logout")

@@ -36,7 +36,7 @@ export class CrearConversacionDto {
   @Matches(/\S/, { message: "El título no puede ser solo espacios" })
   titulo?: string;
 
-  /** Solo el admin lo indica (y solo sin caso); para un abogado se toma del token. */
+  /** Se acepta por compatibilidad: siempre es el abogado autenticado. */
   @IsOptional()
   @IsUUID("4")
   abogadoId?: string;

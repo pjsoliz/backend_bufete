@@ -30,7 +30,7 @@ import { MIME_DOCX } from "./docx";
 
 @ApiTags("borradores")
 @Controller("casos/:casoId/borradores")
-@Roles("admin", "abogado")
+@Roles("abogado")
 @UseInterceptors(NoStoreInterceptor)
 export class BorradoresController {
   constructor(private readonly servicio: BorradoresService) {}

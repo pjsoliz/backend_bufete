@@ -8,7 +8,6 @@ import {
 import { InjectRepository } from "@nestjs/typeorm";
 import { EntityManager, Repository } from "typeorm";
 import { Alcance } from "../../common/utils/alcance";
-import { Abogado } from "../../entities/abogado.entity";
 import { BloqueoHorario } from "../../entities/bloqueo-horario.entity";
 import { DURACION_CITA_MIN, getFechaHoraBolivia } from "../citas/citas.constants";
 import { esFechaReal } from "../citas/citas.service";
@@ -53,8 +52,6 @@ export class BloqueosService {
   constructor(
     @InjectRepository(BloqueoHorario)
     private readonly repositorio: Repository<BloqueoHorario>,
-    @InjectRepository(Abogado)
-    private readonly abogadoRepository: Repository<Abogado>,
   ) {}
 
   /** Bloqueos que se superponen con [desde, hasta]. Un abogado solo ve los suyos. */
@@ -67,22 +64,17 @@ export class BloqueosService {
     if (dias > MAX_DIAS_CONSULTA) {
       throw new BadRequestException(`El rango no puede superar ${MAX_DIAS_CONSULTA} días`);
     }
-    const abogadoId = alcance ?? filtro.abogadoId;
     const consulta = this.repositorio
       .createQueryBuilder("b")
       .where("b.fechaInicio <= :hasta AND b.fechaFin >= :desde", { desde: filtro.desde, hasta: filtro.hasta });
-    if (abogadoId) consulta.andWhere("b.abogadoId = :abogadoId", { abogadoId });
+    consulta.andWhere("b.abogadoId = :alcance", { alcance });
     const filas = await consulta.orderBy("b.fechaInicio", "ASC").addOrderBy("b.horaInicio", "ASC").getMany();
     return filas.map(aRespuesta);
   }
 
   async crear(dto: CreateBloqueoDto, alcance: Alcance, usuarioId: string): Promise<BloqueoRespuesta> {
-    const abogadoId = alcance ?? dto.abogadoId;
-    if (!abogadoId) throw new BadRequestException("El abogado es requerido");
+    const abogadoId = alcance;
     this.validar(dto);
-    if (!alcance && !(await this.abogadoRepository.exists({ where: { id: abogadoId } }))) {
-      throw new BadRequestException("El abogado no existe");
-    }
 
     // Candado por abogado y día (el mismo que toma el alta de citas): una cita simultánea espera a este bloqueo
     // o se rechaza al verlo. Se toman en orden de fecha para no cruzarse con otra transacción.
@@ -121,7 +113,7 @@ export class BloqueosService {
 
   /** Un bloqueo ajeno responde 404 para no revelar que existe. */
   async eliminar(id: string, alcance: Alcance, usuarioId: string): Promise<void> {
-    const bloqueo = await this.repositorio.findOne({ where: alcance ? { id, abogadoId: alcance } : { id } });
+    const bloqueo = await this.repositorio.findOne({ where: { id, abogadoId: alcance } });
     if (!bloqueo) throw new NotFoundException("Bloqueo no encontrado");
     await this.repositorio.delete(id);
     this.logger.log(`Bloqueo ${id} eliminado (abogado ${bloqueo.abogadoId}) por el usuario ${usuarioId}`);

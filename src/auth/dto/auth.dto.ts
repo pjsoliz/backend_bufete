@@ -65,3 +65,17 @@ export class CambiarContrasenaDto {
   @MaxLength(200)
   nueva: string;
 }
+
+/** Definir la contraseña con el enlace de un solo uso que entrega el administrador. */
+export class DefinirContrasenaDto {
+  @IsString()
+  @IsNotEmpty({ message: "El enlace no es válido" })
+  @MaxLength(100)
+  token: string;
+
+  @IsString()
+  @IsNotEmpty({ message: "La contraseña nueva es requerida" })
+  @MinLength(MIN_CONTRASENA, { message: `La contraseña debe tener al menos ${MIN_CONTRASENA} caracteres` })
+  @MaxLength(200)
+  nueva: string;
+}

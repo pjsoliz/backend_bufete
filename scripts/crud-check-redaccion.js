@@ -29,7 +29,7 @@ const zlib = require('zlib');
 const { execFileSync } = require('child_process');
 // El mismo límite que usa el servidor (IA_TAREAS_POR_USUARIO).
 const POR_USUARIO = Number(process.env.IA_TAREAS_POR_USUARIO) || 5;
-const { request, subirArchivo, descargar, ok, esperar, crearAbogado, ejecutar } = require('./lib/comun');
+const { request, subirArchivo, descargar, ok, esperar, borrarConDueno, crearAbogado, ejecutar } = require('./lib/comun');
 
 const PG_CONTENEDOR = process.env.PG_CONTENEDOR || 'bufete-postgres';
 const PG_BASE = process.env.DB_DATABASE || 'bufete_genesis';
@@ -275,7 +275,7 @@ ejecutar(async (admin, creados) => {
     ok(!!prev2.data && !!prev.data && prev2.data.huella === prev.data.huella, 'la huella es estable para el mismo texto anónimo');
     const prevOtra = await request('POST', rutaPrev, { instrucciones: 'Enfatizar la urgencia del caso.' }, a.token);
     ok(!!prevOtra.data && !!prev.data && prevOtra.data.huella !== prev.data.huella, 'otro texto da otra huella');
-    esperar(await request('POST', rutaPrev, { instrucciones }, admin), 200, 'el admin también previsualiza');
+    esperar(await request('POST', rutaPrev, { instrucciones }, admin), 403, 'el admin no previsualiza');
     const flujosPrevios = sql(`SELECT count(*) FROM ia_flujos WHERE caso_id = '${casoA}'`)?.[0]?.[0];
     esperar(await request('POST', rutaRed, { ...cuerpoOk, instrucciones }, a.token), 400, 'instrucciones sin instruccionesHuella: 400');
     esperar(await request('POST', rutaRed, { ...cuerpoOk, instrucciones, instruccionesHuella: 'abc' }, a.token), 400, 'instruccionesHuella con mala forma: 400');
@@ -353,8 +353,7 @@ ejecutar(async (admin, creados) => {
     ok(!!v2 && v2.evaluacionJuez.correccionesObligatorias.length === 0 && v2.evaluacionJuez.riesgo === 'bajo' && v2.contenido.secciones.some((s) => s.titulo === 'Correcciones atendidas'), 'versión 2: el Redactor corrigió y el juez ya no exige correcciones');
     esperar(await request('GET', `/casos/${casoA}/borradores/${borradorV1}`, null, b.token), 404, 'B no abre el borrador de A');
     esperar(await request('GET', `/casos/${casoA}/borradores/${ID_FALSO}`, null, a.token), 404, 'borrador inexistente');
-    r = await request('GET', `/casos/${casoA}/borradores/${borradorV1}`, null, admin);
-    ok(r.status === 200 && hayNombreReal(JSON.stringify(r.data.contenido)), 'el admin ve el borrador rehidratado');
+    esperar(await request('GET', `/casos/${casoA}/borradores/${borradorV1}`, null, admin), 403, 'el admin no ve el borrador');
     const resp = await fetch(`${BASE_API}/casos/${casoA}/borradores/${borradorV1}`, { headers: { Authorization: `Bearer ${a.token}` } });
     ok((resp.headers.get('cache-control') || '').includes('no-store'), 'GET /borradores/:id lleva Cache-Control: no-store');
     const respFlujo = await fetch(`${BASE_API}${rutaRed}`, { headers: { Authorization: `Bearer ${a.token}` } });
@@ -654,10 +653,9 @@ ejecutar(async (admin, creados) => {
     esperar(await request('POST', `/casos/${casoDeB}/redaccion`, cuerpoOk, a.token), 404, 'A no crea flujos en el caso de B');
     r = await request('GET', `/casos/${casoDeB}/borradores`, null, b.token);
     ok(r.status === 200 && Array.isArray(r.data) && r.data.length === 0, 'B ve los borradores de su caso (vacío)');
-    r = await request('GET', `/casos/${casoA}/redaccion`, null, admin);
-    ok(r.status === 200 && Array.isArray(r.data) && r.data.length >= 4, 'el admin ve los flujos de A');
+    esperar(await request('GET', `/casos/${casoA}/redaccion`, null, admin), 403, 'el admin no ve los flujos');
   } finally {
-    for (const id of casos) await request('DELETE', `/casos/${id}?definitivo=true`, null, admin);
+    for (const id of casos) await borrarConDueno(creados, `/casos/${id}?definitivo=true`);
     sql(`DELETE FROM normas WHERE nombre = ${lit(NORMA)}`);
     const ids = [...new Set(casosAuditados)].filter(Boolean);
     if (ids.length > 0) sql(`DELETE FROM ia_auditoria WHERE caso_id IN (${ids.map((i) => `'${i}'`).join(',')})`);

@@ -203,7 +203,7 @@ export class IaService {
     return this.anonimizacion.mapaInverso(casoId);
   }
 
-  /** El resultado se rehidrata aquí, en el servidor, solo al responder al dueño del caso o al admin. */
+  /** El resultado se rehidrata aquí, en el servidor, solo al responder al dueño del caso. */
   private aVista(t: IaTarea, inverso: Map<string, string> | null): TareaIaVista {
     let resultado: unknown = null;
     const advertencias: string[] = [];

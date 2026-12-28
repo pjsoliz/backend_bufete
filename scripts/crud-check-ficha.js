@@ -27,8 +27,7 @@ ejecutar(async (admin, creados) => {
   ok(r.data.ci === '9876543' && r.data.ciExtension === 'LP' && r.data.fechaNacimiento === '1985-03-20' && r.data.estadoCivil === 'casado' && r.data.ocupacion === 'Docente' && r.data.direccion === 'Calle Falsa 123', 'la respuesta trae los campos de la ficha');
   r = await request('GET', `/clientes/${id}`, null, a.token);
   ok(r.status === 200 && r.data.notas === 'Nota privada', 'el dueño ve las notas en el detalle');
-  r = await request('GET', `/clientes/${id}`, null, admin);
-  ok(r.status === 200 && r.data.notas === 'Nota privada', 'el admin ve las notas');
+  esperar(await request('GET', `/clientes/${id}`, null, admin), 403, 'el admin no ve al cliente ni sus notas');
   esperar(await request('GET', `/clientes/${id}`, null, b.token), 404, 'B no ve el cliente de A');
   r = await request('GET', '/clientes', null, a.token);
   ok(r.status === 200 && !('notas' in (r.data[0] || {})), 'la lista no trae las notas');

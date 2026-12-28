@@ -4,7 +4,6 @@ import { ObjectLiteral, Repository, SelectQueryBuilder } from "typeorm";
 import { Alcance } from "../../common/utils/alcance";
 import { Cita } from "../../entities/cita.entity";
 import {
-  AbogadoSolicitado,
   AreaSolicitada,
   ConteoPorEstado,
   ConteoPorOrigen,
@@ -17,20 +16,6 @@ export class ReportesService {
     @InjectRepository(Cita)
     private readonly citaRepository: Repository<Cita>,
   ) {}
-
-  getAbogadosMasSolicitados(
-    mes?: number,
-    anio?: number,
-  ): Promise<AbogadoSolicitado[]> {
-    return this.topPorRelacion<AbogadoSolicitado>(
-      "abogado",
-      "a",
-      "abogado",
-      undefined,
-      mes,
-      anio,
-    );
-  }
 
   getAreasMasSolicitadas(
     alcance: Alcance,
@@ -67,9 +52,9 @@ export class ReportesService {
     };
   }
 
-  /** Top 10 de citas agrupadas por el nombre de una relación (abogado o área de derecho). */
+  /** Top 10 de citas agrupadas por el nombre de una relación (área de derecho). */
   private topPorRelacion<T>(
-    relacion: "abogado" | "areaDerecho",
+    relacion: "areaDerecho",
     alias: string,
     etiqueta: string,
     alcance: Alcance,
@@ -108,9 +93,7 @@ export class ReportesService {
     anio?: number,
   ): SelectQueryBuilder<Cita> {
     const query = this.citaRepository.createQueryBuilder("cita");
-    if (alcance) {
-      query.andWhere("cita.abogadoId = :alcance", { alcance });
-    }
+    query.andWhere("cita.abogadoId = :alcance", { alcance });
     return this.filtrarPorMes(query, mes, anio);
   }
 

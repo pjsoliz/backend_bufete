@@ -33,7 +33,7 @@ export class CreateClienteDto {
   @IsOptional()
   email?: string;
 
-  /** Solo lo usa el admin; para un abogado se toma del token. */
+  /** Se acepta por compatibilidad: siempre es el abogado autenticado. */
   @IsUUID("4")
   @IsOptional()
   abogadoId?: string;
@@ -74,7 +74,7 @@ export class CreateClienteDto {
   @MaxLength(100)
   ocupacion?: string | null;
 
-  /** Notas internas: solo las ve el abogado responsable (y el admin). */
+  /** Notas internas: solo las ve el abogado responsable. */
   @IsOptional()
   @Transform(vacioANull)
   @IsString()
@@ -102,7 +102,7 @@ export class UpdateClienteDto {
   @IsOptional()
   email?: string;
 
-  /** Reasignar el abogado responsable (solo admin). */
+  /** Se acepta por compatibilidad: siempre es el abogado autenticado. */
   @IsUUID("4")
   @IsOptional()
   abogadoId?: string;
@@ -143,7 +143,7 @@ export class UpdateClienteDto {
   @MaxLength(100)
   ocupacion?: string | null;
 
-  /** Notas internas: solo las ve el abogado responsable (y el admin). */
+  /** Notas internas: solo las ve el abogado responsable. */
   @IsOptional()
   @Transform(vacioANull)
   @IsString()

@@ -21,6 +21,9 @@ async function primero(ruta, token) {
   return r.data[0];
 }
 
+const psql = (q) =>
+  execFileSync('docker', ['exec', 'bufete-postgres', 'psql', '-U', 'postgres', '-d', process.env.DB_DATABASE || 'bufete_genesis', '-c', q], { stdio: 'ignore' });
+
 ejecutar(async (admin, creados) => {
   const a = await crearAbogado(admin, 'a', creados);
   const b = await crearAbogado(admin, 'b', creados);
@@ -41,7 +44,8 @@ ejecutar(async (admin, creados) => {
     hora: '09:00',
   };
   esperar(await request('POST', '/citas', nueva, b.token), 404, 'B agenda con el cliente de A');
-  esperar(await request('POST', '/citas', nueva, admin), 400, 'el admin agenda sin indicar abogado');
+  esperar(await request('POST', '/citas', { ...nueva, abogadoId: a.id }, admin), 403, 'el admin no agenda citas');
+  esperar(await request('GET', '/citas', null, admin), 403, 'ni las ve');
   esperar(await request('POST', '/citas', { ...nueva, urgencia: 'alta' }, a.token), 400, 'urgencia ya no se acepta');
   esperar(await request('POST', '/citas', { ...nueva, tipoCasoId: area.id }, a.token), 400, 'tipoCasoId ya no se acepta');
   esperar(await request('POST', '/citas', { ...nueva, oficinaId: area.id }, a.token), 400, 'oficinaId ya no se acepta');
@@ -64,8 +68,7 @@ ejecutar(async (admin, creados) => {
   esperar(await request('PUT', base, { descripcion: 'ZZ robada' }, b.token), 404, 'B edita la cita de A');
   esperar(await request('PATCH', `${base}/estado`, { estado: 'cancelada' }, b.token), 404, 'B cambia el estado');
   esperar(await request('DELETE', base, null, b.token), 404, 'B cancela la cita de A');
-  r = await request('GET', `/abogados/${a.id}`, null, b.token);
-  ok(r.status === 200 && r.data.citas.length === 0, 'el detalle del abogado A no le muestra sus citas a B');
+  esperar(await request('GET', `/abogados/${a.id}`, null, b.token), 404, 'B no ve la ficha de A');
   esperar(await request('GET', base), 401, 'sin token');
 
   console.log('\n--- /citas: el propio abogado ---');
@@ -110,48 +113,24 @@ ejecutar(async (admin, creados) => {
   ok(r.status === 200 && r.data.totalCitas === 3, 'A solo cuenta sus citas (una vigente y dos canceladas)');
   r = await request('GET', estadisticas, null, b.token);
   ok(r.status === 200 && r.data.totalCitas === 0, 'B no cuenta las citas de A');
-  esperar(await request('GET', '/reportes/abogados-mas-solicitados', null, a.token), 403, 'ranking de abogados solo para admin');
+  esperar(await request('GET', '/reportes/abogados-mas-solicitados', null, a.token), 404, 'el ranking de abogados ya no existe');
 
   r = await request('DELETE', base, null, a.token);
   esperar(r, 200, 'A cancela su cita');
 
-  console.log('\n--- responsable del cliente ---');
-  esperar(await request('POST', '/citas', { ...nueva, hora: '10:00', abogadoId: b.id }, admin), 400, 'el admin agenda a B con un cliente de A');
-  r = await request('POST', '/clientes', { nombreCompleto: 'ZZ-CHECK sin responsable' }, admin);
-  const libreId = r.data && r.data.id;
-  if (!libreId) throw new Error(`No se pudo crear el cliente sin responsable (${r.status})`);
-  creados.clientes.push(libreId);
-  r = await request('POST', '/citas', { ...nueva, clienteId: libreId, hora: '11:00', abogadoId: b.id }, admin);
-  esperar(r, 201, 'el admin agenda a B con un cliente sin responsable');
-  const citaB = r.data && r.data.id;
-  r = await request('GET', `/clientes/${libreId}`, null, b.token);
-  ok(r.status === 200 && r.data.abogadoId === b.id, 'el cliente queda a cargo de B');
-  if (citaB) {
-    esperar(await request('PUT', `/citas/${citaB}`, { abogadoId: a.id }, admin), 400, 'el admin pasa la cita a A sin reasignar el cliente');
-  }
-
-  console.log('\n--- reasignar el cliente ---');
-  const ruta = `/clientes/${clienteId}`;
+  console.log('\n--- la cita no cambia de abogado ---');
   r = await request('POST', '/citas', { ...nueva, hora: '11:00' }, a.token);
-  esperar(r, 201, 'A agenda otra cita a la misma hora que la de B');
+  esperar(r, 201, 'A agenda otra cita');
   const pendiente = `/citas/${r.data && r.data.id}`;
-  esperar(await request('PUT', ruta, { abogadoId: b.id }, admin), 409, 'reasignar con choque de horario');
-  r = await request('GET', ruta, null, admin);
-  ok(r.data.abogadoId === a.id, 'tras el choque el cliente sigue con A');
-  r = await request('GET', pendiente, null, admin);
-  ok(r.data.abogadoId === a.id, 'y la cita también');
+  esperar(await request('PUT', pendiente, { abogadoId: b.id }, a.token), 400, 'A no la pasa a B');
+  esperar(await request('PUT', pendiente, { abogadoId: b.id }, admin), 403, 'el admin tampoco');
+  esperar(await request('PUT', pendiente, { hora: '14:00' }, a.token), 200, 'A la reprograma');
+  esperar(await request('GET', pendiente, null, b.token), 404, 'B no la ve');
+  psql(`UPDATE clientes SET abogado_id = '${b.id}' WHERE id = '${clienteId}'`);
+  esperar(await request('PATCH', `${base}/estado`, { estado: 'pendiente' }, a.token), 400, 'A no reactiva una cita de un cliente que ya no es suyo');
+  psql(`UPDATE clientes SET abogado_id = '${a.id}' WHERE id = '${clienteId}'`);
 
-  esperar(await request('PUT', pendiente, { hora: '14:00' }, a.token), 200, 'A reprograma la cita');
-  esperar(await request('PUT', ruta, { abogadoId: b.id }, admin), 200, 'el admin reasigna el cliente a B');
-  r = await request('GET', pendiente, null, b.token);
-  ok(r.status === 200 && r.data.abogadoId === b.id, 'la cita pendiente pasa a B');
-  r = await request('GET', base, null, a.token);
-  ok(r.status === 200 && r.data.abogadoId === a.id, 'la cita cancelada se queda con A');
-  esperar(await request('GET', base, null, b.token), 404, 'B no ve el historial de A');
-  esperar(await request('PATCH', `${base}/estado`, { estado: 'pendiente' }, a.token), 400, 'A intenta reactivar una cita de un cliente que ya no es suyo');
-  esperar(await request('PUT', ruta, { abogadoId: null }, admin), 400, 'no se puede dejar sin responsable con citas pendientes');
-
-  console.log('\n--- cita con caso que cambia de abogado ---');
+  console.log('\n--- cita con caso ---');
   r = await request('POST', '/clientes', { nombreCompleto: 'ZZ-CHECK cliente caso cita' }, a.token);
   const clienteCaso = r.data && r.data.id;
   if (clienteCaso) {
@@ -159,21 +138,6 @@ ejecutar(async (admin, creados) => {
     r = await request('POST', '/casos', { titulo: 'ZZ-CHECK caso cita', clienteId: clienteCaso }, a.token);
     const casoDeA = r.data && r.data.id;
     r = await request('POST', '/citas', { ...nueva, clienteId: clienteCaso, hora: '15:00', casoId: casoDeA }, a.token);
-    const citaConCaso = r.data && r.data.id;
     ok(r.status === 201 && r.data.casoId === casoDeA, `cita ligada a un caso de A (${r.status})`);
-    let simulado = true;
-    try {
-      // El cliente sin responsable es el único modo de pasar la cita a otro abogado sin reasignar: se simula en la base.
-      execFileSync('docker', ['exec', 'bufete-postgres', 'psql', '-U', 'postgres', '-d', process.env.DB_DATABASE || 'bufete_genesis', '-c', `UPDATE clientes SET abogado_id = NULL WHERE id = '${clienteCaso}'`], { stdio: 'ignore' });
-    } catch {
-      simulado = false;
-      console.log('  (omitido: no hay acceso a docker para dejar al cliente sin responsable)');
-    }
-    if (citaConCaso && simulado) {
-      r = await request('PUT', `/citas/${citaConCaso}`, { abogadoId: b.id }, admin);
-      ok(r.status === 200 && r.data.abogadoId === b.id, `el admin pasa la cita a B (${r.status})`);
-      r = await request('GET', `/citas/${citaConCaso}`, null, admin);
-      ok(r.status === 200 && r.data.casoId === null, 'la cita se desliga del caso que no es del nuevo abogado');
-    }
   }
 });

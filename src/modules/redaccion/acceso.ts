@@ -15,7 +15,7 @@ export async function asegurarCasoDeAnalisis(
   alcance: Alcance,
 ): Promise<{ esAdmision: boolean }> {
   const caso = await casos.findOne({
-    where: alcance ? { id: casoId, abogadoId: alcance } : { id: casoId },
+    where: { id: casoId, abogadoId: alcance },
     select: { id: true, estado: true },
   });
   if (!caso) throw new NotFoundException("Caso no encontrado");
@@ -32,9 +32,7 @@ export async function asegurarCasoDeRedaccion(
   alcance: Alcance,
 ): Promise<void> {
   const existe = await casos.exists({
-    where: alcance
-      ? { id: casoId, abogadoId: alcance, estado: Not(ESTADO_ADMISION) }
-      : { id: casoId, estado: Not(ESTADO_ADMISION) },
+    where: { id: casoId, abogadoId: alcance, estado: Not(ESTADO_ADMISION) },
   });
   if (!existe) throw new NotFoundException("Caso no encontrado");
 }

@@ -19,7 +19,7 @@ import { RevisionesService } from "./revisiones.service";
 
 @ApiTags("revisiones")
 @Controller("casos/:casoId")
-@Roles("admin", "abogado")
+@Roles("abogado")
 @UseInterceptors(NoStoreInterceptor)
 export class RevisionesController {
   constructor(private readonly servicio: RevisionesService) {}

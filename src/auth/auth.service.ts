@@ -8,15 +8,17 @@ import {
 import { JwtService } from "@nestjs/jwt";
 import { InjectRepository } from "@nestjs/typeorm";
 import * as bcrypt from "bcrypt";
-import { Repository } from "typeorm";
+import { MoreThan, Repository } from "typeorm";
 import { esViolacionUnica } from "../common/utils/violacion-unica";
 import { QueryDeepPartialEntity } from "typeorm/query-builder/QueryPartialEntity";
+import { huellaEnlace } from "../common/utils/enlace-acceso";
 import { hashPassword } from "../common/utils/password";
 import { Usuario } from "../entities/usuario.entity";
 import { JwtPayload } from "./auth.types";
 import {
   ActualizarPerfilDto,
   CambiarContrasenaDto,
+  DefinirContrasenaDto,
   LoginDto,
   LoginResponseDto,
 } from "./dto/auth.dto";
@@ -157,8 +159,33 @@ export class AuthService {
     await this.usuarioRepository.update(userId, {
       password: await hashPassword(dto.nueva),
       tokenVersion: () => '"token_version" + 1',
+      enlaceHuella: null,
+      enlaceCaduca: null,
     });
     this.logger.log(`El usuario ${userId} cambió su contraseña`);
+  }
+
+  /** El mismo mensaje para un enlace inventado, usado o caducado. La condición va en el UPDATE: solo se usa una vez. */
+  async definirContrasena({ token, nueva }: DefinirContrasenaDto): Promise<void> {
+    const huella = huellaEnlace(token);
+    const { affected } = await this.usuarioRepository.update(
+      { enlaceHuella: huella, enlaceCaduca: MoreThan(new Date()), activo: true },
+      {
+        password: await hashPassword(nueva),
+        tokenVersion: () => '"token_version" + 1',
+        enlaceHuella: null,
+        enlaceCaduca: null,
+      },
+    );
+    if (!affected) {
+      throw new BadRequestException({
+        statusCode: 400,
+        error: "Bad Request",
+        codigo: "enlace_invalido",
+        message: "El enlace ya se usó o caducó. Pide uno nuevo al administrador.",
+      });
+    }
+    this.logger.log("Una cuenta definió su contraseña con un enlace de acceso");
   }
 
   /** Búsqueda del correo sin distinguir mayúsculas. */

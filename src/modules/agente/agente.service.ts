@@ -127,7 +127,7 @@ const CONTENIDO_FUERA_DE_ALCANCE: SalidaEspecialista = {
 
 /**
  * Módulo Agente: conversaciones del abogado con un agente. Todo lo que se guarda es texto ANÓNIMO; se rehidrata aquí,
- * solo al responder al dueño (o al admin) y solo con los seudónimos que salieron hacia la IA. El chat no ejecuta nada:
+ * solo al responder al dueño y solo con los seudónimos que salieron hacia la IA. El chat no ejecuta nada:
  * la salida del especialista sugiere una acción y el abogado la lanza por las rutas existentes (admisión, análisis,
  * redacción); después se registra el vínculo.
  */
@@ -200,10 +200,8 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
       abogadoId = caso.abogadoId;
       casoId = caso.id;
     } else {
-      const elegido = alcance ?? dto.abogadoId;
-      if (!elegido) throw new BadRequestException("El abogado es requerido");
-      await asegurarAbogadoActivo(this.abogados, elegido);
-      abogadoId = elegido;
+      await asegurarAbogadoActivo(this.abogados, alcance);
+      abogadoId = alcance;
     }
     const conversacion = await this.conversaciones.save(
       this.conversaciones.create({
@@ -220,12 +218,8 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
   }
 
   async listar(casoId: string | undefined, alcance: Alcance): Promise<ConversacionResumen[]> {
-    const parametros: unknown[] = [];
-    const condiciones: string[] = [];
-    if (alcance) {
-      parametros.push(alcance);
-      condiciones.push(`(CASE WHEN c.caso_id IS NULL THEN c.abogado_id ELSE ca.abogado_id END) = $${parametros.length}`);
-    }
+    const parametros: unknown[] = [alcance];
+    const condiciones: string[] = ["(CASE WHEN c.caso_id IS NULL THEN c.abogado_id ELSE ca.abogado_id END) = $1"];
     if (casoId) {
       parametros.push(casoId);
       condiciones.push(`c.caso_id = $${parametros.length}`);
@@ -920,12 +914,12 @@ export class AgenteService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  /** 404 si la conversación no existe o es de otro abogado (el admin ve todas). */
+  /** 404 si la conversación no existe o es de otro abogado. */
   private async cargar(id: string, alcance: Alcance): Promise<IaConversacion> {
     const conversacion = await this.conversaciones.findOne({ where: { id } });
     if (!conversacion) throw new NotFoundException("Conversación no encontrada");
     // Con caso, manda el abogado ACTUAL del caso (si se reasigna, la conversación pasa con él); sin caso, su dueño.
-    if (alcance && (await this.duenoDe(conversacion)) !== alcance) throw new NotFoundException("Conversación no encontrada");
+    if ((await this.duenoDe(conversacion)) !== alcance) throw new NotFoundException("Conversación no encontrada");
     return conversacion;
   }
 

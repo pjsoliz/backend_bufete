@@ -121,8 +121,8 @@ ejecutar(async (admin, creados) => {
     ok(hit && /«[^»]*zzquimera[^»]*»/i.test(hit.extracto), `el extracto resalta con « » (${hit && hit.extracto})`);
     ok(hit && !/<[^>]+>/.test(hit.extracto), 'el extracto es texto plano (sin HTML)');
     ok(hit && Object.keys(hit).sort().join() === 'articulo,epigrafe,extracto,ficticia,fuente,id,norma,normaId,numeroNorma,vigente', 'forma de cada resultado');
-    r = await buscar('zzpensión', admin);
-    ok(r.status === 200 && r.data.filter((x) => x.norma === NORMA).map((x) => x.articulo).sort().join() === '1,2', 'admin busca; «zzpensión» halla los artículos 1 y 2');
+    r = await buscar('zzpensión', a.token);
+    ok(r.status === 200 && r.data.filter((x) => x.norma === NORMA).map((x) => x.articulo).sort().join() === '1,2', '«zzpensión» halla los artículos 1 y 2');
     r = await buscar('zzpensiones', a.token);
     ok(r.data.some((x) => x.norma === NORMA && x.articulo === '2'), 'la raíz en español une «zzpensiones» y «zzpensión»');
     r = await buscar('zzmedidas provisionales', a.token);

@@ -7,8 +7,12 @@ import {
   Post,
   Put,
   Query,
+  ParseUUIDPipe,
+  UseInterceptors,
 } from "@nestjs/common";
-import { Roles } from "../../auth/decorators/auth.decorators";
+import { AuthUser } from "../../auth/auth.types";
+import { CurrentUser, Roles } from "../../auth/decorators/auth.decorators";
+import { NoStoreInterceptor } from "../../common/interceptors/no-store.interceptor";
 import { parseOptionalBoolean } from "../../common/utils/parse-optional-boolean";
 import { UsuarioPublico } from "../../common/utils/usuario";
 import { Usuario } from "../../entities/usuario.entity";
@@ -44,6 +48,16 @@ export class UsuariosController {
     @Body() dto: UpdateUsuarioDto,
   ): Promise<Usuario> {
     return this.usuariosService.update(id, dto);
+  }
+
+  /** Enlace de un solo uso (48 h) para que el dueño de la cuenta defina su contraseña. */
+  @Post(":id/enlace-acceso")
+  @UseInterceptors(NoStoreInterceptor)
+  crearEnlace(
+    @Param("id", ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+  ): Promise<{ token: string; caduca: string }> {
+    return this.usuariosService.crearEnlaceAcceso(id, user.id);
   }
 
   @Delete(":id")

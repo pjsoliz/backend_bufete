@@ -202,7 +202,7 @@ ejecutar(async (admin, creados) => {
   esperar(r, 404, 'B abre el caso de A');
   esperar(await request('GET', base), 401, 'sin token');
   esperar(await request('GET', `/casos/${casoId}/documentos/00000000-0000-4000-8000-000000000000/texto`, null, a.token), 404, 'documento inexistente');
-  esperar(await request('GET', `${base}/${docTxt.id}/texto`, null, admin), 200, 'el admin lee el texto');
+  esperar(await request('GET', `${base}/${docTxt.id}/texto`, null, admin), 403, 'el admin no lee el texto');
   ok(archivosDe(casoId).length === 6, 'nada de B quedó en disco');
 
   console.log('\n--- Descarga ---');
@@ -229,17 +229,17 @@ ejecutar(async (admin, creados) => {
   esperar(await subirArchivo(base, { nombre: 'prueba.txt', tipo: MIME.txt, contenido: txt }, {}, a.token), 201, 'tras borrar se puede volver a subir');
 
   console.log('\n--- Borrar caso y cliente elimina sus archivos ---');
-  esperar(await request('DELETE', `/casos/${casoId}?definitivo=true`, null, admin), 200, 'el admin borra el caso con documentos');
+  esperar(await request('DELETE', `/casos/${casoId}?definitivo=true`, null, a.token), 200, 'A borra el caso con documentos');
   ok(!fs.existsSync(path.join(DIR_DOCUMENTOS, casoId)), 'la carpeta del caso borrado ya no está en disco');
   if (caso2) {
     ok(fs.existsSync(path.join(DIR_DOCUMENTOS, caso2)), 'el otro caso conserva su archivo');
-    esperar(await request('DELETE', `/clientes/${clienteId}?definitivo=true`, null, admin), 200, 'el admin borra el cliente');
+    esperar(await request('DELETE', `/clientes/${clienteId}?definitivo=true`, null, a.token), 200, 'A borra el cliente');
     ok(!fs.existsSync(path.join(DIR_DOCUMENTOS, caso2)), 'borrar el cliente elimina los archivos de sus casos');
   }
 
   // Limpieza de seguridad por si alguna comprobación anterior falló.
   for (const id of [casoId, caso2].filter(Boolean)) {
-    await request('DELETE', `/casos/${id}?definitivo=true`, null, admin);
+    await request('DELETE', `/casos/${id}?definitivo=true`, null, a.token);
     if (fs.existsSync(path.join(DIR_DOCUMENTOS, id))) fs.rmSync(path.join(DIR_DOCUMENTOS, id), { recursive: true, force: true });
   }
 });

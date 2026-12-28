@@ -18,7 +18,7 @@ export class ConsentimientoService {
   async registrar(casoId: string, otorgado: boolean, alcance: Alcance, usuarioId: string): Promise<ConsentimientoVista> {
     return this.dataSource.transaction(async (em) => {
       const caso = await em.findOne(Caso, {
-        where: alcance ? { id: casoId, abogadoId: alcance } : { id: casoId },
+        where: { id: casoId, abogadoId: alcance },
         lock: { mode: "pessimistic_write" },
       });
       if (!caso) throw new NotFoundException("Caso no encontrado");

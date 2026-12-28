@@ -48,7 +48,7 @@ const noVerificada = (c: CitaVerificada): boolean => c.estado !== "verificada";
 
 /**
  * Borradores versionados. Lo que viene de la IA está anonimizado y se rehidrata aquí, solo al responder al abogado
- * del caso (o al admin), con los seudónimos enviados en el flujo. El texto editado por el abogado
+ * del caso, con los seudónimos enviados en el flujo. El texto editado por el abogado
  * (`contenidoEditado`) ya es real: solo se lee en este servicio, para mostrarlo y exportarlo. Ninguna ruta de IA lo
  * lee ni lo envía.
  */

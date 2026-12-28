@@ -151,8 +151,7 @@ export class CasosService {
     alcance: Alcance,
     usuarioId?: string,
   ): Promise<Caso> {
-    const abogadoId = alcance ?? dto.abogadoId;
-    if (!abogadoId) throw new BadRequestException("El abogado es requerido");
+    const abogadoId = alcance;
 
     const cliente = await this.buscarCliente(dto.clienteId, alcance);
     asegurarMismoResponsable(cliente, abogadoId);
@@ -223,10 +222,7 @@ export class CasosService {
     if (filterDto.estado) {
       query.andWhere("caso.estado = :estado", { estado: filterDto.estado });
     }
-    const abogadoId = alcance ?? filterDto.abogadoId;
-    if (abogadoId) {
-      query.andWhere("caso.abogadoId = :abogadoId", { abogadoId });
-    }
+    query.andWhere("caso.abogadoId = :alcance", { alcance });
     if (filterDto.clienteId) {
       query.andWhere("caso.clienteId = :clienteId", {
         clienteId: filterDto.clienteId,
@@ -260,9 +256,7 @@ export class CasosService {
   /** Un caso ajeno responde 404 para no revelar que existe. */
   async findOne(id: string, alcance: Alcance): Promise<Caso> {
     const caso = await this.casoRepository.findOne({
-      where: alcance
-        ? { id, abogadoId: alcance, estado: SIN_ADMISIONES }
-        : { id, estado: SIN_ADMISIONES },
+      where: { id, abogadoId: alcance, estado: SIN_ADMISIONES },
       relations: ["cliente", "abogado", "areaDerecho", "actuaciones"],
       order: { actuaciones: { createdAt: "DESC" } },
     });
@@ -295,21 +289,15 @@ export class CasosService {
     usuarioId?: string,
   ): Promise<Caso> {
     const caso = await this.findOne(id, alcance);
-    if (alcance && dto.abogadoId && dto.abogadoId !== alcance) {
-      throw new BadRequestException(
-        "Solo el administrador puede cambiar el abogado del caso",
-      );
+    if (dto.abogadoId !== undefined && dto.abogadoId !== alcance) {
+      throw new BadRequestException("Un caso no se puede pasar a otro abogado");
     }
     const clienteId = dto.clienteId ?? caso.clienteId;
-    const abogadoId = dto.abogadoId ?? caso.abogadoId;
-    const cambiaResponsables =
-      clienteId !== caso.clienteId || abogadoId !== caso.abogadoId;
-    if (cambiaResponsables) {
+    const { abogadoId } = caso;
+    const cambiaCliente = clienteId !== caso.clienteId;
+    if (cambiaCliente) {
       const cliente = await this.buscarCliente(clienteId, alcance);
       asegurarMismoResponsable(cliente, abogadoId);
-    }
-    if (dto.abogadoId && dto.abogadoId !== caso.abogadoId) {
-      await asegurarAbogadoActivo(this.abogadoRepository, dto.abogadoId);
     }
     if (dto.estado) {
       await this.validarReapertura(caso, dto.estado, abogadoId);
@@ -354,7 +342,7 @@ export class CasosService {
         );
       }
     });
-    if (cambiaResponsables) {
+    if (cambiaCliente) {
       await asignarSiSinResponsable(
         this.clienteRepository,
         clienteId,
@@ -460,9 +448,7 @@ export class CasosService {
     alcance: Alcance,
   ): Promise<Caso> {
     const caso = await em.findOne(Caso, {
-      where: alcance
-        ? { id, abogadoId: alcance, estado: SIN_ADMISIONES }
-        : { id, estado: SIN_ADMISIONES },
+      where: { id, abogadoId: alcance, estado: SIN_ADMISIONES },
       lock: { mode: "pessimistic_write" },
     });
     if (!caso) throw new NotFoundException(`Caso con ID ${id} no encontrado`);
@@ -537,9 +523,7 @@ export class CasosService {
     usuarioActualId?: string,
   ): Promise<ControlProcesal> {
     const caso = await this.casoRepository.findOne({
-      where: alcance
-        ? { id, abogadoId: alcance, estado: SIN_ADMISIONES }
-        : { id, estado: SIN_ADMISIONES },
+      where: { id, abogadoId: alcance, estado: SIN_ADMISIONES },
     });
     if (!caso) throw new NotFoundException(`Caso con ID ${id} no encontrado`);
     return this.armarControl(
@@ -564,19 +548,19 @@ export class CasosService {
     usuarioActualId?: string,
   ): Promise<ControlProcesal> {
     const fecha = CasosService.FECHA_SQL;
-    // El admin ve el nombre de todos; un abogado, solo el suyo (no el de colegas que tocaron el caso).
+    // Solo se muestra el nombre propio (no el de otros usuarios que tocaron el caso antes de una reasignación).
     const filas: ActuacionControl[] = await em.query(
       `SELECT a.id, a.tipo, a.titulo, a.descripcion, a.ambito,
               to_char(${fecha}, 'YYYY-MM-DD') AS fecha, a.etapa, a.etapa_anterior AS "etapaAnterior",
               CASE WHEN a.usuario_id IS NULL THEN NULL
-                   WHEN $2::boolean OR a.usuario_id = $3::uuid THEN u.nombre_completo
+                   WHEN a.usuario_id = $2::uuid THEN u.nombre_completo
                    ELSE 'Otro usuario del bufete' END AS usuario,
               a.created_at AS "createdAt"
          FROM caso_actuaciones a
          LEFT JOIN usuarios u ON u.id = a.usuario_id
         WHERE a.caso_id = $1
         ORDER BY ${fecha} ASC, a.created_at ASC`,
-      [caso.id, alcance === undefined, usuarioActualId ?? null],
+      [caso.id, usuarioActualId ?? null],
     );
     return construirControlProcesal(caso, filas, getFechaHoraBolivia().hoyStr);
   }
@@ -635,15 +619,15 @@ export class CasosService {
   }
 
   /** Archiva sin borrar nada; queda como actuación del caso. */
-  async archivar(id: string, usuarioId: string): Promise<{ message: string }> {
-    const caso = await this.findOne(id, undefined);
-    if (caso.estado !== "archivado") await this.updateEstado(id, { estado: "archivado" }, undefined, usuarioId);
+  async archivar(id: string, alcance: Alcance, usuarioId: string): Promise<{ message: string }> {
+    const caso = await this.findOne(id, alcance);
+    if (caso.estado !== "archivado") await this.updateEstado(id, { estado: "archivado" }, alcance, usuarioId);
     return { message: "Caso archivado" };
   }
 
   /** Borrado definitivo (`?definitivo=true`): elimina el caso y sus archivos. */
-  async remove(id: string): Promise<{ message: string }> {
-    const caso = await this.findOne(id, undefined);
+  async remove(id: string, alcance: Alcance): Promise<{ message: string }> {
+    const caso = await this.findOne(id, alcance);
     await this.casoRepository.remove(caso);
     await borrarArchivosDeCasos([id]);
     return { message: "Caso eliminado exitosamente" };
@@ -668,7 +652,7 @@ export class CasosService {
 
   private async buscarCliente(id: string, alcance: Alcance): Promise<Cliente> {
     const cliente = await this.clienteRepository.findOne({
-      where: alcance ? { id, abogadoId: alcance } : { id },
+      where: { id, abogadoId: alcance },
     });
     if (!cliente) throw new NotFoundException("Cliente no encontrado");
     return cliente;

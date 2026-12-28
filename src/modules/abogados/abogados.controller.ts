@@ -25,12 +25,14 @@ export class AbogadosController {
     return this.abogadosService.create(dto);
   }
 
+  /** Las fichas de todos son la cartera de la plataforma: un abogado solo recibe la suya. */
   @Get()
   findAll(
+    @CurrentUser() user: AuthUser,
     @Query("activo") activo?: string,
     @Query("busqueda") busqueda?: string,
   ): Promise<Abogado[]> {
-    return this.abogadosService.findAll(parseOptionalBoolean(activo), busqueda);
+    return this.abogadosService.findAll(user, parseOptionalBoolean(activo), busqueda);
   }
 
   @Get(":id")

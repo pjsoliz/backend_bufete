@@ -7,7 +7,7 @@
  * - análisis con respuesta: encadena el flujo de la Fase 7 hasta el borrador (2 vueltas) y termina completado;
  * - análisis sin respuesta (proponerRespuesta=false): no crea flujo;
  * - forma exacta de las tres rutas y de `progreso`;
- * - nada real en ia_tareas, ia_analisis, ia_flujos ni ia_auditoria; datos reales solo en el GET del dueño (o admin);
+ * - nada real en ia_tareas, ia_analisis, ia_flujos ni ia_auditoria; datos reales solo en el GET del dueño;
  * - citas verificadas (una del corpus verificada, la inventada no_verificada);
  * - sin duplicados al encadenar; límites 429 (`analisis_en_curso`, `demasiadas_tareas`); si el flujo da 429 el
  *   análisis queda completado con la advertencia;
@@ -27,7 +27,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 // El mismo límite que usa el servidor (IA_TAREAS_POR_USUARIO).
 const POR_USUARIO = Number(process.env.IA_TAREAS_POR_USUARIO) || 5;
-const { request, subirArchivo, ok, esperar, crearAbogado, ejecutar } = require('./lib/comun');
+const { request, subirArchivo, ok, esperar, borrarConDueno, crearAbogado, ejecutar } = require('./lib/comun');
 
 const PG_CONTENEDOR = process.env.PG_CONTENEDOR || 'bufete-postgres';
 const PG_BASE = process.env.DB_DATABASE || 'bufete_genesis';
@@ -286,8 +286,7 @@ ejecutar(async (admin, creados) => {
       if (f === null) ok(false, `no se pudo leer ${nombre}`);
       else ok(f.length > 0 && contieneReal(f.join(' ')).length === 0, `${nombre}: sin datos reales (${contieneReal((f || []).join(' ')).join(', ')})`);
     }
-    r = await request('GET', `/casos/${casoA}/analisis/${anId}`, null, admin);
-    ok(r.status === 200 && hayNombreReal(JSON.stringify(r.data.resultado)), 'el admin ve el análisis rehidratado');
+    esperar(await request('GET', `/casos/${casoA}/analisis/${anId}`, null, admin), 403, 'el admin no ve el análisis');
     const resp = await fetch(`${BASE_API}/casos/${casoA}/analisis/${anId}`, { headers: { Authorization: `Bearer ${a.token}` } });
     ok((resp.headers.get('cache-control') || '').includes('no-store'), 'GET /analisis/:id lleva Cache-Control: no-store');
     r = await request('GET', `/casos/${casoA}/ia/tareas`, null, a.token);
@@ -458,7 +457,7 @@ ejecutar(async (admin, creados) => {
     }
   } finally {
     for (const [tabla, id] of filasFalsas) sql(`DELETE FROM ${tabla} WHERE id = '${id}'`);
-    for (const id of casos) await request('DELETE', `/casos/${id}?definitivo=true`, null, admin);
+    for (const id of casos) await borrarConDueno(creados, `/casos/${id}?definitivo=true`);
     sql(`DELETE FROM normas WHERE nombre = ${lit(NORMA)}`);
     const ids = [...new Set(casosAuditados)].filter(Boolean);
     if (ids.length > 0) sql(`DELETE FROM ia_auditoria WHERE caso_id IN (${ids.map((i) => `'${i}'`).join(',')})`);

@@ -1,9 +1,4 @@
 /** PostgreSQL devuelve los COUNT como texto. */
-export interface AbogadoSolicitado {
-  abogado: string | null;
-  total: string;
-}
-
 export interface AreaSolicitada {
   areaDerecho: string | null;
   total: string;

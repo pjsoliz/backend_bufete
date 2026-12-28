@@ -7,7 +7,7 @@
  * - borrador editado a mano: 409 confirmar_anonimizacion (texto anónimo + huella), texto_cambio y 202 con la huella;
  * - escenarios: exigente (todo rojo), inventa (advertencia y seudónimo sin rehidratar), fallo e invalido;
  * - límites 429 (`revision_en_curso`, `demasiadas_tareas`);
- * - nada real en ia_tareas, ia_revisiones ni ia_auditoria; datos reales solo en el GET del dueño (o admin);
+ * - nada real en ia_tareas, ia_revisiones ni ia_auditoria; datos reales solo en el GET del dueño;
  * - auditoría sin contenido (crear_revision, ver_revision, listar_revisiones);
  * - aislamiento entre dos abogados y limpieza.
  * Todos los datos son inventados; crea registros "ZZ-CHECK ..." (también una norma ficticia) y los borra.
@@ -21,7 +21,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 // El mismo límite que usa el servidor (IA_TAREAS_POR_USUARIO).
 const POR_USUARIO = Number(process.env.IA_TAREAS_POR_USUARIO) || 5;
-const { request, subirArchivo, ok, esperar, crearAbogado, ejecutar } = require('./lib/comun');
+const { request, subirArchivo, ok, esperar, borrarConDueno, crearAbogado, ejecutar } = require('./lib/comun');
 
 const PG_CONTENEDOR = process.env.PG_CONTENEDOR || 'bufete-postgres';
 const PG_BASE = process.env.DB_DATABASE || 'bufete_genesis';
@@ -318,8 +318,7 @@ ejecutar(async (admin, creados) => {
       if (f === null) ok(false, `no se pudo leer ${nombre}`);
       else ok(f.length > 0 && contieneReal(f.join(' ')).length === 0, `${nombre}: sin datos reales (${contieneReal((f || []).join(' ')).join(', ')})`);
     }
-    r = await request('GET', `${ruta}/${revDoc}`, null, admin);
-    ok(r.status === 200 && hayNombreReal(JSON.stringify(r.data.resultado)), 'el admin ve la revisión rehidratada');
+    esperar(await request('GET', `${ruta}/${revDoc}`, null, admin), 403, 'el admin no ve la revisión');
     const resp = await fetch(`${BASE_API}/casos/${casoA}/revisiones/${revDoc}`, { headers: { Authorization: `Bearer ${a.token}` } });
     ok((resp.headers.get('cache-control') || '').includes('no-store'), 'GET /revisiones/:id lleva Cache-Control: no-store');
     r = await request('GET', `/casos/${casoA}/ia/tareas`, null, a.token);
@@ -339,7 +338,7 @@ ejecutar(async (admin, creados) => {
     const docB = await subirRevisado(b.token, casoB);
     esperar(await request('POST', `/casos/${casoB}/revisiones`, { documentoId: docB }, a.token), 404, 'A no revisa documentos del caso de B');
     esperar(await request('POST', `/casos/${casoA}/revisiones`, { documentoId: docB }, a.token), 404, 'un documento de otro caso no se revisa en el caso de A');
-    esperar(await request('POST', `/casos/${casoA}/revisiones`, { documentoId: docB }, admin), 404, 'ni el admin lo mezcla con otro caso');
+    esperar(await request('POST', `/casos/${casoA}/revisiones`, { documentoId: docB }, admin), 403, 'el admin no pide revisiones');
     r = await request('POST', `/casos/${casoB}/revisiones`, { documentoId: docB }, b.token);
     esperar(r, 202, 'B revisa su propio documento');
     if (r.data && r.data.id) {
@@ -349,7 +348,7 @@ ejecutar(async (admin, creados) => {
       esperar(await request('GET', `/casos/${casoA}/revisiones/${r.data.id}`, null, b.token), 404, 'ni con otro casoId');
     }
   } finally {
-    for (const id of casos) await request('DELETE', `/casos/${id}?definitivo=true`, null, admin);
+    for (const id of casos) await borrarConDueno(creados, `/casos/${id}?definitivo=true`);
     sql(`DELETE FROM normas WHERE nombre = ${lit(NORMA)}`);
     const ids = [...new Set(casosAuditados)].filter(Boolean);
     if (ids.length > 0) sql(`DELETE FROM ia_auditoria WHERE caso_id IN (${ids.map((i) => `'${i}'`).join(',')})`);

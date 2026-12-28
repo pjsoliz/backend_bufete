@@ -6,11 +6,11 @@ Reglas del espacio de trabajo, roles y política de modelos: `../CLAUDE.md`. Pla
 ## Estructura
 - `src/modules/<nombre>/`: `<nombre>.module.ts`, `.controller.ts`, `.service.ts`, `dto/`. Un módulo por dominio.
 - `src/entities/`: entidades TypeORM (exportadas en `index.ts`). `synchronize: false`: el esquema cambia **solo** con SQL en `migrations/NNN_nombre.sql` y se refleja en `database.sql`.
-- `src/auth/`: JWT, `@Roles(...)`, guards. Roles: `admin` | `abogado`.
+- `src/auth/`: JWT, `@Roles(...)`, guards. Roles: `admin` (cuentas y plataforma) | `abogado` (expedientes).
 - `src/common/utils/`: utilidades compartidas.
 
 ## Convenciones
-- Alcance por abogado: `alcanceDe(user)` (`src/common/utils/alcance.ts`) en el controlador; el servicio lo recibe como parámetro y responde 404 a lo ajeno. La cuenta se vincula con `abogados.usuario_id`.
+- Alcance por abogado: `alcanceDe(user)` (`src/common/utils/alcance.ts`) en el controlador; el servicio lo recibe como parámetro y responde 404 a lo ajeno; da 403 si no es abogado. Todo controlador de expedientes lleva `@Roles("abogado")` y `crud-check-plataforma.js` comprueba que el admin recibe 403. La cuenta se vincula con `abogados.usuario_id`.
 - Controladores delgados; lógica y filtros de propiedad en el servicio. DTOs con `class-validator`.
 - `DELETE` de casos y clientes archiva; solo `?definitivo=true` borra. Paginación, autorización de IA y cola en paralelo: `docs/FASE11_PARALELO_Y_ARCHIVO.md`.
 - Errores con excepciones HTTP de Nest; registros con `Logger`, nunca `console.*`.

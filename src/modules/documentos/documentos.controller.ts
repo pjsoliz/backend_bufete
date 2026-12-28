@@ -25,7 +25,7 @@ import {
 import { DocumentosService, TAMANO_MAXIMO_BYTES } from "./documentos.service";
 
 @Controller("casos/:casoId/documentos")
-@Roles("admin", "abogado")
+@Roles("abogado")
 @UseInterceptors(NoStoreInterceptor)
 export class DocumentosController {
   constructor(private readonly documentosService: DocumentosService) {}

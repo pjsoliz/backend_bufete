@@ -70,7 +70,7 @@ export const ADVERTENCIA_CITAS_ANALISIS =
 /** Usuario que lanza el análisis; la llamada sin HTTP (WhatsApp, más adelante) pasa lo mismo que el controlador. */
 export interface UsuarioAnalisis {
   id: string;
-  /** `undefined` = admin (sin filtro); si no, el id del abogado dueño de los datos. */
+  /** Id del abogado dueño de los datos. */
   alcance: Alcance;
 }
 
@@ -164,7 +164,7 @@ export function puntosDeAnalisis(
  * Análisis del documento recibido (Fase 8). Crea la tarea del agente `analista` (por la cola de la Fase 5: guardia,
  * auditoría, tope, reintentos) y, al terminar, encadena el flujo de redacción de la Fase 7 con los puntos clave como
  * instrucciones. Todo lo que viene de la IA se guarda anonimizado; se rehidrata aquí, solo al responder al abogado
- * del caso (o al admin).
+ * del caso.
  *
  * `analizarDocumento` se puede llamar sin HTTP (WhatsApp, más adelante): hace las mismas comprobaciones.
  */
@@ -513,19 +513,16 @@ export class AnalisisService implements OnModuleInit, OnModuleDestroy {
     return this.analisis.findOneOrFail({ where: { id: a.id } });
   }
 
-  /** ¿El usuario que lanzó el análisis sigue pudiendo ver el caso? (admin: sí; abogado: solo el suyo). */
+  /** ¿El usuario que lanzó el análisis sigue pudiendo ver el caso? (solo su abogado). */
   private async tieneAcceso(usuarioId: string, casoId: string): Promise<boolean> {
-    const filas: { rol: string; abogado_id: string | null }[] = await this.dataSource.query(
-      `SELECT u.rol, a.id AS abogado_id FROM usuarios u LEFT JOIN abogados a ON a.usuario_id = u.id
-        WHERE u.id = $1 AND u.activo = TRUE`,
+    const filas: { abogado_id: string }[] = await this.dataSource.query(
+      `SELECT a.id AS abogado_id FROM usuarios u JOIN abogados a ON a.usuario_id = u.id AND a.activo = TRUE
+        WHERE u.id = $1 AND u.activo = TRUE AND u.rol = 'abogado'`,
       [usuarioId],
     );
     if (filas.length === 0) return false;
-    const { rol, abogado_id: abogadoId } = filas[0];
-    const alcance: Alcance = rol === "admin" ? undefined : (abogadoId ?? "");
-    if (rol !== "admin" && !abogadoId) return false;
     try {
-      await asegurarCasoDeRedaccion(this.casos, casoId, alcance);
+      await asegurarCasoDeRedaccion(this.casos, casoId, filas[0].abogado_id);
       return true;
     } catch {
       return false;

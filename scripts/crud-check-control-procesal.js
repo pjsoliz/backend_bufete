@@ -5,6 +5,7 @@
  * Crea registros "ZZ-CHECK ..." y los elimina al terminar.
  * Uso (con el backend corriendo): node scripts/crud-check-control-procesal.js
  */
+const { execFileSync } = require('child_process');
 const { request, ok, esperar, crearAbogado, ejecutar } = require('./lib/comun');
 
 const ETAPAS = [
@@ -55,13 +56,13 @@ ejecutar(async (admin, creados) => {
     const adm = r.data.id;
     esperar(await request('GET', `/casos/${adm}/control-procesal`, null, a.token), 404, 'control-procesal de una admisión');
     esperar(await request('POST', `/casos/${adm}/etapa/avanzar`, { etapa: 'citacion' }, a.token), 404, 'avanzar una admisión');
-    await request('DELETE', `/admisiones/${adm}`, null, admin);
+    await request('DELETE', `/admisiones/${adm}`, null, a.token);
   } else {
     ok(false, `crear una admisión (obtenido ${r.status})`);
   }
   esperar(await request('GET', cp, null, b.token), 404, 'B lee el control procesal de A');
   esperar(await request('POST', `${base}/etapa/avanzar`, { etapa: 'citacion' }, b.token), 404, 'B avanza el caso de A');
-  esperar(await request('GET', cp, null, admin), 200, 'el admin lo lee');
+  esperar(await request('GET', cp, null, admin), 403, 'el admin no lo lee');
   esperar(await request('GET', cp), 401, 'sin token');
 
   console.log('\n--- avanzar ---');
@@ -121,17 +122,16 @@ ejecutar(async (admin, creados) => {
   ok(r.data && r.data.actuaciones.some((x) => x.fecha === '2021-05-04' && x.ambito === 'juzgado' && x.usuario), 'la actuación con ámbito aparece con su usuario');
 
   console.log('\n--- nombre del usuario ---');
-  r = await request('POST', `${base}/actuaciones`, { tipo: 'nota', titulo: 'ZZ-CHECK del admin' }, admin);
-  esperar(r, 201, 'el admin añade una actuación');
-  const deAdmin = r.data && r.data.id;
+  esperar(await request('POST', `${base}/actuaciones`, { tipo: 'nota', titulo: 'ZZ-CHECK del admin' }, admin), 403, 'el admin no añade actuaciones');
+  r = await request('POST', `${base}/actuaciones`, { tipo: 'nota', titulo: 'ZZ-CHECK antigua' }, a.token);
+  const deOtro = r.data && r.data.id;
+  // Una actuación antigua, de cuando el administrador podía escribir en los casos.
+  execFileSync('docker', ['exec', 'bufete-postgres', 'psql', '-U', 'postgres', '-d', process.env.DB_DATABASE || 'bufete_genesis', '-c', `UPDATE caso_actuaciones SET usuario_id = (SELECT id FROM usuarios WHERE rol = 'admin' LIMIT 1) WHERE id = '${deOtro}'`], { stdio: 'ignore' });
   r = await request('GET', cp, null, a.token);
   const vistaA = r.data ? r.data.actuaciones : [];
-  ok(vistaA.some((x) => x.id === deAdmin && x.usuario === 'Otro usuario del bufete'), 'A no ve el nombre del admin');
+  ok(vistaA.some((x) => x.id === deOtro && x.usuario === 'Otro usuario del bufete'), 'A no ve el nombre del admin');
   ok(vistaA.some((x) => x.usuario === 'ZZ-CHECK usuario a'), 'A ve su propio nombre');
-  r = await request('GET', cp, null, admin);
-  const vistaAdmin = r.data ? r.data.actuaciones : [];
-  ok(vistaAdmin.some((x) => x.usuario === 'ZZ-CHECK usuario a') && !vistaAdmin.some((x) => x.usuario === 'Otro usuario del bufete'), 'el admin ve todos los nombres');
-  ok(vistaAdmin.every((x) => !('etapaAnterior' in x)), 'no se expone etapaAnterior');
+  ok(vistaA.every((x) => !('etapaAnterior' in x)), 'no se expone etapaAnterior');
 
   console.log('\n--- caso cerrado ---');
   esperar(await request('PATCH', `${base}/estado`, { estado: 'cerrado' }, a.token), 200, 'cierra el caso');

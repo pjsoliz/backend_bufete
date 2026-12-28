@@ -18,7 +18,7 @@ export interface Rehidratado {
 /**
  * Reemplaza por su valor real cada seudónimo ENVIADO a la IA en todos los textos de un resultado (no toca las
  * claves). Un seudónimo que no se envió se deja tal cual y se avisa en `inventados`. Solo se usa en el servidor,
- * al responder al abogado dueño del caso o al admin: lo guardado sigue anonimizado. Las claves `__proto__`,
+ * al responder al abogado dueño del caso: lo guardado sigue anonimizado. Las claves `__proto__`,
  * `constructor` y `prototype` se omiten y los objetos se arman con `Object.defineProperty`.
  */
 export function rehidratar(

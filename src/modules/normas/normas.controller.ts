@@ -6,7 +6,7 @@ import { NormasService } from "./normas.service";
 
 @ApiTags("normas")
 @Controller("normas")
-@Roles("admin", "abogado")
+@Roles("abogado")
 export class NormasController {
   constructor(private readonly servicio: NormasService) {}
 

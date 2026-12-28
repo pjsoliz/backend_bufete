@@ -14,7 +14,7 @@ export class CreateCitaDto {
   @IsNotEmpty({ message: "El cliente es requerido" })
   clienteId: string;
 
-  /** Obligatorio para el admin; para un abogado se toma del token. */
+  /** Se acepta por compatibilidad: siempre es el abogado autenticado. */
   @IsUUID("4", { message: "El ID del abogado debe ser un UUID válido" })
   @IsOptional()
   abogadoId?: string;

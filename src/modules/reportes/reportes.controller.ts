@@ -6,42 +6,38 @@ import { parseIntOr, parseOptionalInt } from "../../common/utils/parse-int";
 import { NoStoreInterceptor } from "../../common/interceptors/no-store.interceptor";
 import { DesempenoService } from "./desempeno.service";
 import { MiDesempeno } from "./desempeno.types";
+import { PlataformaService, ResumenPlataforma } from "./plataforma.service";
 import { ReportesService } from "./reportes.service";
 import {
-  AbogadoSolicitado,
   AreaSolicitada,
   EstadisticasMes,
 } from "./reportes.types";
 
 @Controller("reportes")
-@Roles("admin", "abogado")
+@Roles("abogado")
 export class ReportesController {
   constructor(
     private readonly reportesService: ReportesService,
     private readonly desempenoService: DesempenoService,
+    private readonly plataformaService: PlataformaService,
   ) {}
 
-  /** Métricas de desempeño de un abogado. El abogado ve las suyas; el admin indica `abogadoId`. */
+  /** Analíticas del administrador: cuentas, uso y consumo de IA. Solo cifras; nunca datos de expedientes. */
+  @Get("plataforma")
+  @Roles("admin")
+  @UseInterceptors(NoStoreInterceptor)
+  getPlataforma(@Query("meses") meses?: string): Promise<ResumenPlataforma> {
+    return this.plataformaService.resumen(meses);
+  }
+
+  /** Analíticas del abogado autenticado. */
   @Get("mi-desempeno")
   @UseInterceptors(NoStoreInterceptor)
   getMiDesempeno(
     @CurrentUser() user: AuthUser,
-    @Query("abogadoId") abogadoId?: string,
     @Query("meses") meses?: string,
   ): Promise<MiDesempeno> {
-    return this.desempenoService.getMiDesempeno(alcanceDe(user), abogadoId, meses);
-  }
-
-  @Get("abogados-mas-solicitados")
-  @Roles("admin")
-  getAbogadosMasSolicitados(
-    @Query("mes") mes?: string,
-    @Query("anio") anio?: string,
-  ): Promise<AbogadoSolicitado[]> {
-    return this.reportesService.getAbogadosMasSolicitados(
-      parseOptionalInt(mes),
-      parseOptionalInt(anio),
-    );
+    return this.desempenoService.getMiDesempeno(alcanceDe(user), meses);
   }
 
   @Get("estadisticas-mes")

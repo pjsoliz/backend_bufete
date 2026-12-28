@@ -23,7 +23,7 @@ import { DocumentoResumen } from "../../documentos/dto/documento.dto";
 import { Duplicado } from "../duplicados";
 
 export class CrearAdmisionDto {
-  /** Obligatorio para el admin; para un abogado se toma del token. */
+  /** Se acepta por compatibilidad: siempre es el abogado autenticado. */
   @ApiPropertyOptional()
   @IsUUID("4", { message: "El ID del abogado debe ser un UUID válido" })
   @IsOptional()

@@ -25,7 +25,7 @@ import { RedaccionService } from "./redaccion.service";
 
 @ApiTags("redaccion")
 @Controller("casos/:casoId/redaccion")
-@Roles("admin", "abogado")
+@Roles("abogado")
 @UseInterceptors(NoStoreInterceptor)
 export class RedaccionController {
   constructor(private readonly servicio: RedaccionService) {}

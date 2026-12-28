@@ -61,7 +61,7 @@ ejecutar(async (admin, creados) => {
 
   console.log('\n--- validaciones ---');
   const hoy = sumarDias(new Date().toISOString().split('T')[0], 0);
-  esperar(await request('POST', '/bloqueos', { fechaInicio: d1, fechaFin: d1 }, admin), 400, 'el admin sin abogadoId');
+  esperar(await request('POST', '/bloqueos', { fechaInicio: d1, fechaFin: d1 }, admin), 403, 'el admin no bloquea agendas');
   esperar(await request('POST', '/bloqueos', { fechaInicio: sumarDias(hoy, -5), fechaFin: sumarDias(hoy, 3) }, a.token), 400, 'fecha pasada');
   esperar(await request('POST', '/bloqueos', { fechaInicio: sumarDias(d1, 30), fechaFin: sumarDias(d1, 29) }, a.token), 400, 'fin anterior al inicio');
   esperar(await request('POST', '/bloqueos', { fechaInicio: d1, fechaFin: sumarDias(d1, 90) }, a.token), 400, 'rango de más de 90 días');
@@ -82,8 +82,7 @@ ejecutar(async (admin, creados) => {
   ok(r.status === 200 && !incluye(r, dia.id), 'B no ve los de A');
   r = await request('GET', `/bloqueos?${rango}&abogadoId=${a.id}`, null, b.token);
   ok(r.status === 200 && !incluye(r, dia.id), 'B no los ve filtrando por el abogado A');
-  r = await request('GET', `/bloqueos?${rango}&abogadoId=${a.id}`, null, admin);
-  ok(r.status === 200 && incluye(r, dia.id) && r.data.every((x) => x.abogadoId === a.id), 'el admin filtra por abogadoId');
+  esperar(await request('GET', `/bloqueos?${rango}&abogadoId=${a.id}`, null, admin), 403, 'el admin no ve agendas');
   esperar(await request('DELETE', `/bloqueos/${dia.id}`, null, b.token), 404, 'B borra un bloqueo de A');
   esperar(await request('DELETE', '/bloqueos/no-es-uuid', null, a.token), 400, 'id no UUID');
   esperar(await request('GET', `/bloqueos?${rango}`), 401, 'sin token');
@@ -135,12 +134,12 @@ ejecutar(async (admin, creados) => {
   r = await request('POST', '/citas', cita(d1, '09:00'), a.token);
   esperar(r, 201, 'tras borrar el bloqueo la cita se puede agendar');
 
-  console.log('\n--- el admin ---');
-  r = await request('POST', '/bloqueos', { fechaInicio: sumarDias(d1, 35), fechaFin: sumarDias(d1, 36), abogadoId: b.id }, admin);
-  esperar(r, 201, 'el admin bloquea la agenda de B');
+  console.log('\n--- abogadoId ajeno ---');
+  r = await request('POST', '/bloqueos', { fechaInicio: sumarDias(d1, 35), fechaFin: sumarDias(d1, 36), abogadoId: a.id }, b.token);
+  esperar(r, 201, 'B bloquea indicando a A: se ignora');
   ok(r.data && r.data.abogadoId === b.id, 'queda a nombre de B');
   const deB = r.data && r.data.id;
   r = await request('GET', `/bloqueos?desde=${sumarDias(d1, 35)}&hasta=${sumarDias(d1, 36)}`, null, b.token);
   ok(r.status === 200 && incluye(r, deB), 'B lo ve');
-  if (deB) esperar(await request('DELETE', `/bloqueos/${deB}`, null, admin), 204, 'el admin lo borra');
+  if (deB) esperar(await request('DELETE', `/bloqueos/${deB}`, null, b.token), 204, 'B lo borra');
 });

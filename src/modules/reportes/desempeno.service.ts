@@ -6,7 +6,6 @@ import { getFechaHoraBolivia } from "../citas/citas.constants";
 import { ETAPAS } from "../casos/etapas";
 import { MiDesempeno, NivelRecomendacion, ProximoEvento, Recomendacion } from "./desempeno.types";
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MESES_POR_DEFECTO = 6;
 const DIAS_SIN_ACTIVIDAD = 30;
 const DIAS_PROXIMOS = 15;
@@ -45,14 +44,8 @@ function primerDiaMesAtras(fecha: string, atras: number): string {
 export class DesempenoService {
   constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
 
-  async getMiDesempeno(alcance: Alcance, abogadoIdQuery?: string, mesesQuery?: string): Promise<MiDesempeno> {
+  async getMiDesempeno(abogadoId: Alcance, mesesQuery?: string): Promise<MiDesempeno> {
     const meses = this.validarMeses(mesesQuery);
-    let abogadoId = alcance;
-    if (!abogadoId) {
-      if (!abogadoIdQuery) throw new BadRequestException("Indica el abogado con ?abogadoId=");
-      if (!UUID.test(abogadoIdQuery)) throw new BadRequestException("abogadoId no es un UUID válido");
-      abogadoId = abogadoIdQuery;
-    }
 
     const filasAbogado: { id: string; nombre: string }[] = await this.dataSource.query(
       "SELECT id, nombre FROM abogados WHERE id = $1::uuid",

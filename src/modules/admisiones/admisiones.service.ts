@@ -156,17 +156,14 @@ export class AdmisionesService {
   private async buscar(id: string, alcance: Alcance, manager?: EntityManager): Promise<Caso> {
     const repo = manager ? manager.getRepository(Caso) : this.casos;
     const caso = await repo.findOne({
-      where: alcance
-        ? { id, estado: ESTADO_ADMISION, abogadoId: alcance }
-        : { id, estado: ESTADO_ADMISION },
+      where: { id, estado: ESTADO_ADMISION, abogadoId: alcance },
     });
     if (!caso) throw new NotFoundException("Admisión no encontrada");
     return caso;
   }
 
   async crear(dto: CrearAdmisionDto, alcance: Alcance, usuarioId: string): Promise<AdmisionCreada> {
-    const abogadoId = alcance ?? dto.abogadoId;
-    if (!abogadoId) throw new BadRequestException("El abogado es requerido");
+    const abogadoId = alcance;
     await asegurarAbogadoActivo(this.abogados, abogadoId);
     const caso = await this.casos.save(
       this.casos.create({
@@ -185,7 +182,7 @@ export class AdmisionesService {
 
   async listar(alcance: Alcance): Promise<AdmisionListada[]> {
     const filas = await this.casos.find({
-      where: alcance ? { estado: ESTADO_ADMISION, abogadoId: alcance } : { estado: ESTADO_ADMISION },
+      where: { estado: ESTADO_ADMISION, abogadoId: alcance },
       order: { createdAt: "DESC" },
     });
     if (filas.length === 0) return [];
@@ -303,7 +300,7 @@ export class AdmisionesService {
       email: elegida?.correo ? recortar(elegida.correo, 255) : null,
     };
 
-    // Solo los clientes del abogado de la admisión (también para el admin), prefiltrados en SQL.
+    // Solo los clientes del abogado de la admisión, prefiltrados en SQL.
     const existentes = await this.candidatosDuplicados(cliente, caso.abogadoId);
     const duplicados = buscarDuplicados(cliente, existentes);
     // El cliente que más coincide y sus casos activos, para ofrecer vincular en vez de crear de nuevo.
@@ -465,10 +462,9 @@ export class AdmisionesService {
     abogadoDelCaso: string,
   ): Promise<{ id: string; nombreCompleto: string; nuevo: boolean }> {
     if (dto.id !== undefined) {
-      // Un cliente ajeno (de otro abogado) responde 404 para el abogado; el admin solo puede vincular uno del
-      // mismo abogado de la admisión.
+      // Un cliente ajeno (de otro abogado) responde 404 para no revelar que existe.
       const cliente = await em.getRepository(Cliente).findOne({
-        where: alcance ? { id: dto.id, abogadoId: alcance } : { id: dto.id },
+        where: { id: dto.id, abogadoId: alcance },
       });
       if (!cliente) throw new NotFoundException("Cliente no encontrado");
       asegurarMismoResponsable(cliente, abogadoDelCaso);
@@ -502,9 +498,7 @@ export class AdmisionesService {
   ): Promise<{ caso: Caso; cliente: { id: string; nombreCompleto: string; nuevo: boolean } }> {
     // Se bloquea la fila: dos confirmaciones simultáneas no pueden crear dos casos (la segunda ve un 404).
     const caso = await em.getRepository(Caso).findOne({
-      where: alcance
-        ? { id, estado: ESTADO_ADMISION, abogadoId: alcance }
-        : { id, estado: ESTADO_ADMISION },
+      where: { id, estado: ESTADO_ADMISION, abogadoId: alcance },
       lock: { mode: "pessimistic_write" },
     });
     if (!caso) throw new NotFoundException("Admisión no encontrada");
@@ -724,7 +718,7 @@ export class AdmisionesService {
   ): Promise<{ respuesta: ConfirmarPasosRespuesta; borrarCarpeta: boolean; movidos: string[] }> {
     // Se bloquea la fila: dos confirmaciones simultáneas no pueden consumir la misma admisión.
     const admision = await em.getRepository(Caso).findOne({
-      where: alcance ? { id, estado: ESTADO_ADMISION, abogadoId: alcance } : { id, estado: ESTADO_ADMISION },
+      where: { id, estado: ESTADO_ADMISION, abogadoId: alcance },
       lock: { mode: "pessimistic_write" },
     });
     if (!admision) throw new NotFoundException("Admisión no encontrada");
@@ -844,10 +838,7 @@ export class AdmisionesService {
       .createQueryBuilder()
       .delete()
       .from(Caso)
-      .where(
-        alcance ? "id = :id AND estado = :estado AND abogado_id = :alcance" : "id = :id AND estado = :estado",
-        alcance ? { id, estado: ESTADO_ADMISION, alcance } : { id, estado: ESTADO_ADMISION },
-      )
+      .where("id = :id AND estado = :estado AND abogado_id = :alcance", { id, estado: ESTADO_ADMISION, alcance })
       .returning("id")
       .execute()
       .then((r) => (Array.isArray(r.raw) ? (r.raw as unknown[]) : []));

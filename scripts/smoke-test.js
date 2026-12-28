@@ -3,7 +3,8 @@
  * Prueba de humo contra http://localhost:3000/api (Node nativo, sin dependencias).
  *   node scripts/smoke-test.js            -> genera docs/smoke.baseline.json (solo si TODO pasa)
  *   node scripts/smoke-test.js --compare  -> compara contra el baseline
- * Requiere: backend corriendo y base con datos de ejemplo (scripts/seed-dev.js).
+ * Requiere: backend corriendo, datos de ejemplo (scripts/seed-dev.js) y un abogado con cliente y cita
+ * (SMOKE_ABOGADO_EMAIL y SMOKE_ABOGADO_PASSWORD; por defecto, scripts/cuenta-demo.js).
  * Solo lectura, salvo 3 POST /citas que deben ser rechazados (400) por validación.
  */
 const http = require('http');
@@ -16,6 +17,11 @@ const COMPARE = process.argv.includes('--compare');
 const ADMIN = {
   email: process.env.SMOKE_EMAIL || 'admin@bufete.com',
   password: process.env.SMOKE_PASSWORD || 'admin123',
+};
+/** Los expedientes solo los ve su abogado: por defecto, la cuenta de scripts/cuenta-demo.js. */
+const ABOGADO = {
+  email: process.env.SMOKE_ABOGADO_EMAIL || 'demo.abogado@example.com',
+  password: process.env.SMOKE_ABOGADO_PASSWORD || 'DemoLocal2026',
 };
 const UUID_FALSO = '11111111-1111-4111-8111-111111111111';
 
@@ -140,54 +146,63 @@ async function run() {
   const login = await check('auth_login', '/auth/login', 'POST', '/auth/login', { body: ADMIN });
   const token = login && login.data && login.data.access_token;
 
-  if (token) {
-    const primero = async (id, ruta, exigir = true) => {
-      const r = await check(id, ruta, 'GET', ruta, { token, requireData: exigir });
+  const loginAbogado = token ? await check('auth_login_abogado', '/auth/login', 'POST', '/auth/login', { body: ABOGADO }) : null;
+  const suyo = loginAbogado && loginAbogado.data && loginAbogado.data.access_token;
+
+  if (token && suyo) {
+    const primero = async (id, ruta, exigir = true, conToken = token) => {
+      const r = await check(id, ruta, 'GET', ruta, { token: conToken, requireData: exigir });
       return r && Array.isArray(r.data) ? r.data[0] : undefined;
     };
     await check('auth_profile', '/auth/profile', 'GET', '/auth/profile', { token });
     const usuario = await primero('usuarios_lista', '/usuarios');
-    const cliente = await primero('clientes_lista', '/clientes');
+    const cliente = await primero('clientes_lista', '/clientes', true, suyo);
     const abogado = await primero('abogados_lista', '/abogados');
     const oficina = await primero('oficinas_lista', '/oficinas', false);
     const area = await primero('areas_derecho_lista', '/areas-derecho');
     await primero('tipos_caso_lista', '/tipos-caso');
     await primero('tipos_cita_lista', '/tipos-cita', false);
-    const cita = await primero('citas_lista', '/citas');
+    const cita = await primero('citas_lista', '/citas', true, suyo);
 
-    await check('citas_filtro_estado', '/citas?estado=pendiente', 'GET', '/citas?estado=pendiente', { token, requireData: true });
-    await check('citas_filtro_fechas', '/citas?fechaInicio&fechaFin', 'GET', '/citas?fechaInicio=2020-01-01&fechaFin=2035-12-31', { token, requireData: true });
+    await check('citas_filtro_estado', '/citas?estado=pendiente', 'GET', '/citas?estado=pendiente', { token: suyo });
+    await check('citas_filtro_fechas', '/citas?fechaInicio&fechaFin', 'GET', '/citas?fechaInicio=2020-01-01&fechaFin=2035-12-31', { token: suyo, requireData: true });
 
-    const porId = (id, base, item) => {
+    const porId = (id, base, item, conToken = token) => {
       if (!item) {
         failures.push(`${id}: sin elemento de ejemplo`);
         return null;
       }
-      return check(id, `${base}/:id`, 'GET', `${base}/${item.id}`, { token });
+      return check(id, `${base}/:id`, 'GET', `${base}/${item.id}`, { token: conToken });
     };
     await porId('usuarios_detalle', '/usuarios', usuario);
-    await porId('clientes_detalle', '/clientes', cliente);
+    await porId('clientes_detalle', '/clientes', cliente, suyo);
     await porId('abogados_detalle', '/abogados', abogado);
     if (oficina) await porId('oficinas_detalle', '/oficinas', oficina);
-    await porId('citas_detalle', '/citas', cita);
+    await porId('citas_detalle', '/citas', cita, suyo);
     if (cita) {
-      await check('citas_por_cliente', '/citas/cliente/:id', 'GET', `/citas/cliente/${cita.clienteId}`, { token, requireData: true });
-      await check('citas_por_abogado', '/citas/abogado/:id', 'GET', `/citas/abogado/${cita.abogadoId}`, { token, requireData: true });
+      await check('citas_por_cliente', '/citas/cliente/:id', 'GET', `/citas/cliente/${cita.clienteId}`, { token: suyo, requireData: true });
+      await check('citas_por_abogado', '/citas/abogado/:id', 'GET', `/citas/abogado/${cita.abogadoId}`, { token: suyo, requireData: true });
     }
 
-    for (const r of ['abogados-mas-solicitados', 'areas-mas-solicitadas']) {
-      await check(`reportes_${r}`, `/reportes/${r}`, 'GET', `/reportes/${r}`, { token });
+    for (const r of ['areas-mas-solicitadas']) {
+      await check(`reportes_${r}`, `/reportes/${r}`, 'GET', `/reportes/${r}`, { token: suyo });
     }
-    await check('reportes_estadisticas_mes', '/reportes/estadisticas-mes', 'GET', '/reportes/estadisticas-mes?mes=5&anio=2026', { token });
+    await check('reportes_estadisticas_mes', '/reportes/estadisticas-mes', 'GET', '/reportes/estadisticas-mes?mes=5&anio=2026', { token: suyo });
+    await check('reportes_plataforma', '/reportes/plataforma', 'GET', '/reportes/plataforma', { token });
+
+    // El administrador no accede a los expedientes.
+    for (const r of ['clientes', 'casos', 'citas']) {
+      await check(`admin_sin_${r}`, `/${r}`, 'GET', `/${r}`, { token, expect: 403 });
+    }
 
     // Deben ser rechazadas por validación (400) ANTES de guardar nada.
-    if (cliente && abogado && area) {
-      const base = { clienteId: cliente.id, abogadoId: abogado.id, areaDerechoId: area.id, hora: '10:00' };
-      await check('error_cita_fecha_pasada', '/citas', 'POST', '/citas', { token, body: { ...base, fecha: '2020-01-01' }, expect: 400 });
-      await check('error_cita_mas_60_dias', '/citas', 'POST', '/citas', { token, body: { ...base, fecha: '2035-01-01' }, expect: 400 });
-      await check('error_cita_fin_de_semana', '/citas', 'POST', '/citas', { token, body: { ...base, fecha: saturday() }, expect: 400 });
+    if (cliente && cita && area) {
+      const base = { clienteId: cliente.id, abogadoId: cita.abogadoId, areaDerechoId: area.id, hora: '10:00' };
+      await check('error_cita_fecha_pasada', '/citas', 'POST', '/citas', { token: suyo, body: { ...base, fecha: '2020-01-01' }, expect: 400 });
+      await check('error_cita_mas_60_dias', '/citas', 'POST', '/citas', { token: suyo, body: { ...base, fecha: '2035-01-01' }, expect: 400 });
+      await check('error_cita_fin_de_semana', '/citas', 'POST', '/citas', { token: suyo, body: { ...base, fecha: saturday() }, expect: 400 });
     }
-    await check('error_cliente_inexistente', '/clientes/:id', 'GET', `/clientes/${UUID_FALSO}`, { token, expect: 404 });
+    await check('error_cliente_inexistente', '/clientes/:id', 'GET', `/clientes/${UUID_FALSO}`, { token: suyo, expect: 404 });
   }
 
   await check('error_login_clave_incorrecta', '/auth/login', 'POST', '/auth/login', {

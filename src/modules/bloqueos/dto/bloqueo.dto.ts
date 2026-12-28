@@ -12,7 +12,7 @@ export class FilterBloqueosDto {
   @Matches(FECHA, { message: "hasta debe estar en formato YYYY-MM-DD" })
   hasta: string;
 
-  /** Solo lo usa el admin; un abogado siempre ve los suyos. */
+  /** Se acepta por compatibilidad: siempre es el abogado autenticado. */
   @IsOptional()
   @IsUUID("4", { message: "El ID del abogado debe ser un UUID válido" })
   abogadoId?: string;
@@ -42,7 +42,7 @@ export class CreateBloqueoDto {
   @MaxLength(120, { message: "El motivo no puede superar 120 caracteres" })
   motivo?: string;
 
-  /** Obligatorio para el admin; un abogado siempre bloquea su propia agenda. */
+  /** Se acepta por compatibilidad: siempre es el abogado autenticado. */
   @IsOptional()
   @IsUUID("4", { message: "El ID del abogado debe ser un UUID válido" })
   abogadoId?: string;

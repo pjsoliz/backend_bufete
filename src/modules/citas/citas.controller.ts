@@ -22,7 +22,7 @@ import { alcanceDe } from "../../common/utils/alcance";
 import { Cita } from "../../entities/cita.entity";
 
 @Controller("citas")
-@Roles("admin", "abogado")
+@Roles("abogado")
 export class CitasController {
   constructor(private readonly citasService: CitasService) {}
 

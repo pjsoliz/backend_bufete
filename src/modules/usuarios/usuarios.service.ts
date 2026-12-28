@@ -2,17 +2,19 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { FindOptionsWhere, ILike, Repository } from "typeorm";
 import { patronContiene } from "../../common/utils/like";
 import { esViolacionUnica } from "../../common/utils/violacion-unica";
-import { hashPassword } from "../../common/utils/password";
+import { caducidadEnlace, CONTRASENA_SIN_DEFINIR, crearTokenEnlace, huellaEnlace } from "../../common/utils/enlace-acceso";
 import { sinPassword, UsuarioPublico } from "../../common/utils/usuario";
-import { QueryDeepPartialEntity } from "typeorm/query-builder/QueryPartialEntity";
 import { Usuario } from "../../entities/usuario.entity";
 import { CreateUsuarioDto, UpdateUsuarioDto } from "./dto/usuario.dto";
+import { CUERPO_CON_EXPEDIENTES, tieneExpedientes } from "../../common/utils/expedientes";
+import { Abogado } from "../../entities/abogado.entity";
 
 /** Campos que se devuelven al consultar usuarios: nunca incluyen la contraseña. */
 const CAMPOS_PUBLICOS: (keyof Usuario)[] = [
@@ -27,6 +29,8 @@ const CAMPOS_PUBLICOS: (keyof Usuario)[] = [
 
 @Injectable()
 export class UsuariosService {
+  private readonly logger = new Logger(UsuariosService.name);
+
   constructor(
     @InjectRepository(Usuario)
     private readonly usuarioRepository: Repository<Usuario>,
@@ -42,7 +46,7 @@ export class UsuariosService {
 
     const usuario = this.usuarioRepository.create({
       ...dto,
-      password: await hashPassword(dto.password),
+      password: CONTRASENA_SIN_DEFINIR,
       rol: dto.rol || "abogado",
       activo: dto.activo ?? true,
     });
@@ -85,21 +89,31 @@ export class UsuariosService {
       await this.asegurarEmailLibre(dto.email, id);
     }
 
-    const cambios: UpdateUsuarioDto = { ...dto };
-    const parche: QueryDeepPartialEntity<Usuario> = { ...cambios };
-    if (dto.password) {
-      parche.password = await hashPassword(dto.password);
-      // Los tokens emitidos antes del cambio de contraseña dejan de valer.
-      parche.tokenVersion = () => '"token_version" + 1';
-    }
-    await this.conEmailUnico(() => this.usuarioRepository.update(id, parche));
+    await this.conEmailUnico(() => this.usuarioRepository.update(id, { ...dto }));
     return this.findOne(id);
+  }
+
+  /**
+   * Enlace de un solo uso para que el dueño de la cuenta defina su contraseña. El administrador no la fija ni la conoce;
+   * la anterior sigue valiendo hasta que se use el enlace. Pedir otro anula el anterior.
+   */
+  async crearEnlaceAcceso(id: string, adminId: string): Promise<{ token: string; caduca: string }> {
+    await this.findOne(id);
+    const token = crearTokenEnlace();
+    const caduca = caducidadEnlace();
+    await this.usuarioRepository.update(id, { enlaceHuella: huellaEnlace(token), enlaceCaduca: caduca });
+    this.logger.log(`El administrador ${adminId} generó un enlace de acceso para el usuario ${id}`);
+    return { token, caduca: caduca.toISOString() };
   }
 
   async remove(id: string): Promise<{ message: string }> {
     const usuario = await this.usuarioRepository.findOne({ where: { id } });
     if (!usuario) {
       throw new NotFoundException(`Usuario con ID ${id} no encontrado`);
+    }
+    const ficha = await this.usuarioRepository.manager.findOne(Abogado, { where: { usuarioId: id }, select: { id: true } });
+    if (ficha && (await tieneExpedientes(this.usuarioRepository.manager, ficha.id))) {
+      throw new ConflictException(CUERPO_CON_EXPEDIENTES);
     }
     await this.usuarioRepository.remove(usuario);
     return { message: "Usuario eliminado exitosamente" };

@@ -29,7 +29,7 @@ export interface ContextoVista {
 }
 
 /**
- * Vistas del chat para el dueño (o el admin): rehidrata lo guardado, que es anónimo, solo con los seudónimos que
+ * Vistas del chat para el dueño: rehidrata lo guardado, que es anónimo, solo con los seudónimos que
  * salieron hacia la IA. Quien llama ya comprobó el acceso a la conversación.
  */
 @Injectable()

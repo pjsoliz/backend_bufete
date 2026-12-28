@@ -19,7 +19,7 @@ import { AnalisisResumen, AnalisisVista, CrearAnalisisDto } from "./dto/analisis
 
 @ApiTags("analisis")
 @Controller("casos/:casoId")
-@Roles("admin", "abogado")
+@Roles("abogado")
 @UseInterceptors(NoStoreInterceptor)
 export class AnalisisController {
   constructor(private readonly servicio: AnalisisService) {}

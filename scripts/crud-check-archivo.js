@@ -84,8 +84,9 @@ ejecutar(async (admin, creados) => {
   ok(r.status === 200 && r.data.otorgado === false && r.data.fecha === null, 'A la retira');
 
   console.log('\n--- Archivar ---');
-  esperar(await request('DELETE', `/casos/${casos[1]}`, null, a.token), 403, 'DELETE de caso: solo admin');
-  esperar(await request('DELETE', `/casos/${casos[1]}`, null, admin), 200, 'DELETE del admin');
+  esperar(await request('DELETE', `/casos/${casos[1]}`, null, admin), 403, 'el admin no toca casos');
+  esperar(await request('DELETE', `/casos/${casos[1]}`, null, b.token), 404, 'B no archiva el de A');
+  esperar(await request('DELETE', `/casos/${casos[1]}`, null, a.token), 200, 'DELETE del dueño: archiva');
   r = await request('GET', `/casos/${casos[1]}`, null, a.token);
   ok(r.status === 200 && r.data.estado === 'archivado' && !!r.data.fechaCierre, 'el caso sigue existiendo, archivado');
   ok(!incluye(await request('GET', '/casos?sinArchivados=true', null, a.token), casos[1]), 'sinArchivados lo oculta');
@@ -100,6 +101,7 @@ ejecutar(async (admin, creados) => {
   esperar(await request('POST', `/clientes/${clientes[1]}/restaurar`, null, b.token), 404, 'B no restaura clientes de A');
   esperar(await request('POST', `/clientes/${clientes[1]}/restaurar`, null, a.token), 200, 'A lo restaura');
   ok(incluye(await request('GET', '/clientes', null, a.token), clientes[1]), 'vuelve al listado');
-  esperar(await request('DELETE', `/casos/${casos[1]}?definitivo=true`, null, admin), 200, 'borrado definitivo del admin');
-  esperar(await request('GET', `/casos/${casos[1]}`, null, admin), 404, 'ahora sí, ya no existe');
+  esperar(await request('DELETE', `/casos/${casos[1]}?definitivo=true`, null, b.token), 404, 'B no borra el de A');
+  esperar(await request('DELETE', `/casos/${casos[1]}?definitivo=true`, null, a.token), 200, 'borrado definitivo del dueño');
+  esperar(await request('GET', `/casos/${casos[1]}`, null, a.token), 404, 'ahora sí, ya no existe');
 });

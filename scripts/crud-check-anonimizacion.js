@@ -175,8 +175,7 @@ ejecutar(async (admin, creados) => {
   esperar(await request('PUT', `${an(doc1)}/ajustes`, { quitar: [{ inicio: 0, fin: 3 }] }, b.token), 404, 'B ajusta');
   esperar(await request('POST', `${an(doc1)}/revisar`, null, b.token), 404, 'B revisa');
   esperar(await request('GET', an(doc1)), 401, 'sin token');
-  r = await request('GET', an(doc1), null, admin);
-  ok(r.status === 200, `el admin lee la anonimización -> 200 (obtenido ${r.status})`);
+  esperar(await request('GET', an(doc1), null, admin), 403, 'el admin no lee la anonimización');
   esperar(await request('GET', `/casos/${casoId}/documentos/00000000-0000-4000-8000-000000000000/anonimizacion`, null, a.token), 404, 'documento inexistente');
 
   console.log('\n--- Concurrencia: seis documentos generados a la vez ---');
@@ -196,7 +195,7 @@ ejecutar(async (admin, creados) => {
     ok(seudonimos.every(Boolean) && new Set(seudonimos).size === personas.length, 'seis personas distintas reciben seis seudónimos distintos (' + seudonimos.join(' ') + ')');
     const telefonos = respuestas.map((x, i) => seudonimoEn(x.data, ids[i].texto, ids[i].texto.match(/7\d{6,7}/)[0]));
     ok(telefonos.every(Boolean) && new Set(telefonos).size === personas.length, 'y seis teléfonos distintos, seis seudónimos distintos');
-    await request('DELETE', '/casos/' + casoC + '?definitivo=true', null, admin);
+    await request('DELETE', '/casos/' + casoC + '?definitivo=true', null, a.token);
     sql("DELETE FROM auditoria_documentos WHERE caso_id='" + casoC + "'");
   }
 
@@ -298,7 +297,7 @@ ejecutar(async (admin, creados) => {
     const trasBorrar = sql(`SELECT accion FROM auditoria_documentos WHERE documento_id='${doc2}' AND accion='eliminar'`);
     ok(trasBorrar.length === 1, 'el rastro de auditoría sobrevive al borrado del documento');
     ok(sql(`SELECT 1 FROM caso_seudonimos WHERE caso_id='${casoId}'`).length === 1, 'el mapa del caso sigue mientras exista el caso');
-    esperar(await request('DELETE', `/casos/${casoId}?definitivo=true`, null, admin), 200, 'el admin borra el caso');
+    esperar(await request('DELETE', `/casos/${casoId}?definitivo=true`, null, a.token), 200, 'A borra su caso');
     ok(sql(`SELECT 1 FROM caso_seudonimos WHERE caso_id='${casoId}'`).length === 0, 'borrar el caso borra su mapa de seudónimos');
     ok(sql(`SELECT 1 FROM anonimizaciones WHERE documento_id='${doc1}'`).length === 0, 'borrar el caso borra las anonimizaciones de sus documentos');
     sql(`DELETE FROM auditoria_documentos WHERE caso_id='${casoId}'`);
@@ -431,7 +430,7 @@ ejecutar(async (admin, creados) => {
     } else {
       console.log('⚠️  No se pudo subir el documento grande (' + r.status + '): el 413 queda SIN VERIFICAR');
     }
-    await request('DELETE', '/casos/' + casoD + '?definitivo=true', null, admin);
+    await request('DELETE', '/casos/' + casoD + '?definitivo=true', null, a.token);
     sql("DELETE FROM auditoria_documentos WHERE caso_id='" + casoD + "'");
   }
 
@@ -522,7 +521,7 @@ ejecutar(async (admin, creados) => {
       if (dig) esperar(await request('PUT', an(dT) + '/ajustes', { descartarRiesgos: [{ inicio: dig.inicio, fin: dig.fin }] }, a.token), 400, 'descartar DIGITOS');
       ok((await request('GET', an(dT), null, a.token)).data.riesgos.length > 0, 'los riesgos no descartables siguen');
     }
-    await request('DELETE', '/casos/' + casoE + '?definitivo=true', null, admin);
+    await request('DELETE', '/casos/' + casoE + '?definitivo=true', null, a.token);
     sql("DELETE FROM auditoria_documentos WHERE caso_id='" + casoE + "'");
   }
 
@@ -601,6 +600,6 @@ ejecutar(async (admin, creados) => {
   }
 
   // Limpieza de seguridad por si alguna comprobación anterior falló.
-  await request('DELETE', `/casos/${casoId}?definitivo=true`, null, admin);
+  await request('DELETE', `/casos/${casoId}?definitivo=true`, null, a.token);
   sql(`DELETE FROM auditoria_documentos WHERE caso_id='${casoId}'`);
 });

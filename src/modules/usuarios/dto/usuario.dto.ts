@@ -6,9 +6,9 @@ import {
   IsOptional,
   IsString,
   MaxLength,
-  MinLength,
 } from "class-validator";
 
+/** Sin contraseña: la define el dueño de la cuenta con su enlace de acceso. */
 export class CreateUsuarioDto {
   @IsString()
   @IsNotEmpty()
@@ -18,11 +18,6 @@ export class CreateUsuarioDto {
   @IsEmail()
   @IsNotEmpty()
   email: string;
-
-  @IsString()
-  @IsNotEmpty()
-  @MinLength(10, { message: "La contraseña debe tener al menos 10 caracteres" })
-  password: string;
 
   @IsEnum(["admin", "abogado"])
   @IsOptional()
@@ -42,11 +37,6 @@ export class UpdateUsuarioDto {
   @IsEmail()
   @IsOptional()
   email?: string;
-
-  @IsString()
-  @IsOptional()
-  @MinLength(10, { message: "La contraseña debe tener al menos 10 caracteres" })
-  password?: string;
 
   @IsEnum(["admin", "abogado"])
   @IsOptional()

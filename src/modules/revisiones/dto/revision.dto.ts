@@ -45,7 +45,7 @@ export interface RevisionProgreso {
   tareaEstado: EstadoTareaIa | null;
 }
 
-/** Revisión crítica tal como se devuelve (rehidratada para el abogado del caso o el admin). */
+/** Revisión crítica tal como se devuelve (rehidratada para el abogado del caso). */
 export interface RevisionVista {
   id: string;
   casoId: string;

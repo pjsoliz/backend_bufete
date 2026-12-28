@@ -52,6 +52,8 @@ async function login(credenciales) {
   return r.data && r.data.access_token;
 }
 
+const { abrirCuenta } = require('./lib/comun');
+
 async function probarCatalogo(ruta, crear, cambio, adminToken, abogadoToken, extraListado = '') {
   console.log(`\n--- /${ruta} ---`);
   const base = `/${ruta}`;
@@ -101,11 +103,13 @@ async function main() {
   let r = await request(
     'POST',
     '/usuarios',
-    { nombreCompleto: 'ZZ Check Abogado', email, password, rol: 'abogado' },
+    { nombreCompleto: 'ZZ Check Abogado', email, rol: 'abogado' },
     adminToken,
   );
   const userId = r.data && r.data.id;
   ok(r.status === 201 && !!userId, `crear usuario abogado temporal -> 201 (obtenido ${r.status})`);
+
+  if (userId) await abrirCuenta(adminToken, userId, password);
 
   let areaId = null;
   try {

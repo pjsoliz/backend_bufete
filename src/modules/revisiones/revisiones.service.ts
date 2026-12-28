@@ -75,7 +75,7 @@ export const ADVERTENCIA_CITAS_REVISION =
 /** Usuario que lanza la revisión; la llamada sin HTTP (WhatsApp, más adelante) pasa lo mismo que el controlador. */
 export interface UsuarioRevision {
   id: string;
-  /** `undefined` = admin (sin filtro); si no, el id del abogado dueño de los datos. */
+  /** Id del abogado dueño de los datos. */
   alcance: Alcance;
 }
 
@@ -134,7 +134,7 @@ export function contarSeveridades(resultado: unknown): ConteoSeveridades | null 
  * Revisión crítica (Fase 10). Crea la tarea del agente `revisor_critico` (por la cola de la Fase 5: guardia, auditoría,
  * tope, reintentos) sobre un borrador o un documento revisado del caso. Tres revisores independientes (catedrático,
  * abogado contrario y juez) y un coordinador clasifican los hallazgos en rojo, amarillo y verde. Todo lo que viene de la
- * IA se guarda anonimizado; se rehidrata aquí, solo al responder al abogado del caso (o al admin).
+ * IA se guarda anonimizado; se rehidrata aquí, solo al responder al abogado del caso.
  */
 @Injectable()
 export class RevisionesService implements OnModuleInit, OnModuleDestroy {

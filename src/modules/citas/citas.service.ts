@@ -45,10 +45,7 @@ export class CitasService {
   ) {}
 
   async create(createCitaDto: CreateCitaDto, alcance: Alcance): Promise<Cita> {
-    const abogadoId = alcance ?? createCitaDto.abogadoId;
-    if (!abogadoId) {
-      throw new BadRequestException("El abogado es requerido");
-    }
+    const abogadoId = alcance;
     // Mismo candado por abogado y día que la admisión ampliada: dos altas simultáneas no toman la misma hora.
     const id = await this.citaRepository.manager.transaction(async (em) => {
       if (createCitaDto.casoId) {
@@ -155,10 +152,7 @@ export class CitasService {
       query.andWhere("cita.estado = :estado", { estado: filterDto.estado });
     }
 
-    const abogadoId = alcance ?? filterDto.abogadoId;
-    if (abogadoId) {
-      query.andWhere("cita.abogadoId = :abogadoId", { abogadoId });
-    }
+    query.andWhere("cita.abogadoId = :alcance", { alcance });
 
     if (filterDto.clienteId) {
       query.andWhere("cita.clienteId = :clienteId", {
@@ -185,7 +179,7 @@ export class CitasService {
   /** Una cita ajena responde 404 para no revelar que existe. */
   async findOne(id: string, alcance: Alcance): Promise<Cita> {
     const cita = await this.citaRepository.findOne({
-      where: alcance ? { id, abogadoId: alcance } : { id },
+      where: { id, abogadoId: alcance },
       relations: [
         "cliente",
         "abogado",
@@ -209,14 +203,8 @@ export class CitasService {
     alcance: Alcance,
   ): Promise<Cita> {
     const cita = await this.findOne(id, alcance);
-    if (
-      alcance &&
-      updateCitaDto.abogadoId &&
-      updateCitaDto.abogadoId !== alcance
-    ) {
-      throw new BadRequestException(
-        "Solo el administrador puede cambiar el abogado de la cita",
-      );
+    if (updateCitaDto.abogadoId !== undefined && updateCitaDto.abogadoId !== alcance) {
+      throw new BadRequestException("Una cita no se puede pasar a otro abogado");
     }
 
     if (cita.estado === "cancelada" || cita.estado === "completada") {
@@ -225,19 +213,16 @@ export class CitasService {
       );
     }
 
-    const cambiaAbogado =
-      !!updateCitaDto.abogadoId && updateCitaDto.abogadoId !== cita.abogadoId;
-    const abogadoId = updateCitaDto.abogadoId || cita.abogadoId;
+    const { abogadoId } = cita;
     const fecha = updateCitaDto.fecha || cita.fecha;
     const hora = updateCitaDto.hora || cita.hora;
     const cambiaFecha = String(fecha) !== String(cita.fecha);
     // La fecha se valida igual que al crear, pero solo si cambia: así se pueden editar notas de una cita ya pasada.
     if (cambiaFecha) validarFechaCita(fecha);
 
-    // Solo si cambia fecha, hora o abogado: así se puede editar (notas, descripción...) una cita que quedó dentro de
+    // Solo si cambia la fecha o la hora: así se puede editar (notas, descripción...) una cita que quedó dentro de
     // un bloqueo creado con «forzar».
     const cambiaHorario =
-      cambiaAbogado ||
       cambiaFecha ||
       String(hora).substring(0, 5) !== String(cita.hora).substring(0, 5);
 
@@ -245,13 +230,8 @@ export class CitasService {
       // Mismo candado que el alta: dos ediciones o altas simultáneas no toman la misma hora.
       await em.query("SELECT pg_advisory_xact_lock(hashtext($1))", [`cita:${abogadoId}:${fecha}`]);
 
-      if (cambiaAbogado) {
-        asegurarMismoResponsable(cita.cliente, updateCitaDto.abogadoId);
-        await asegurarAbogadoActivo(em.getRepository(Abogado), updateCitaDto.abogadoId as string);
-      }
-
       if (updateCitaDto.casoId) {
-        // El caso debe ser del abogado que quedará con la cita y del cliente de la cita.
+        // El caso debe ser del mismo abogado y del cliente de la cita.
         await this.validarCasoDeCita(em, updateCitaDto.casoId, cita.clienteId, abogadoId, alcance);
       }
 
@@ -259,23 +239,10 @@ export class CitasService {
         await this.disponibilidadService.validateCitaDisponibilidad(abogadoId, fecha, hora, id, em);
       }
 
-      // Si cambia el abogado y el caso ligado no es del nuevo abogado, la cita se desliga del caso.
-      let desligarCaso = false;
-      if (cambiaAbogado && cita.casoId && updateCitaDto.casoId === undefined) {
-        const caso = await em
-          .getRepository(Caso)
-          .findOne({ where: { id: cita.casoId }, select: { id: true, abogadoId: true } });
-        desligarCaso = !caso || caso.abogadoId !== updateCitaDto.abogadoId;
-      }
-
       // update() y no save(): con las relaciones cargadas, save() ignora el cambio de ids
       const cambios: Partial<Cita> = soloDefinidos(updateCitaDto);
-      if (desligarCaso) cambios.casoId = null;
       if (Object.keys(cambios).length > 0) {
         await em.getRepository(Cita).update(id, cambios);
-      }
-      if (cambiaAbogado) {
-        await asignarSiSinResponsable(em.getRepository(Cliente), cita.clienteId, updateCitaDto.abogadoId as string);
       }
     });
     return await this.findOne(id, alcance);
@@ -356,7 +323,7 @@ export class CitasService {
   }
 
   async findByAbogado(abogadoId: string, alcance: Alcance): Promise<Cita[]> {
-    if (alcance && abogadoId !== alcance) {
+    if (abogadoId !== alcance) {
       throw new NotFoundException("Abogado no encontrado");
     }
     return await this.citaRepository.find({
@@ -367,11 +334,9 @@ export class CitasService {
   }
 
   async findByCliente(clienteId: string, alcance: Alcance): Promise<Cita[]> {
-    if (alcance) {
-      await this.asegurarClientePropio(clienteId, alcance);
-    }
+    await this.asegurarClientePropio(clienteId, alcance);
     return await this.citaRepository.find({
-      where: alcance ? { clienteId, abogadoId: alcance } : { clienteId },
+      where: { clienteId, abogadoId: alcance },
       relations: ["abogado", "areaDerecho", "tipoCita"],
       order: { fecha: "DESC", hora: "DESC" },
     });
@@ -392,7 +357,7 @@ export class CitasService {
       where: { id: casoId, estado: Not(ESTADO_ADMISION) },
       select: { id: true, clienteId: true, abogadoId: true },
     });
-    if (!caso || (alcance && caso.abogadoId !== alcance)) {
+    if (!caso || caso.abogadoId !== alcance) {
       throw new NotFoundException("Caso no encontrado");
     }
     if (caso.clienteId !== clienteId) {
@@ -410,9 +375,7 @@ export class CitasService {
   ): Promise<Cliente> {
     const repositorio = manager ? manager.getRepository(Cliente) : this.clienteRepository;
     const cliente = await repositorio.findOne({
-      where: alcance
-        ? { id: clienteId, abogadoId: alcance }
-        : { id: clienteId },
+      where: { id: clienteId, abogadoId: alcance },
     });
 
     if (!cliente) {

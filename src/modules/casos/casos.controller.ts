@@ -34,7 +34,7 @@ import { Caso } from "../../entities/caso.entity";
 import { CasoActuacion } from "../../entities/caso-actuacion.entity";
 
 @Controller("casos")
-@Roles("admin", "abogado")
+@Roles("abogado")
 export class CasosController {
   constructor(
     private readonly casosService: CasosService,
@@ -127,12 +127,11 @@ export class CasosController {
 
   /** Archiva el caso (no borra nada). Solo con `?definitivo=true` se eliminan el caso y sus archivos. */
   @Delete(":id")
-  @Roles("admin")
   remove(
     @Param("id", ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthUser,
     @Query("definitivo") definitivo?: string,
   ): Promise<{ message: string }> {
-    return definitivo === "true" ? this.casosService.remove(id) : this.casosService.archivar(id, user.id);
+    return definitivo === "true" ? this.casosService.remove(id, alcanceDe(user)) : this.casosService.archivar(id, alcanceDe(user), user.id);
   }
 }

@@ -32,7 +32,7 @@ import {
 
 @ApiTags("admisiones")
 @Controller("admisiones")
-@Roles("admin", "abogado")
+@Roles("abogado")
 @UseInterceptors(NoStoreInterceptor)
 export class AdmisionesController {
   constructor(private readonly servicio: AdmisionesService) {}

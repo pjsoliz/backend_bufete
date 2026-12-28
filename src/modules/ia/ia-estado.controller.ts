@@ -11,7 +11,7 @@ export interface EstadoIa {
 
 /** Estado de la IA para la interfaz (avisos de datos ficticios). No devuelve claves ni configuración sensible. */
 @Controller("ia")
-@Roles("admin", "abogado")
+@Roles("abogado")
 export class IaEstadoController {
   constructor(private readonly config: ConfigService) {}
 

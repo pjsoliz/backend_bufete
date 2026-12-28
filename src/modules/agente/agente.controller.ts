@@ -35,7 +35,7 @@ import { ResultadoRequisitos } from "./requisitos-escrito";
 
 @ApiTags("agente")
 @Controller("agente")
-@Roles("admin", "abogado")
+@Roles("abogado")
 @UseInterceptors(NoStoreInterceptor)
 export class AgenteController {
   constructor(private readonly servicio: AgenteService) {}

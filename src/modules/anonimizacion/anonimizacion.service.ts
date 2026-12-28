@@ -469,7 +469,7 @@ export class AnonimizacionService implements OnModuleInit {
   }
 
   /**
-   * Seudónimo -> valor real, solo para rehidratar en el servidor la respuesta al dueño del caso (o al admin).
+   * Seudónimo -> valor real, solo para rehidratar en el servidor la respuesta al dueño del caso.
    * El mapa guarda los valores normalizados (minúsculas, sin tildes); donde el documento original tiene el
    * texto del dato se usa ese (con su escritura real). Nunca se devuelve ni se registra el mapa.
    */

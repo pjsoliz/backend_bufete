@@ -10,18 +10,12 @@ import { patronContiene } from "../../common/utils/like";
 import { Listado, Pagina } from "../../common/utils/paginacion";
 import { Alcance } from "../../common/utils/alcance";
 import { soloDefinidos } from "../../common/utils/solo-definidos";
-import { asegurarAbogadoActivo } from "../../common/utils/asegurar-abogado-activo";
-import { Abogado } from "../../entities/abogado.entity";
 import { Cliente } from "../../entities/cliente.entity";
 import { Caso } from "../../entities/caso.entity";
 import { borrarArchivosDeCasos } from "../../common/utils/almacenamiento-documentos";
 import { getFechaHoraBolivia } from "../citas/citas.constants";
 import { esFechaReal } from "../citas/citas.service";
 import { CreateClienteDto, UpdateClienteDto } from "./dto/cliente.dto";
-import {
-  asegurarSinPendientes,
-  reasignarPendientes,
-} from "./reasignar-pendientes";
 
 export const FILTROS_ESTADO_CLIENTE = ["activos", "inactivos", "todos", "archivados"] as const;
 export type FiltroEstadoCliente = (typeof FILTROS_ESTADO_CLIENTE)[number];
@@ -49,16 +43,11 @@ export class ClientesService {
   constructor(
     @InjectRepository(Cliente)
     private readonly clienteRepository: Repository<Cliente>,
-    @InjectRepository(Abogado)
-    private readonly abogadoRepository: Repository<Abogado>,
   ) {}
 
   async create(dto: CreateClienteDto, alcance: Alcance): Promise<Cliente> {
     validarFechaNacimiento(dto.fechaNacimiento);
-    const abogadoId = alcance ?? dto.abogadoId ?? null;
-    if (!alcance && abogadoId) {
-      await this.asegurarAbogado(abogadoId);
-    }
+    const abogadoId = alcance;
     const { forzar, ...datos } = dto;
     if (forzar !== true) {
       const candidatos = await this.buscarDuplicados(datos.ci, datos.telefono, alcance);
@@ -77,7 +66,7 @@ export class ClientesService {
     );
   }
 
-  /** Clientes con la misma CI o el mismo teléfono: los del abogado, o cualquiera si es el admin. */
+  /** Clientes con la misma CI o el mismo teléfono: solo entre los del abogado. */
   private async buscarDuplicados(
     ci: string | null | undefined,
     telefono: string | null | undefined,
@@ -93,7 +82,7 @@ export class ClientesService {
         "((:ci::text IS NOT NULL AND lower(c.ci) = lower(:ci)) OR (:telefono::text IS NOT NULL AND c.telefono = :telefono))",
         { ci: ciLimpia, telefono: telefonoLimpio },
       );
-    if (alcance) consulta.andWhere("c.abogadoId = :alcance", { alcance });
+    consulta.andWhere("c.abogadoId = :alcance", { alcance });
     const filas = await consulta.orderBy("c.nombreCompleto", "ASC").limit(10).getMany();
     return filas.map((c) => ({ id: c.id, nombreCompleto: c.nombreCompleto, ci: c.ci, telefono: c.telefono }));
   }
@@ -119,19 +108,19 @@ export class ClientesService {
         `WITH base AS (
            SELECT c.id, c.nombre_completo,
                   (SELECT count(*)::int FROM casos k WHERE k.cliente_id = c.id AND k.estado NOT IN ('cerrado', 'archivado', 'admision')
-                      AND ($1::uuid IS NULL OR k.abogado_id = $1)) AS casos_activos,
+                      AND k.abogado_id = $1::uuid) AS casos_activos,
                   EXISTS (SELECT 1 FROM citas t WHERE t.cliente_id = c.id AND t.estado IN ('pendiente', 'confirmada')
                       AND (t.fecha > $2::date OR (t.fecha = $2::date AND t.hora >= $3::time))
-                      AND ($1::uuid IS NULL OR t.abogado_id = $1)) AS cita_futura,
+                      AND t.abogado_id = $1::uuid) AS cita_futura,
                   GREATEST(
                     c.updated_at,
-                    (SELECT max(k.updated_at) FROM casos k WHERE k.cliente_id = c.id AND ($1::uuid IS NULL OR k.abogado_id = $1)),
+                    (SELECT max(k.updated_at) FROM casos k WHERE k.cliente_id = c.id AND k.abogado_id = $1::uuid),
                     (SELECT max(a.created_at) FROM caso_actuaciones a JOIN casos k ON k.id = a.caso_id
-                      WHERE k.cliente_id = c.id AND ($1::uuid IS NULL OR k.abogado_id = $1)),
-                    (SELECT max(t.updated_at) FROM citas t WHERE t.cliente_id = c.id AND ($1::uuid IS NULL OR t.abogado_id = $1))
+                      WHERE k.cliente_id = c.id AND k.abogado_id = $1::uuid),
+                    (SELECT max(t.updated_at) FROM citas t WHERE t.cliente_id = c.id AND t.abogado_id = $1::uuid)
                   ) AS ultima
              FROM clientes c
-            WHERE ($1::uuid IS NULL OR c.abogado_id = $1)
+            WHERE c.abogado_id = $1::uuid
               AND (c.archivado_en IS NOT NULL) = ($5::text = 'archivados')
               AND ($4::text IS NULL OR c.nombre_completo ILIKE $4 OR c.email ILIKE $4 OR c.telefono ILIKE $4 OR c.ci ILIKE $4)
          ), marcados AS (SELECT *, (casos_activos > 0 OR cita_futura) AS activo FROM base)
@@ -140,7 +129,7 @@ export class ClientesService {
           WHERE $5::text IN ('todos', 'archivados') OR activo = ($5::text = 'activos')
           ORDER BY activo DESC, ultima DESC NULLS LAST, nombre_completo, id
           LIMIT $6::int OFFSET $7::int`,
-        [alcance ?? null, hoyStr, horaStr, busqueda ? patronContiene(busqueda) : null, estado, pagina?.limite ?? null, pagina?.salto ?? 0],
+        [alcance, hoyStr, horaStr, busqueda ? patronContiene(busqueda) : null, estado, pagina?.limite ?? null, pagina?.salto ?? 0],
       );
     if (actividad.length === 0) return { filas: [], total: 0 };
     const clientes = await this.clienteRepository.find({ where: { id: In(actividad.map((a) => a.id)) } });
@@ -168,14 +157,12 @@ export class ClientesService {
       .addSelect("c.notas")
       .leftJoinAndSelect("c.citas", "cita")
       .where("c.id = :id", { id });
-    if (alcance) consulta.andWhere("c.abogadoId = :alcance", { alcance });
+    consulta.andWhere("c.abogadoId = :alcance", { alcance });
     const cliente = await consulta.getOne();
     if (!cliente) {
       throw new NotFoundException(`Cliente con ID ${id} no encontrado`);
     }
-    if (alcance) {
-      cliente.citas = cliente.citas.filter((c) => c.abogadoId === alcance);
-    }
+    cliente.citas = cliente.citas.filter((c) => c.abogadoId === alcance);
     return cliente;
   }
 
@@ -185,32 +172,12 @@ export class ClientesService {
     alcance: Alcance,
   ): Promise<Cliente> {
     validarFechaNacimiento(dto.fechaNacimiento);
-    const actual = await this.findOne(id, alcance);
-    let nuevoAbogadoId: string | null = null;
-    if (dto.abogadoId !== undefined) {
-      if (alcance && dto.abogadoId !== alcance) {
-        throw new BadRequestException(
-          "Solo el administrador puede reasignar un cliente",
-        );
-      }
-      if (dto.abogadoId && dto.abogadoId !== actual.abogadoId) {
-        await asegurarAbogadoActivo(this.abogadoRepository, dto.abogadoId);
-        nuevoAbogadoId = dto.abogadoId;
-      }
+    await this.findOne(id, alcance);
+    if (dto.abogadoId !== undefined && dto.abogadoId !== alcance) {
+      throw new BadRequestException("Un cliente no se puede pasar a otro abogado");
     }
-    const quitaResponsable = dto.abogadoId === null && !!actual.abogadoId;
     const cambios = soloDefinidos(dto);
-    if (Object.keys(cambios).length > 0) {
-      await this.clienteRepository.manager.transaction(async (manager) => {
-        if (quitaResponsable) {
-          await asegurarSinPendientes(manager, id);
-        }
-        await manager.update(Cliente, id, cambios);
-        if (nuevoAbogadoId) {
-          await reasignarPendientes(manager, id, nuevoAbogadoId);
-        }
-      });
-    }
+    if (Object.keys(cambios).length > 0) await this.clienteRepository.update(id, cambios);
     return this.findOne(id, alcance);
   }
 
@@ -218,7 +185,7 @@ export class ClientesService {
   async archivar(id: string, alcance: Alcance): Promise<{ message: string }> {
     await this.clienteRepository.manager.transaction(async (em) => {
       const cliente = await em.findOne(Cliente, {
-        where: alcance ? { id, abogadoId: alcance } : { id },
+        where: { id, abogadoId: alcance },
         lock: { mode: "pessimistic_write" },
       });
       if (!cliente) throw new NotFoundException(`Cliente con ID ${id} no encontrado`);
@@ -249,8 +216,8 @@ export class ClientesService {
   }
 
   /** Borrado definitivo (`?definitivo=true`): elimina al cliente, sus citas, sus casos y sus archivos. */
-  async remove(id: string): Promise<{ message: string }> {
-    const cliente = await this.findOne(id, undefined);
+  async remove(id: string, alcance: Alcance): Promise<{ message: string }> {
+    const cliente = await this.findOne(id, alcance);
     const casos = await this.clienteRepository.manager.find(Caso, {
       where: { clienteId: id },
       select: { id: true },
@@ -258,12 +225,5 @@ export class ClientesService {
     await this.clienteRepository.remove(cliente);
     await borrarArchivosDeCasos(casos.map((caso) => caso.id));
     return { message: "Cliente eliminado exitosamente" };
-  }
-
-  private async asegurarAbogado(id: string): Promise<void> {
-    const abogado = await this.abogadoRepository.findOne({ where: { id } });
-    if (!abogado) {
-      throw new NotFoundException("Abogado no encontrado");
-    }
   }
 }

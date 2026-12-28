@@ -21,7 +21,7 @@ import { ClienteConActividad, ClientesService, FiltroEstadoCliente } from "./cli
 import { CreateClienteDto, UpdateClienteDto } from "./dto/cliente.dto";
 
 @Controller("clientes")
-@Roles("admin", "abogado")
+@Roles("abogado")
 export class ClientesController {
   constructor(private readonly clientesService: ClientesService) {}
 
@@ -84,8 +84,12 @@ export class ClientesController {
 
   /** Archiva al cliente. Solo con `?definitivo=true` se eliminan él, sus citas, sus casos y sus archivos. */
   @Delete(":id")
-  @Roles("admin")
-  remove(@Param("id") id: string, @Query("definitivo") definitivo?: string): Promise<{ message: string }> {
-    return definitivo === "true" ? this.clientesService.remove(id) : this.clientesService.archivar(id, undefined);
+  remove(
+    @Param("id", ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Query("definitivo") definitivo?: string,
+  ): Promise<{ message: string }> {
+    const alcance = alcanceDe(user);
+    return definitivo === "true" ? this.clientesService.remove(id, alcance) : this.clientesService.archivar(id, alcance);
   }
 }

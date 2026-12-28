@@ -19,7 +19,7 @@ import { IaService } from "./ia.service";
 
 @ApiTags("ia")
 @Controller("casos/:casoId/ia/tareas")
-@Roles("admin", "abogado")
+@Roles("abogado")
 @UseInterceptors(NoStoreInterceptor)
 export class IaController {
   constructor(private readonly servicio: IaService) {}

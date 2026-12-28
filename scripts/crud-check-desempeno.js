@@ -1,6 +1,6 @@
 /**
  * scripts/crud-check-desempeno.js
- * Verifica GET /reportes/mi-desempeno: alcance por abogado, parámetros del admin, forma de la respuesta.
+ * Verifica GET /reportes/mi-desempeno: alcance por abogado, forma de la respuesta.
  * Crea registros temporales "ZZ-CHECK ..." y los elimina al terminar.
  * Requiere catálogos cargados (scripts/seed-dev.js) y el backend corriendo.
  * Uso: node scripts/crud-check-desempeno.js
@@ -84,12 +84,8 @@ ejecutar(async (admin, creados) => {
   ok(r.data.resumen.casosActivos === 0 && r.data.resumen.clientesActivos === 0 && r.data.proximasCitas.length === 0 && r.data.citasPorMes.every((m) => m.total === 0), 'B no ve datos de A');
   esperar(await request('GET', '/reportes/mi-desempeno'), 401, 'sin token');
 
-  console.log('\n--- admin ---');
-  esperar(await request('GET', '/reportes/mi-desempeno', null, admin), 400, 'admin sin abogadoId');
-  esperar(await request('GET', '/reportes/mi-desempeno?abogadoId=no-es-uuid', null, admin), 400, 'admin con abogadoId inválido');
-  r = await request('GET', `/reportes/mi-desempeno?abogadoId=${a.id}`, null, admin);
-  ok(r.status === 200 && r.data.abogado.id === a.id && r.data.resumen.casosActivos === 1, 'admin con abogadoId ve a A (200)');
-  esperar(await request('GET', '/reportes/mi-desempeno?abogadoId=00000000-0000-4000-8000-000000000000', null, admin), 404, 'abogadoId inexistente');
+  esperar(await request('GET', '/reportes/mi-desempeno', null, admin), 403, 'el admin no tiene desempeño propio');
+  esperar(await request('GET', `/reportes/mi-desempeno?abogadoId=${a.id}`, null, admin), 403, 'ni ve el de un abogado');
 
   console.log('\n--- meses fuera de rango ---');
   for (const m of ['2', '13', '0', 'abc', '4.5']) {

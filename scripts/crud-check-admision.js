@@ -22,7 +22,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { request, subirArchivo, ok, esperar, crearAbogado, ejecutar } = require('./lib/comun');
+const { request, subirArchivo, ok, esperar, borrarConDueno, crearAbogado, ejecutar } = require('./lib/comun');
 
 const PG_CONTENEDOR = process.env.PG_CONTENEDOR || 'bufete-postgres';
 const PG_BASE = process.env.DB_DATABASE || 'bufete_genesis';
@@ -125,8 +125,7 @@ ejecutar(async (admin, creados) => {
     ok(/^ADM-[0-9a-f]{8}$/.test(r.data.codigoProvisional), 'código provisional ADM-<8 hex>');
     esperar(await crearAdmision(a.token, { abogadoId: 'no-uuid' }), 400, 'abogadoId inválido');
     esperar(await crearAdmision(a.token, { otro: 1 }), 400, 'campo desconocido');
-    esperar(await crearAdmision(admin, {}), 400, 'el admin debe indicar abogadoId');
-    esperar(await crearAdmision(admin, { abogadoId: ID_FALSO }), 404, 'el admin indica un abogado inexistente');
+    esperar(await crearAdmision(admin, { abogadoId: a.id }), 403, 'el admin no crea admisiones');
     r = await crearAdmision(a.token, { abogadoId: b.id });
     esperar(r, 201, 'A manda abogadoId de B: se ignora y se usa el del token');
     if (r.data) {
@@ -134,11 +133,11 @@ ejecutar(async (admin, creados) => {
       ok(d.status === 200 && d.data.abogadoId === a.id, 'la admisión quedó a nombre de A');
       esperar(await request('GET', `/admisiones/${r.data.id}`, null, b.token), 404, 'B no ve la admisión creada con su abogadoId');
     }
-    r = await crearAdmision(admin, { abogadoId: b.id });
-    esperar(r, 201, 'el admin crea una admisión para B');
+    r = await crearAdmision(b.token, {});
+    esperar(r, 201, 'B crea su admisión');
     const admDeB = r.data && r.data.id;
     if (admDeB) {
-      ok((await request('GET', `/admisiones/${admDeB}`, null, b.token)).status === 200, 'B ve la admisión que el admin le creó');
+      ok((await request('GET', `/admisiones/${admDeB}`, null, b.token)).status === 200, 'B ve su admisión');
       ok((await request('GET', `/admisiones/${admDeB}`, null, a.token)).status === 404, 'A no ve la admisión de B');
     }
 
@@ -152,8 +151,8 @@ ejecutar(async (admin, creados) => {
     ok(Array.isArray(r.data) && !r.data.some((x) => x.id === admDeB), 'A no ve la de B en la lista');
     r = await request('GET', '/admisiones', null, b.token);
     ok(Array.isArray(r.data) && !r.data.some((x) => x.id === adm), 'B no ve la de A en la lista');
-    r = await request('GET', '/admisiones', null, admin);
-    ok(Array.isArray(r.data) && r.data.some((x) => x.id === adm) && r.data.some((x) => x.id === admDeB), 'el admin ve todas');
+    esperar(await request('GET', '/admisiones', null, admin), 403, 'el admin no lista admisiones');
+    esperar(await request('GET', `/admisiones/${adm}`, null, admin), 403, 'ni abre una');
     r = await request('GET', `/admisiones/${adm}`, null, a.token);
     esperar(r, 200, 'A ve el detalle');
     ok(!!r.data && Array.isArray(r.data.documentos) && r.data.ultimaTarea === null && r.data.estadoAnonimizacion === 'sin_documentos', 'detalle vacío: documentos [] y sin tarea');
@@ -288,16 +287,15 @@ ejecutar(async (admin, creados) => {
     const casosCand = (r.data && r.data.candidatos && r.data.candidatos.casos) || [];
     ok(casosCand.length === 1 && casosCand[0].id === casoActivo, `candidatos.casos: solo el caso activo, no el cerrado (${casosCand.length})`);
     ok(casosCand.length === 1 && claves(casosCand[0]) === 'areaDerecho,codigoCaso,createdAt,estado,id,titulo', `candidatos.casos: claves de cada caso (${claves(casosCand[0])})`);
-    r = await request('GET', `/admisiones/${adm}/propuesta`, null, admin);
-    ok(r.status === 200 && r.data.candidatos.cliente && r.data.candidatos.cliente.id === dupTel && !JSON.stringify(r.data.candidatos).includes(ajenoTel), 'admin: los candidatos son solo del abogado de la admisión');
+    r = await request('GET', `/admisiones/${adm}/propuesta`, null, a.token);
+    ok(r.status === 200 && r.data.candidatos.cliente && r.data.candidatos.cliente.id === dupTel && !JSON.stringify(r.data.candidatos).includes(ajenoTel), 'los candidatos son solo del abogado de la admisión');
+    esperar(await request('GET', `/admisiones/${adm}/propuesta`, null, admin), 403, 'el admin no ve la propuesta (lleva datos reales)');
 
     r = await request('GET', `/admisiones/${adm}/propuesta?parte=1`, null, a.token);
     ok(r.status === 200 && r.data.parteCliente === 1 && r.data.cliente.nombreCompleto === 'Ernesto Condori Vargas' && r.data.cliente.telefono === '78901234', 'parte=1 propone al demandado como cliente');
-    // El admin solo ve los duplicados del abogado de la admisión, no los de otros abogados.
-    r = await request('GET', `/admisiones/${adm}/propuesta`, null, admin);
-    ok(r.status === 200 && Array.isArray(r.data.duplicados), 'el admin pide la propuesta');
-    ok(r.status === 200 && !r.data.duplicados.some((d) => d.id === ajenoTel || d.id === ajenoNombre), 'admin: los duplicados no incluyen clientes de otro abogado');
-    ok(r.status === 200 && r.data.duplicados.some((d) => d.id === dupTel), 'admin: sí incluye los del abogado de la admisión');
+    r = await request('GET', `/admisiones/${adm}/propuesta`, null, a.token);
+    ok(r.status === 200 && !r.data.duplicados.some((d) => d.id === ajenoTel || d.id === ajenoNombre), 'los duplicados no incluyen clientes de otro abogado');
+    ok(r.status === 200 && r.data.duplicados.some((d) => d.id === dupTel), 'sí incluye los propios');
     // La propuesta con datos reales solo sale por /propuesta: la tarea de IA no la lleva.
     r = await request('GET', `/casos/${adm}/ia/tareas/${tarea1}`, null, a.token);
     ok(r.status === 200 && r.data.estado === 'completada' && r.data.resultado === null, 'GET tarea admision completada: resultado null');
@@ -311,8 +309,6 @@ ejecutar(async (admin, creados) => {
     for (let i = 0; i < 5; i++) await nuevoCliente(a.token, { nombreCompleto: `ZZ-CHECK Repetido ${i}`, telefono: '71234567', forzar: true });
     r = await request('GET', `/admisiones/${adm}/propuesta`, null, a.token);
     ok(r.status === 200 && r.data.duplicados.length === 5, `máximo 5 duplicados (${r.data && r.data.duplicados.length})`);
-    const dpAdmin = await request('GET', `/admisiones/${adm}/propuesta`, null, admin);
-    ok(dpAdmin.status === 200 && dpAdmin.data.duplicados.length === 5, 'el admin también ve la propuesta');
 
     console.log('\n--- Nada real en la base: ia_tareas e ia_auditoria ---');
     const filasTarea = sql(`SELECT resultado::text FROM ia_tareas WHERE caso_id = '${adm}'`);
@@ -369,30 +365,28 @@ ejecutar(async (admin, creados) => {
     ok(sql(`SELECT count(*) FROM clientes WHERE nombre_completo = 'X'`)?.[0]?.[0] === '0', 'los intentos fallidos no dejaron clientes');
 
     console.log('\n--- El borrador no existe fuera de /admisiones ---');
-    const antes = await request('GET', '/reportes/estadisticas-mes', null, admin);
-    r = await request('GET', '/casos', null, admin);
-    ok(r.status === 200 && !r.data.some((c) => admisiones.some((x) => x.id === c.id)), 'GET /casos (admin) no incluye admisiones');
+    const antes = await request('GET', '/reportes/estadisticas-mes', null, a.token);
     r = await request('GET', '/casos', null, a.token);
     ok(r.status === 200 && !r.data.some((c) => c.id === adm || c.codigoCaso.startsWith('ADM-')), 'GET /casos (A) no incluye admisiones');
-    r = await request('GET', '/casos?busqueda=ADM-', null, admin);
+    r = await request('GET', '/casos?busqueda=ADM-', null, a.token);
     ok(r.status === 200 && r.data.length === 0, 'GET /casos?busqueda=ADM- no encuentra borradores');
-    esperar(await request('GET', '/casos?estado=admision', null, admin), 400, 'GET /casos?estado=admision se rechaza');
+    esperar(await request('GET', '/casos?estado=admision', null, a.token), 400, 'GET /casos?estado=admision se rechaza');
     esperar(await request('GET', `/casos/${adm}`, null, a.token), 404, 'GET /casos/:id da 404 al borrador (dueño)');
-    esperar(await request('GET', `/casos/${adm}`, null, admin), 404, 'GET /casos/:id da 404 al borrador (admin)');
+    esperar(await request('GET', `/casos/${adm}`, null, admin), 403, 'el admin no abre casos');
     esperar(await request('PUT', `/casos/${adm}`, { titulo: 'x' }, a.token), 404, 'PUT /casos/:id da 404 al borrador');
     esperar(await request('PATCH', `/casos/${adm}/estado`, { estado: 'en_proceso' }, a.token), 404, 'PATCH /casos/:id/estado da 404 al borrador');
     esperar(await request('POST', `/casos/${adm}/actuaciones`, { tipo: 'nota', titulo: 'x' }, a.token), 404, 'POST /casos/:id/actuaciones da 404 al borrador');
-    esperar(await request('DELETE', `/casos/${adm}`, null, admin), 404, 'DELETE /casos/:id da 404 al borrador');
+    esperar(await request('DELETE', `/casos/${adm}`, null, a.token), 404, 'DELETE /casos/:id da 404 al borrador');
     ok((await request('GET', `/admisiones/${adm}`, null, a.token)).status === 200, 'el borrador sigue existiendo tras los intentos');
     if (casoNormal) {
       esperar(await request('POST', '/casos', { titulo: 'x', clienteId: clienteNormal, estado: 'admision' }, a.token), 400, 'POST /casos con estado admision -> 400');
       esperar(await request('PUT', `/casos/${casoNormal}`, { estado: 'admision' }, a.token), 400, 'PUT /casos con estado admision -> 400');
       esperar(await request('PATCH', `/casos/${casoNormal}/estado`, { estado: 'admision' }, a.token), 400, 'PATCH estado admision -> 400');
     }
-    r = await request('GET', '/reportes/estadisticas-mes', null, admin);
+    r = await request('GET', '/reportes/estadisticas-mes', null, a.token);
     ok(r.status === 200 && JSON.stringify(r.data) === JSON.stringify(antes.data), 'las estadísticas no cambian con los borradores');
     for (const ruta of ['/reportes/areas-mas-solicitadas', '/areas-derecho', '/tipos-caso', '/clientes', '/citas']) {
-      esperar(await request('GET', ruta, null, admin), 200, `GET ${ruta} sigue respondiendo`);
+      esperar(await request('GET', ruta, null, a.token), 200, `GET ${ruta} sigue respondiendo`);
     }
 
     console.log('\n--- Confirmar con cliente nuevo ---');
@@ -418,7 +412,7 @@ ejecutar(async (admin, creados) => {
     esperar(await request('GET', `/admisiones/${adm}`, null, a.token), 404, 'GET /admisiones/:id da 404 tras confirmar');
     esperar(await request('POST', conf, { cliente: { nuevo: { nombreCompleto: 'Otro' } }, caso: casoOk }, a.token), 404, 'no se puede confirmar dos veces');
     esperar(await request('DELETE', `/admisiones/${adm}`, null, a.token), 404, 'un caso confirmado no se descarta como admisión');
-    esperar(await request('DELETE', `/admisiones/${adm}`, null, admin), 404, 'el admin tampoco descarta un caso confirmado');
+    esperar(await request('DELETE', `/admisiones/${adm}`, null, admin), 403, 'el admin no descarta nada');
     ok(sql(`SELECT count(*) FROM casos WHERE id = '${adm}'`)?.[0]?.[0] === '1', 'tras confirmar, el DELETE no borra el caso');
     ok(sql(`SELECT count(*) FROM caso_documentos WHERE caso_id = '${adm}'`)?.[0]?.[0] !== '0', 'ni sus documentos');
     ok(fs.existsSync(path.join(DIR_DOCUMENTOS, adm)), 'ni sus archivos');
@@ -432,7 +426,7 @@ ejecutar(async (admin, creados) => {
     r = await crearAdmision(a.token, {});
     const adm2 = r.data && r.data.id;
     if (adm2) {
-      esperar(await request('POST', `/admisiones/${adm2}/confirmar`, { cliente: { id: ajenoTel }, caso: casoOk }, admin), 400, 'el admin no puede vincular un cliente de otro abogado');
+      esperar(await request('POST', `/admisiones/${adm2}/confirmar`, { cliente: { id: ajenoTel }, caso: casoOk }, a.token), 404, 'no se puede vincular un cliente de otro abogado');
       r = await request('POST', `/admisiones/${adm2}/confirmar`, { cliente: { id: dupTel }, caso: { titulo: 'ZZ-CHECK con cliente existente' } }, a.token);
       esperar(r, 201, 'A confirma con un cliente existente suyo');
       ok(!!r.data && r.data.clienteId === dupTel && /^CASO-\d{4}-\d{4}$/.test(r.data.codigoCaso), 'caso vinculado al cliente existente');
@@ -599,10 +593,8 @@ ejecutar(async (admin, creados) => {
       esperar(await pasosOk(ex.id, { cliente: { modo: 'existente', clienteId: clienteE }, caso: { modo: 'existente', casoId: ID_FALSO } }, a.token), 404, 'caso inexistente -> 404');
       esperar(await pasosOk(ex.id, { cliente: { modo: 'existente', clienteId: clienteE }, caso: { modo: 'existente', casoId: ex.id } }, a.token), 404, 'la propia admisión no es un caso destino -> 404');
       esperar(await pasosOk(ex.id, { cliente: { modo: 'existente', clienteId: clienteE }, caso: { modo: 'existente', casoId: casoOtroCliente } }, a.token), 400, 'caso de otro cliente del mismo abogado -> 400');
-      // El admin no puede mezclar a A con B: un cliente o un caso de otro abogado se rechaza.
-      esperar(await pasosOk(ex.id, { cliente: { modo: 'existente', clienteId: clienteB } }, admin), 400, 'admin: cliente de B en la admisión de A -> 400');
-      esperar(await pasosOk(ex.id, { cliente: { modo: 'existente', clienteId: clienteB }, caso: { modo: 'existente', casoId: casoDeB } }, admin), 400, 'admin: cliente y caso de B en la admisión de A -> 400');
-      esperar(await pasosOk(ex.id, { cliente: { modo: 'existente', clienteId: clienteE }, caso: { modo: 'existente', casoId: casoDeB } }, admin), 404, 'admin: cliente de A y caso de B -> 404');
+      esperar(await pasosOk(ex.id, { cliente: { modo: 'existente', clienteId: clienteE } }, admin), 403, 'el admin no confirma admisiones');
+      esperar(await pasosOk(ex.id, { cliente: { modo: 'existente', clienteId: clienteB }, caso: { modo: 'existente', casoId: casoDeB } }, a.token), 404, 'cliente y caso de B en la admisión de A -> 404');
       // Un caso cerrado no recibe documentos.
       r = await request('POST', '/casos', { titulo: 'ZZ-CHECK caso cerrado destino', clienteId: clienteE }, a.token);
       const casoCerradoDest = r.data && r.data.id;
@@ -802,7 +794,7 @@ ejecutar(async (admin, creados) => {
     }
   } finally {
     // Se descartan las admisiones que quedan (impiden borrar al abogado) y se limpian archivos y auditoría.
-    for (const x of admisiones) await request('DELETE', `/admisiones/${x.id}`, null, admin);
+    for (const x of admisiones) await borrarConDueno(creados, `/admisiones/${x.id}`);
     const ids = [...new Set(casosAuditados)].filter(Boolean);
     if (ids.length > 0) sql(`DELETE FROM ia_auditoria WHERE caso_id IN (${ids.map((i) => `'${i}'`).join(',')})`);
     if (ids.length > 0) sql(`DELETE FROM auditoria_documentos WHERE caso_id IN (${ids.map((i) => `'${i}'`).join(',')})`);

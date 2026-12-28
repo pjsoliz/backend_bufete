@@ -16,7 +16,7 @@ import { BloqueosService } from "./bloqueos.service";
 import { BloqueoRespuesta, CreateBloqueoDto, FilterBloqueosDto } from "./dto/bloqueo.dto";
 
 @Controller("bloqueos")
-@Roles("admin", "abogado")
+@Roles("abogado")
 export class BloqueosController {
   constructor(private readonly bloqueosService: BloqueosService) {}
 

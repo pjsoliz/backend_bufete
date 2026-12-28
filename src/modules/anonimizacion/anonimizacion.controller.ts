@@ -18,7 +18,7 @@ import { AjustesDto, AnonimizacionDetalle } from "./dto/ajustes.dto";
 import { RevisarDto } from "./dto/revisar.dto";
 
 @Controller("casos/:casoId/documentos/:documentoId/anonimizacion")
-@Roles("admin", "abogado")
+@Roles("abogado")
 @UseInterceptors(NoStoreInterceptor)
 export class AnonimizacionController {
   constructor(private readonly servicio: AnonimizacionService) {}

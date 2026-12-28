@@ -35,6 +35,15 @@ export class Usuario {
   @Exclude()
   tokenVersion: number;
 
+  /** Huella (SHA-256) del enlace de acceso de un solo uso; null si no hay ninguno pendiente. */
+  @Column({ type: "varchar", length: 255, name: "reset_password_token", nullable: true, select: false })
+  @Exclude()
+  enlaceHuella: string | null;
+
+  @Column({ type: "timestamp", name: "reset_password_expires", nullable: true, select: false })
+  @Exclude()
+  enlaceCaduca: Date | null;
+
   @Column({ type: "timestamp", name: "ultimo_acceso", nullable: true })
   ultimoAcceso: Date;
 

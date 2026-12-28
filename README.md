@@ -114,7 +114,7 @@ Cambiar el correo exige `actual` (la contraseña actual): sin ella 400 `contrase
 #### PUT /api/auth/contrasena
 Cambia la contraseña propia. Body: `{ "actual", "nueva" }` (mínimo 10 caracteres, distinta de la actual). 204; 400 `contrasena_actual_incorrecta`. Cierra todas las sesiones.
 
-> `/api/auth/recuperar-contrasena` y `/api/auth/restablecer-contrasena` se retiraron (no hay correo). Si un abogado olvida su contraseña, el admin la restablece con `PUT /api/usuarios/:id` (`{ "password": "..." }`, mínimo 10 caracteres); eso cierra sus sesiones.
+> `/api/auth/recuperar-contrasena` y `/api/auth/restablecer-contrasena` se retiraron (no hay correo). Si un abogado olvida su contraseña, el admin le entrega un enlace de un solo uso (`POST /api/usuarios/:id/enlace-acceso`, 48 h) y el abogado crea la nueva con `POST /api/auth/definir-contrasena` (`{ "token", "nueva" }`). El admin nunca fija ni conoce contraseñas.
 > `/api/auth/register` se eliminó: las altas se hacen con `POST /api/usuarios` (solo admin).
 
 #### GET /api/auth/profile
@@ -272,10 +272,11 @@ Estadísticas del mes
 
 - Todas las rutas están protegidas con JWT excepto:
   - `POST /api/auth/login`
+  - `POST /api/auth/definir-contrasena`
 
 - **Roles:**
-  - `admin`: Acceso total
-  - `abogado`: Acceso a citas, clientes y casos (abogados en solo lectura)
+  - `admin`: cuentas, catálogos y `GET /api/reportes/plataforma`. Sin acceso a los expedientes (403)
+  - `abogado`: solo sus clientes, casos, citas, documentos y conversaciones
 
 ## 📊 Estructura del Proyecto
 
@@ -319,7 +320,7 @@ npm run test           # Ejecutar tests
 
 ## Propiedad de datos
 
-Cada `abogado` ve y modifica solo sus clientes, citas y casos; el `admin` ve todo y es el único que borra clientes y casos. El abogado de un caso o una cita es siempre el responsable del cliente: un cliente sin responsable lo recibe con su primer caso o cita, y para pasarlo a otro abogado primero se reasigna el cliente; al hacerlo, los casos abiertos y las citas pendientes o confirmadas pasan al nuevo abogado y el historial cerrado se queda con el anterior. La cuenta se vincula con su ficha en `abogados.usuario_id` (pantalla de usuarios).
+Cada `abogado` ve y modifica solo sus clientes, citas, casos, documentos y conversaciones; lo ajeno responde 404. El `admin` no accede a ningún expediente (403): ver `docs/FASE12_SAAS.md`. El abogado de un registro sale siempre de la sesión. El dueño archiva sus casos y clientes y puede borrarlos con `?definitivo=true`. Una cuenta con expedientes no se elimina, se suspende (409 `cuenta_con_expedientes`). La cuenta se vincula con su ficha en `abogados.usuario_id` y ese vínculo no se cambia.
 
 Bases existentes: aplicar `migrations/001_casos.sql` y `migrations/002_propiedad_abogado.sql`. En una base nueva, `database.sql` y después `001`.
 

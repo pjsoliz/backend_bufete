@@ -200,8 +200,7 @@ ejecutar(async (admin, creados) => {
     ok(r.status === 200 && Array.isArray(r.data) && r.data.some((x) => x.id === creada.id), 'A lista sus tareas');
     esperar(await request('GET', `${base}/${ID_FALSO}`, null, a.token), 404, 'tarea inexistente');
     if (casoOtro) esperar(await request('GET', `/casos/${casoOtro}/ia/tareas/${creada.id}`, null, a.token), 404, 'la tarea no se ve desde otro caso');
-    const lecturaAdmin = await request('GET', `${base}/${creada.id}`, null, admin);
-    ok(lecturaAdmin.status === 200 && JSON.stringify(lecturaAdmin.data.resultado).includes('Eufemia'), 'el admin ve la tarea rehidratada');
+    esperar(await request('GET', `${base}/${creada.id}`, null, admin), 403, 'el admin no ve la tarea');
 
     console.log('\n--- Lo guardado sigue anonimizado (consulta a la base) ---');
     const guardado = sql(`SELECT resultado::text FROM ia_tareas WHERE id = '${creada.id}'`);
@@ -361,7 +360,7 @@ ejecutar(async (admin, creados) => {
     await request('GET', `${base}/${creada.id}`, null, b.token);
     const vistas = sql(`SELECT count(*), count(DISTINCT usuario_id) FROM ia_auditoria WHERE tarea_id = '${creada.id}' AND resultado = 'ver_resultado_ia'`);
     if (vistas) {
-      ok(vistas[0][0] === '2' && vistas[0][1] === '2', `ver_resultado_ia: una fila por usuario (A y admin), aunque se lea varias veces (filas ${vistas[0][0]}, usuarios ${vistas[0][1]})`);
+      ok(vistas[0][0] === '1' && vistas[0][1] === '1', `ver_resultado_ia: una sola fila (solo la ve A), aunque se lea varias veces (filas ${vistas[0][0]}, usuarios ${vistas[0][1]})`);
       const deFallidas = sql(`SELECT count(*) FROM ia_auditoria a JOIN ia_tareas t ON t.id = a.tarea_id WHERE a.caso_id = '${casoId}' AND a.resultado = 'ver_resultado_ia' AND t.estado <> 'completada'`);
       ok(deFallidas && deFallidas[0][0] === '0', 'ver_resultado_ia solo se registra para tareas completadas');
     } else {

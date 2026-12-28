@@ -69,11 +69,18 @@ function revisarPassword(data, contexto) {
   console.log(`\u26a0\ufe0f  AVISO (ya existía antes): ${contexto} devuelve el campo password (hash).`);
 }
 
+const { abrirCuenta } = require('./lib/comun');
+const { execFileSync } = require('child_process');
+const sql = (q) =>
+  execFileSync('docker', ['exec', 'bufete-postgres', 'psql', '-U', 'postgres', '-d', process.env.DB_DATABASE || 'bufete_genesis', '-c', q], { stdio: 'ignore' });
+
 async function crearUsuario(adminToken, extra = {}) {
   const sufijo = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
   const email = `zz.auth.${sufijo}@example.com`;
   const password = 'Check12345';
-  const r = await request('POST', '/usuarios', { nombreCompleto: 'ZZ Auth Check', email, password, ...extra }, adminToken);
+  const r = await request('POST', '/usuarios', { nombreCompleto: 'ZZ Auth Check', email, ...extra }, adminToken);
+  // Una cuenta suspendida no puede usar el enlace: se abre activa y se suspende después.
+  if (r.status === 201 && extra.activo !== false) await abrirCuenta(adminToken, r.data.id, password);
   return { id: r.data && r.data.id, email, password, status: r.status, data: r.data };
 }
 
@@ -96,15 +103,16 @@ async function main() {
     r = await request('POST', '/auth/login', { email: 'no-es-email', password: '1' });
     ok(r.status === 400, `cuerpo inválido -> 400 (obtenido ${r.status})`);
 
-    const inactivo = await crearUsuario(adminToken, { activo: false });
+    const inactivo = await crearUsuario(adminToken);
     if (inactivo.id) creados.push(inactivo.id);
     ok(inactivo.status === 201, `crear usuario inactivo temporal -> 201 (obtenido ${inactivo.status})`);
+    await request('PUT', `/usuarios/${inactivo.id}`, { activo: false }, adminToken);
     r = await request('POST', '/auth/login', { email: inactivo.email, password: inactivo.password });
     ok(r.status === 401 && mensajeDe(r) === 'Usuario inactivo', `usuario inactivo con su contraseña -> 401 con su mensaje (obtenido ${r.status})`);
     r = await request('POST', '/auth/login', { email: inactivo.email, password: 'clave_incorrecta_123' });
     ok(r.status === 401 && mensajeDe(r) === 'Credenciales inválidas', `usuario inactivo con contraseña errónea -> mensaje genérico, no revela la cuenta (obtenido ${r.status}: ${mensajeDe(r)})`);
-    r = await request('POST', '/usuarios', { nombreCompleto: 'ZZ Auth Corta', email: `zz.auth.corta.${Date.now()}@example.com`, password: 'Corta123' }, adminToken);
-    ok(r.status === 400, `alta de usuario con contraseña de 8 caracteres -> 400 (obtenido ${r.status})`);
+    r = await request('POST', '/usuarios', { nombreCompleto: 'ZZ Auth Corta', email: `zz.auth.corta.${Date.now()}@example.com`, password: 'Suficiente123' }, adminToken);
+    ok(r.status === 400, `el admin no puede fijar la contraseña al crear -> 400 (obtenido ${r.status})`);
 
     const abogado = await crearUsuario(adminToken);
     if (abogado.id) creados.push(abogado.id);
@@ -181,14 +189,51 @@ async function main() {
     ok(!!tokenNuevo, 'login con la contraseña nueva');
     r = await request('GET', '/auth/profile', null, tokenNuevo);
     ok(r.status === 200, `el token nuevo funciona -> 200 (obtenido ${r.status})`);
-    // El admin que cambia la contraseña de otro también revoca sus tokens.
+
+    console.log('\n--- enlace de acceso (el admin no conoce la contraseña) ---');
     const tokenOtro = await login({ email: otro.email, password: otro.password });
     r = await request('PUT', `/usuarios/${otro.id}`, { password: 'ClaveDelAdmin123' }, adminToken);
-    ok(r.status === 200 && !('tokenVersion' in r.data) && !('password' in r.data), `el admin cambia la contraseña de otro -> 200 sin campos internos (obtenido ${r.status})`);
+    ok(r.status === 400, `el admin no puede cambiar la contraseña de otro -> 400 (obtenido ${r.status})`);
+    const rutaEnlace = `/usuarios/${otro.id}/enlace-acceso`;
+    r = await request('POST', rutaEnlace, null, tokenOtro);
+    ok(r.status === 403, `un abogado no pide enlaces -> 403 (obtenido ${r.status})`);
+    r = await request('POST', rutaEnlace);
+    ok(r.status === 401, `sin token -> 401 (obtenido ${r.status})`);
+    const primero = (await request('POST', rutaEnlace, null, adminToken)).data;
+    const horas = (Date.parse(primero.caduca) - Date.now()) / 3600000;
+    ok(primero.token.length === 43 && horas > 47.9 && horas <= 48, `enlace de 256 bits que caduca en 48 h (${horas.toFixed(2)})`);
+    r = await request('GET', `/usuarios/${otro.id}`, null, adminToken);
+    ok(!/enlace/i.test(Object.keys(r.data).join()) && !JSON.stringify(r.data).includes(primero.token), 'la cuenta no expone el enlace');
     r = await request('GET', '/auth/profile', null, tokenOtro);
-    ok(r.status === 401, `su token anterior queda invalidado -> 401 (obtenido ${r.status})`);
-    r = await request('PUT', `/usuarios/${otro.id}`, { password: 'Corta123' }, adminToken);
-    ok(r.status === 400, `el admin no puede poner una contraseña de 8 caracteres -> 400 (obtenido ${r.status})`);
+    ok(r.status === 200, 'pedir un enlace no cierra la sesión del abogado');
+    ok(!!(await login({ email: otro.email, password: otro.password })), 'ni cambia su contraseña');
+    const enlace = (await request('POST', rutaEnlace, null, adminToken)).data;
+    const definir = (token, nueva) => request('POST', '/auth/definir-contrasena', { token, nueva });
+    r = await definir(primero.token, 'DelDueno12345');
+    ok(r.status === 400 && r.data.codigo === 'enlace_invalido', `pedir otro enlace anula el anterior (obtenido ${r.status})`);
+    r = await definir('inventado', 'DelDueno12345');
+    ok(r.status === 400 && r.data.codigo === 'enlace_invalido', `un enlace inventado recibe la misma respuesta (obtenido ${r.status})`);
+    r = await definir(enlace.token, 'Corta123');
+    ok(r.status === 400 && r.data.codigo !== 'enlace_invalido', `contraseña de 8 caracteres -> 400 y el enlace no se gasta (obtenido ${r.status})`);
+    const usos = await Promise.all([definir(enlace.token, 'DelDueno12345'), definir(enlace.token, 'DelDueno12345')]);
+    ok(usos.map((x) => x.status).sort().join() === '204,400', `dos usos a la vez: solo uno vale (${usos.map((x) => x.status)})`);
+    r = await request('GET', '/auth/profile', null, tokenOtro);
+    ok(r.status === 401, `al usarlo se cierran las sesiones abiertas -> 401 (obtenido ${r.status})`);
+    ok(!(await login({ email: otro.email, password: otro.password })), 'la contraseña anterior deja de valer');
+    ok(!!(await login({ email: otro.email, password: 'DelDueno12345' })), 'la nueva entra');
+    const caducado = (await request('POST', rutaEnlace, null, adminToken)).data;
+    sql(`UPDATE usuarios SET reset_password_expires = reset_password_expires - interval '49 hours' WHERE id = '${otro.id}'`);
+    r = await definir(caducado.token, 'OtraClave12345');
+    ok(r.status === 400 && r.data.codigo === 'enlace_invalido', `un enlace caducado no vale (obtenido ${r.status})`);
+    const suspendido = (await request('POST', rutaEnlace, null, adminToken)).data;
+    await request('PUT', `/usuarios/${otro.id}`, { activo: false }, adminToken);
+    r = await definir(suspendido.token, 'OtraClave12345');
+    ok(r.status === 400, `una cuenta suspendida no puede usar su enlace (obtenido ${r.status})`);
+    await request('PUT', `/usuarios/${otro.id}`, { activo: true }, adminToken);
+    const nueva = await request('POST', '/usuarios', { nombreCompleto: 'ZZ Auth Nueva', email: `zz.auth.nueva.${Date.now()}@example.com` }, adminToken);
+    if (nueva.data && nueva.data.id) creados.push(nueva.data.id);
+    r = await request('POST', '/auth/login', { email: nueva.data.email, password: '!sin-definir' });
+    ok(r.status === 401, `una cuenta sin estrenar no entra con nada -> 401 (obtenido ${r.status})`);
 
     console.log('\n--- límite de intentos (429) ---');
     const correoLimite = `zz.limite.${Date.now()}@example.com`;
@@ -207,7 +252,10 @@ async function main() {
     }
     r = await request('GET', '/salud');
     ok(r.status === 200 && r.data.estado === 'ok' && r.data.bd === 'ok', `GET /salud es público -> estado ok, bd ok (obtenido ${r.status})`);
-    r = await request('GET', '/ia/estado', null, adminToken);
+    // Con perfil de abogado: el estado de la IA es de quien la usa.
+    const perfil = await request('POST', '/abogados', { nombre: 'ZZ Auth Perfil', usuarioId: otro.id }, adminToken);
+    r = await request('GET', '/ia/estado', null, await login({ email: otro.email, password: 'DelDueno12345' }));
+    if (perfil.data) await request('DELETE', `/abogados/${perfil.data.id}`, null, adminToken);
     ok(r.status === 200 && ['falso', 'gemini'].includes(r.data.proveedor) && typeof r.data.soloDatosFicticios === 'boolean', `GET /ia/estado -> ${JSON.stringify(r.data)}`);
     r = await request('GET', '/ia/estado');
     ok(r.status === 401, `GET /ia/estado sin token -> 401 (obtenido ${r.status})`);

@@ -54,7 +54,7 @@ export interface AnalisisResumen {
   createdAt: Date;
 }
 
-/** Análisis completo para el abogado del caso. `resultado` va REHIDRATADO (datos reales) solo para él (o el admin). */
+/** Análisis completo para el abogado del caso. `resultado` va REHIDRATADO (datos reales) solo para él. */
 export interface AnalisisVista {
   id: string;
   casoId: string;

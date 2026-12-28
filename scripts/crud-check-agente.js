@@ -6,7 +6,7 @@
  * - sin caso: un dato personal -> 422 riesgo_residual (solo posiciones); un texto limpio -> 202 y respuesta `listo`;
  * - enrutador: Familia vs fuera de alcance («penal»);
  * - con caso: 409 confirmar_anonimizacion, con huella 202, huella alterada 409 texto_cambio; rehidratación solo para
- *   el dueño o el admin; nada real en ia_mensajes, ia_tareas ni ia_auditoria;
+ *   el dueño; nada real en ia_mensajes, ia_tareas ni ia_auditoria;
  * - citas: una del corpus `verificada` y la inventada `no_verificada` (con advertencia);
  * - límites: 429 mensaje_en_curso y demasiados_mensajes; 413 texto_demasiado_largo; 409 al borrar con un mensaje en curso;
  * - vínculos (404 de otro caso o de otro abogado) y requisitos del escrito;
@@ -101,7 +101,7 @@ ejecutar(async (admin, creados) => {
     ok(Array.isArray(r.data) && r.data.some((e) => e.clave === 'penal' && e.disponible === false), 'Penal aparece como no disponible');
     esperar(await request('POST', '/agente/conversaciones', { casoId: 'no-uuid' }, a.token), 400, 'casoId no UUID');
     esperar(await request('POST', '/agente/conversaciones', { casoId: ID_FALSO }, a.token), 404, 'caso inexistente');
-    esperar(await request('POST', '/agente/conversaciones', {}, admin), 400, 'el admin sin abogado ni caso -> 400');
+    esperar(await request('POST', '/agente/conversaciones', {}, admin), 403, 'el admin no crea conversaciones');
 
     console.log('\n--- Conversación sin caso ---');
     r = await conv(a.token, {});
@@ -180,8 +180,8 @@ ejecutar(async (admin, creados) => {
     r = await request('GET', '/agente/conversaciones', null, a.token);
     const fila = Array.isArray(r.data) ? r.data.find((x) => x.id === c1) : null;
     ok(!!fila && claves(fila) === CLAVES_RESUMEN && fila.procesando === false && fila.casoId === null, `lista de conversaciones (${fila && claves(fila)})`);
-    r = await request('GET', `/agente/conversaciones/${c1}`, null, admin);
-    esperar(r, 200, 'el admin ve la conversación de A');
+    esperar(await request('GET', `/agente/conversaciones/${c1}`, null, admin), 403, 'el admin no ve la conversación de A');
+    esperar(await request('GET', '/agente/conversaciones', null, admin), 403, 'ni la lista');
     // Con la especialidad ya fijada el siguiente mensaje va directo al especialista.
     r = await enviar(c1, { texto: 'Gracias, ¿y qué documentos necesito?' }, a.token);
     esperar(r, 202, 'segundo mensaje -> 202');
@@ -249,8 +249,6 @@ ejecutar(async (admin, creados) => {
     ok(!!m3 && m3.estado === 'listo', `la respuesta con caso termina lista (${m3 && m3.estado} ${m3 && m3.errorCodigo})`);
     ok(!!m3 && !!m3.respuesta && /Ernesto/.test(m3.respuesta.texto), 'el dueño ve el nombre real en la respuesta (rehidratada)');
     ok(!!m3 && m3.respuesta.faltantes.every((f) => !/\[[A-Z_]+_\d+/.test(f)), 'sin seudónimos sin sustituir en los faltantes');
-    r = await request('GET', `/agente/conversaciones/${c3}`, null, admin);
-    ok(r.status === 200 && JSON.stringify(r.data).includes('Ernesto'), 'el admin también ve los datos rehidratados');
     r = await request('GET', '/agente/conversaciones?casoId=' + casoA, null, a.token);
     ok(r.status === 200 && r.data.length === 1 && r.data[0].casoCodigo && /^CASO-/.test(r.data[0].casoCodigo), 'la lista filtra por caso y trae casoCodigo');
     r = await request('GET', `/agente/conversaciones/${c3}/mensajes/${m3 && m3.id}`, null, b.token);
@@ -361,11 +359,6 @@ ejecutar(async (admin, creados) => {
     esperar(await request('GET', `/agente/conversaciones/${c3}`, null, a.token), 404, 'ya no existe');
     ok(sql(`SELECT count(*) FROM ia_auditoria WHERE resultado = 'borrar_conversacion' AND usuario_id = '${a.usuarioId}'`)?.[0]?.[0] === '1', 'la auditoría de borrar_conversacion sobrevive');
 
-    console.log('\n--- Admin ---');
-    r = await request('POST', '/agente/conversaciones', { abogadoId: a.id }, admin);
-    esperar(r, 201, 'el admin crea una conversación para un abogado');
-    if (r.data) convs.push(r.data.id);
-    esperar(await request('POST', '/agente/conversaciones', { abogadoId: ID_FALSO }, admin), 404, 'abogado inexistente');
   } finally {
     // Las conversaciones y la auditoría de los abogados de prueba se borran antes de limpiar a los abogados.
     const ids = convs.map((c) => `'${c}'`).join(',');

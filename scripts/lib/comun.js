@@ -87,16 +87,25 @@ async function login(credenciales) {
   return r.data && r.data.access_token;
 }
 
+/** Define la contraseña de una cuenta como lo haría su dueño: con el enlace de un solo uso que pide el admin. */
+async function abrirCuenta(adminToken, usuarioId, password) {
+  const enlace = await request('POST', `/usuarios/${usuarioId}/enlace-acceso`, null, adminToken);
+  if (enlace.status !== 201) throw new Error(`No se pudo pedir el enlace de acceso (${enlace.status})`);
+  const r = await request('POST', '/auth/definir-contrasena', { token: enlace.data.token, nueva: password });
+  if (r.status !== 204) throw new Error(`No se pudo definir la contraseña (${r.status})`);
+}
+
 async function crearUsuarioAbogado(adminToken, etiqueta) {
   const email = `zz.check.${etiqueta}.${Date.now()}.${process.pid}@example.com`;
   const password = 'Check12345';
   const r = await request(
     'POST',
     '/usuarios',
-    { nombreCompleto: `ZZ-CHECK usuario ${etiqueta}`, email, password, rol: 'abogado' },
+    { nombreCompleto: `ZZ-CHECK usuario ${etiqueta}`, email, rol: 'abogado' },
     adminToken,
   );
   if (r.status !== 201) throw new Error(`No se pudo crear el usuario ${etiqueta} (${r.status})`);
+  await abrirCuenta(adminToken, r.data.id, password);
   return { usuarioId: r.data.id, email, token: await login({ email, password }) };
 }
 
@@ -112,12 +121,19 @@ async function crearAbogado(adminToken, etiqueta, creados) {
   );
   if (r.status !== 201) throw new Error(`No se pudo crear el abogado ${etiqueta} (${r.status})`);
   creados.abogados.push(r.data.id);
+  creados.tokens.push(usuario.token);
   return { ...usuario, id: r.data.id };
+}
+
+/** Borra un expediente con la cuenta de su dueño: el admin no puede. Para un ajeno la API responde 404 y se prueba el siguiente. */
+async function borrarConDueno(creados, ruta) {
+  for (const token of creados.tokens) if ((await request('DELETE', ruta, null, token)).status < 300) return true;
+  return false;
 }
 
 /** El orden importa: borrar un cliente arrastra sus citas y casos, que impiden borrar al abogado. */
 async function limpiar(adminToken, creados) {
-  for (const id of creados.clientes) await request('DELETE', `/clientes/${id}?definitivo=true`, null, adminToken);
+  for (const id of creados.clientes) await borrarConDueno(creados, `/clientes/${id}?definitivo=true`);
   for (const id of creados.abogados) await request('DELETE', `/abogados/${id}`, null, adminToken);
   for (const id of creados.usuarios) await request('DELETE', `/usuarios/${id}`, null, adminToken);
 }
@@ -129,7 +145,7 @@ async function ejecutar(prueba) {
     console.error('❌ No se pudo iniciar sesión como admin');
     process.exit(1);
   }
-  const creados = { clientes: [], abogados: [], usuarios: [] };
+  const creados = { clientes: [], abogados: [], usuarios: [], tokens: [] };
   let salida = null;
   try {
     await prueba(admin, creados);
@@ -157,6 +173,8 @@ module.exports = {
   ok,
   esperar,
   incluye,
+  abrirCuenta,
+  borrarConDueno,
   crearAbogado,
   crearUsuarioAbogado,
   ejecutar,

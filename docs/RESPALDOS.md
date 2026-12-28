@@ -61,7 +61,7 @@ ADMIN_PASSWORD_INICIAL=<10+ caracteres> node scripts/seed-dev.js   -- (el seed t
 `database.sql` ya trae el esquema al día, los catálogos y la tabla `schema_migrations` marcada. El admin se crea sin contraseña utilizable hasta ejecutar el seed.
 
 ## Contraseña olvidada
-No hay recuperación por correo: el admin la cambia con `PUT /api/usuarios/:id` (`{"password": "..."}`, mínimo 10 caracteres) y eso cierra las sesiones de esa cuenta.
+No hay recuperación por correo. El admin abre Cuentas, pulsa «Enlace de acceso» y se lo envía al abogado, que crea su contraseña. Vale una vez y 48 horas; al usarlo se cierran las sesiones de esa cuenta.
 
 ## Regenerar `database.sql`
 Tras una migración nueva:
