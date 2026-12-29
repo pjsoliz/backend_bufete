@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 import { Logger } from "@nestjs/common";
+import { DATOS_LEGALES } from "../modules/legal/legal.types";
 import { leerClave } from "../modules/anonimizacion/cifrado";
 
 const OBLIGATORIAS = [
@@ -61,6 +62,7 @@ export function validateEnv(
 
   validarIa(config);
   validarCorreo(config, estricto);
+  validarLegal(config);
 
   const puerto = Number(config.DB_PORT);
   if (!Number.isInteger(puerto) || puerto <= 0) {
@@ -79,6 +81,16 @@ function validarCorreo(config: Record<string, unknown>, estricto: boolean): void
   if (!(estricto ? /^https:\/\/\S+$/ : /^https?:\/\/\S+$/).test(String(config.WEB_URL ?? ""))) {
     throw new Error("BREVO_API_KEY requiere WEB_URL con la dirección de la web (en producción, https://...)");
   }
+}
+
+/** Poner los textos legales en vigor exige tener completos los datos del titular: nadie acepta un «por completar». */
+function validarLegal(config: Record<string, unknown>): void {
+  const fecha = config.LEGAL_VIGENTE_DESDE;
+  if (fecha === undefined || fecha === "") return;
+  const d = new Date(`${String(fecha)}T00:00:00Z`);
+  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== fecha) throw new Error("LEGAL_VIGENTE_DESDE debe ser una fecha AAAA-MM-DD");
+  const faltan = Object.keys(DATOS_LEGALES).map((n) => `LEGAL_${n}`).filter((n) => !String(config[n] ?? "").trim());
+  if (faltan.length > 0) throw new Error(`LEGAL_VIGENTE_DESDE requiere completar: ${faltan.join(", ")}`);
 }
 
 /** Variables de IA: valores desconocidos impiden arrancar (mejor fallar al inicio que gastar sin control). */

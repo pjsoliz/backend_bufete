@@ -43,7 +43,8 @@ export class CorreoService {
     await this.enviar(para, asunto, [texto, "Si no fuiste tú, escribe enseguida al administrador de la plataforma."]).catch(() => undefined);
   }
 
-  private async enviar(para: Destinatario, asunto: string, parrafos: string[]): Promise<void> {
+  /** Lanza si el servicio no lo acepta. */
+  async enviar(para: Destinatario, asunto: string, parrafos: string[]): Promise<void> {
     const respuesta = await fetch(this.direccion(), {
       method: "POST",
       headers: { "api-key": this.config.get<string>("BREVO_API_KEY"), "Content-Type": "application/json", Accept: "application/json" },

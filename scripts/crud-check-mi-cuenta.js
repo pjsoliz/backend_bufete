@@ -94,7 +94,7 @@ ejecutar(async (admin, creados) => {
     ok(r.status === 403 && r.data.codigo === 'suscripcion_solo_lectura', `editar -> 403 (${r.status} ${r.data.codigo})`);
     const doc = await (await fetch(`${BASE}/docs-json`)).json();
     const escrituras = Object.entries(doc.paths).flatMap(([ruta, metodos]) => Object.keys(metodos).filter((m) => m !== 'get')
-      .map((m) => [m.toUpperCase(), ruta.replace(/^\/api/, '').replace(/\{[^}]+\}/g, ID)])).filter(([, x]) => !/^\/(auth|mi-cuenta)\//.test(x));
+      .map((m) => [m.toUpperCase(), ruta.replace(/^\/api/, '').replace(/\{[^}]+\}/g, ID)])).filter(([, x]) => !/^\/(auth\/|mi-cuenta\/|legal\/aceptacion$)/.test(x));
     const abiertas = [];
     for (const [m, x] of escrituras) if ((await request(m, x, null, a.token)).status !== 403) abiertas.push(`${m} ${x}`);
     ok(escrituras.length >= 40 && abiertas.length === 0, `las ${escrituras.length} rutas que escriben responden 403 ${abiertas.join(' | ')}`);

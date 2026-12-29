@@ -33,6 +33,7 @@ import { AgenteModule } from "./modules/agente/agente.module";
 import { RevisionesModule } from "./modules/revisiones/revisiones.module";
 import { SuscripcionesModule } from "./modules/suscripciones/suscripciones.module";
 import { MiCuentaModule } from "./modules/mi-cuenta/mi-cuenta.module";
+import { LegalModule } from "./modules/legal/legal.module";
 import { SaludModule } from "./modules/salud/salud.module";
 
 // Guards
@@ -88,6 +89,7 @@ import { SoloLecturaGuard } from "./modules/suscripciones/solo-lectura.guard";
     RevisionesModule,
     SuscripcionesModule,
     MiCuentaModule,
+    LegalModule,
   ],
   providers: [
     // Aplica @Exclude() de las entidades a todas las respuestas

@@ -11,7 +11,7 @@ const { request, ok, esperar, crearAbogado, crearUsuarioAbogado, ejecutar } = re
 
 const ID = '00000000-0000-4000-8000-000000000000';
 /** Lo único que un administrador puede pedir. Cualquier otra ruta debe responderle 403. */
-const PERMITIDAS = [/^\/auth\//, /^\/salud/, /^\/usuarios/, /^\/abogados/, /^\/(areas-derecho|tipos-caso|tipos-cita|oficinas)/, /^\/reportes\/plataforma$/, /^\/(planes|suscripciones)/];
+const PERMITIDAS = [/^\/auth\//, /^\/salud/, /^\/usuarios/, /^\/abogados/, /^\/(areas-derecho|tipos-caso|tipos-cita|oficinas)/, /^\/reportes\/plataforma$/, /^\/(planes|suscripciones)/, /^\/legal\/0{8}-/];
 const claves = (o) => Object.keys(o || {}).sort().join();
 
 ejecutar(async (admin, creados) => {

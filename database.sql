@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Bufete Genesis: esquema completo de la base de datos
 -- ============================================================================
--- Generado con `pg_dump --schema-only --no-owner --no-privileges` de la base al día con la migración 023,
+-- Generado con `pg_dump --schema-only --no-owner --no-privileges` de la base al día con la migración 024,
 -- más los datos de catálogo (oficinas, áreas de derecho, tipos de cita y de caso, planes de suscripción) y el usuario administrador SIN
 -- contraseña utilizable. No contiene datos personales de clientes.
 --
@@ -89,6 +89,32 @@ COMMENT ON COLUMN public.abogados.user_id_telegram IS 'SIN USO desde 018 (Telegr
 
 
 --
+-- Name: aceptaciones_legales; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.aceptaciones_legales (
+    usuario_id uuid NOT NULL,
+    version date NOT NULL,
+    huella character(64) NOT NULL,
+    aceptado_en timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: COLUMN aceptaciones_legales.version; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.aceptaciones_legales.version IS 'Fecha de vigencia de los textos (LEGAL_VIGENTE_DESDE).';
+
+
+--
+-- Name: COLUMN aceptaciones_legales.huella; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.aceptaciones_legales.huella IS 'SHA-256 de los términos y la política de privacidad tal como se mostraron.';
+
+
+--
 -- Name: anonimizaciones; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -139,6 +165,19 @@ CREATE TABLE public.auditoria_documentos (
     fecha timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     version integer,
     CONSTRAINT auditoria_documentos_accion_check CHECK (((accion)::text = ANY ((ARRAY['subir'::character varying, 'ver_texto'::character varying, 'descargar'::character varying, 'eliminar'::character varying, 'anonimizar'::character varying, 'ajustar'::character varying, 'revisar'::character varying, 'ver_anonimizacion'::character varying, 'revision_automatica'::character varying, 'mover'::character varying])::text[])))
+);
+
+
+--
+-- Name: avisos_vencimiento; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.avisos_vencimiento (
+    usuario_id uuid NOT NULL,
+    vence_el date NOT NULL,
+    hito character varying(10) NOT NULL,
+    enviado_en timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT avisos_vencimiento_hito_check CHECK (((hito)::text = ANY ((ARRAY['7'::character varying, '3'::character varying, '1'::character varying, 'vencida'::character varying, 'lectura'::character varying])::text[])))
 );
 
 
@@ -917,6 +956,14 @@ ALTER TABLE ONLY public.abogados
 
 
 --
+-- Name: aceptaciones_legales aceptaciones_legales_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aceptaciones_legales
+    ADD CONSTRAINT aceptaciones_legales_pkey PRIMARY KEY (usuario_id, version, huella);
+
+
+--
 -- Name: anonimizaciones anonimizaciones_documento_id_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -946,6 +993,14 @@ ALTER TABLE ONLY public.areas_derecho
 
 ALTER TABLE ONLY public.auditoria_documentos
     ADD CONSTRAINT auditoria_documentos_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: avisos_vencimiento avisos_vencimiento_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.avisos_vencimiento
+    ADD CONSTRAINT avisos_vencimiento_pkey PRIMARY KEY (usuario_id, vence_el, hito);
 
 
 --
@@ -1642,6 +1697,14 @@ ALTER TABLE ONLY public.abogados
 
 
 --
+-- Name: aceptaciones_legales aceptaciones_legales_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.aceptaciones_legales
+    ADD CONSTRAINT aceptaciones_legales_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id) ON DELETE CASCADE;
+
+
+--
 -- Name: anonimizaciones anonimizaciones_documento_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1663,6 +1726,14 @@ ALTER TABLE ONLY public.anonimizaciones
 
 ALTER TABLE ONLY public.auditoria_documentos
     ADD CONSTRAINT auditoria_documentos_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: avisos_vencimiento avisos_vencimiento_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.avisos_vencimiento
+    ADD CONSTRAINT avisos_vencimiento_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id) ON DELETE CASCADE;
 
 
 --
@@ -2157,7 +2228,6 @@ ALTER TABLE ONLY public.tipos_caso
 -- PostgreSQL database dump complete
 --
 
-
 -- ============================================================================
 -- DATOS INICIALES
 -- ============================================================================
@@ -2215,4 +2285,5 @@ INSERT INTO schema_migrations (nombre) VALUES
 ('020_consentimiento_y_archivado.sql'),
 ('021_suscripciones.sql'),
 ('022_eventos_cuenta.sql'),
-('023_dos_pasos.sql');
+('023_dos_pasos.sql'),
+('024_avisos_y_legal.sql');

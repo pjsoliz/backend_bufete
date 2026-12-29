@@ -19,6 +19,10 @@ export DB_DATABASE=$db PORT=$puerto IA_PROVEEDOR=falso NODE_ENV=development THRO
 if [ -n "$CORREO" ]; then
   export BREVO_API_KEY=clave-de-prueba CORREO_REMITENTE=pruebas@example.com WEB_URL=http://localhost:4200 BREVO_URL=http://localhost:$((3200 + n))/correo
 else export BREVO_API_KEY=; fi
+# Textos legales en borrador salvo LEGAL=1.
+if [ -n "$LEGAL" ]; then
+  export LEGAL_VIGENTE_DESDE=2026-12-01 LEGAL_TITULAR="Titular Ficticio" LEGAL_NIT=000 LEGAL_DOMICILIO="Calle Ficticia 1" LEGAL_CORREO=legal@example.com LEGAL_CIUDAD=Cochabamba LEGAL_ALOJAMIENTO=Ficticio
+else export LEGAL_VIGENTE_DESDE=; fi
 export IA_TOPE_DIARIO_TOKENS_USUARIO=${TOPE_U:-150000} API_BASE_URL=http://localhost:$puerto/api
 DOCUMENTOS_DIR="$(cygpath -m "$tmp" 2>/dev/null || echo "$tmp")/docs"; export DOCUMENTOS_DIR
 node dist/main.js > "$tmp/api.log" 2>&1 & pid=$!
