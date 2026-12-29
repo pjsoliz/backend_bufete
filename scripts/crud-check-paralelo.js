@@ -28,7 +28,9 @@ ejecutar(async (admin, creados) => {
     });
     return { id: c.id, status: r.status };
   };
-  const deA = await Promise.all(Array.from({ length: CUPOS + 2 }, () => preguntar(a)));
+  // Más de dos tandas: las tareas de una tanda acaban juntas, y al entrar B tiene que quedar alguna de A en cola. Sin reparto
+  // justo, B entraría en la última, sin nada de A esperando.
+  const deA = await Promise.all(Array.from({ length: CUPOS * 2 + 2 }, () => preguntar(a)));
   ok(deA.every((x) => x.status === 202), `A lanza ${deA.length} conversaciones seguidas sin esperar (${deA.map((x) => x.status)})`);
   const deB = await preguntar(b);
   ok(deB.status === 202, 'B lanza la suya después');
