@@ -67,5 +67,5 @@ No hay recuperación por correo. El admin abre Cuentas, pulsa «Enlace de acceso
 Tras una migración nueva:
 1. `docker exec bufete-postgres pg_dump -U postgres --schema-only --no-owner --no-privileges bufete_genesis > esquema.sql`
 2. `docker exec bufete-postgres pg_dump -U postgres --data-only --column-inserts --no-owner -t oficinas -t areas_derecho -t tipos_cita -t tipos_caso bufete_genesis > catalogos.sql`
-3. Rehacer `database.sql` = cabecera + esquema (sin las líneas `\restrict`/`\unrestrict`) + `SET search_path TO public;` + admin sin contraseña + INSERT de catálogos + INSERT en `schema_migrations` de todas las migraciones.
+3. Rehacer `database.sql` = cabecera + esquema (sin las líneas `\restrict`/`\unrestrict`) + `SET search_path TO public;` + admin sin contraseña + INSERT de catálogos y planes + INSERT en `schema_migrations` de todas las migraciones.
 4. Probarlo: crear una base `bufete_prueba_instalacion`, cargarlo con `-v ON_ERROR_STOP=1`, comprobar que `migrar.js` no ve pendientes y borrarla.

@@ -8,6 +8,7 @@ import { IaTarea } from "../../entities/ia-tarea.entity";
 import { AnonimizacionModule } from "../anonimizacion/anonimizacion.module";
 import { DocumentosModule } from "../documentos/documentos.module";
 import { NormasModule } from "../normas/normas.module";
+import { SuscripcionesModule } from "../suscripciones/suscripciones.module";
 import { GuardiaEnvioService } from "./guardia-envio.service";
 import { IaAuditoriaService } from "./ia-auditoria.service";
 import { IaColaService } from "./ia-cola.service";
@@ -24,6 +25,7 @@ import { GEMINI_MODELO_DEFECTO, GEMINI_MODELO_RESPALDO_DEFECTO, GEMINI_PRESUPUES
     DocumentosModule,
     AnonimizacionModule,
     NormasModule,
+    SuscripcionesModule,
     TypeOrmModule.forFeature([IaTarea, IaAuditoria, Anonimizacion, Caso]),
   ],
   controllers: [IaController, IaEstadoController],

@@ -31,6 +31,7 @@ import { RedaccionModule } from "./modules/redaccion/redaccion.module";
 import { AnalisisModule } from "./modules/analisis/analisis.module";
 import { AgenteModule } from "./modules/agente/agente.module";
 import { RevisionesModule } from "./modules/revisiones/revisiones.module";
+import { SuscripcionesModule } from "./modules/suscripciones/suscripciones.module";
 import { SaludModule } from "./modules/salud/salud.module";
 
 // Guards
@@ -83,6 +84,7 @@ import { RolesGuard } from "./auth/guards/roles.guard";
     AnalisisModule,
     AgenteModule,
     RevisionesModule,
+    SuscripcionesModule,
   ],
   providers: [
     // Aplica @Exclude() de las entidades a todas las respuestas

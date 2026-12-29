@@ -8,6 +8,8 @@ import { AnonimizacionService } from "../anonimizacion/anonimizacion.service";
 import { sinCitasEnTexto } from "../normas/citas-en-texto";
 import { NormasService } from "../normas/normas.service";
 import { coincide } from "../normas/verificar-cita";
+import { SuscripcionesService } from "../suscripciones/suscripciones.service";
+import { BloqueoIa } from "../suscripciones/suscripciones.types";
 import { AGENTES, cargarPrompt, esAgente, NombreAgente, numeroDeVersion, PromptCargado } from "./agentes";
 import { ContextoChat, esContextoChat } from "./chat-tipos";
 import { CODIGOS_GUARDIA, GuardiaBloqueoError, GuardiaEnvioService } from "./guardia-envio.service";
@@ -54,6 +56,7 @@ import { validarEsquema } from "./validador-esquema";
 
 export type CodigoError =
   | "tope_diario"
+  | BloqueoIa
   | "tiempo_agotado"
   | "salida_invalida"
   | "error_proveedor"
@@ -136,6 +139,7 @@ export class IaColaService implements OnModuleInit, OnModuleDestroy {
     private readonly anonimizacion: AnonimizacionService,
     private readonly normas: NormasService,
     private readonly auditoria: IaAuditoriaService,
+    private readonly suscripciones: SuscripcionesService,
     @Inject(LLM_PROVIDER) private readonly proveedor: LlmProvider,
     @InjectRepository(IaTarea) private readonly tareas: Repository<IaTarea>,
   ) {}
@@ -550,6 +554,11 @@ export class IaColaService implements OnModuleInit, OnModuleDestroy {
     const estimado = estimarTokens(
       peticion.sistema.length + peticion.mensajes.reduce((suma, m) => suma + m.contenido.length, 0),
     );
+    // Suscripción vigente y cupo mensual del plan: van antes que el tope diario porque su aviso le dice al abogado qué hacer.
+    if (tarea.creadoPorUsuarioId) {
+      const bloqueo = await this.suscripciones.bloqueoIa(tarea.creadoPorUsuarioId, estimado);
+      if (bloqueo) throw new FalloDefinitivo(bloqueo);
+    }
     if (cfg.topeDiarioTokens <= 0 || cfg.topeDiarioTokensUsuario <= 0) throw new FalloDefinitivo("tope_diario");
     let restante = cfg.topeDiarioTokens - (await this.auditoria.tokensDeHoy());
     if (tarea.creadoPorUsuarioId) {

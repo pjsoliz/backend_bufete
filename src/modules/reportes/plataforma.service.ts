@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import { InjectDataSource } from "@nestjs/typeorm";
 import { DataSource } from "typeorm";
 import { getFechaHoraBolivia } from "../citas/citas.constants";
@@ -36,7 +37,8 @@ export interface ResumenPlataforma {
     /** Activas que todavía no han entrado nunca. */
     sinEstrenar: number;
   };
-  ia: { tokensMes: number; tareasMes: number; fallidasMes: number };
+  /** `costoMesUsd`: estimado con IA_COSTO_USD_MILLON_*; null si no están definidas. */
+  ia: { tokensMes: number; tareasMes: number; fallidasMes: number; costoMesUsd: number | null };
   porMes: MesPlataforma[];
   porCuenta: CuentaPlataforma[];
 }
@@ -53,7 +55,10 @@ const LLAMADA = "(i.tokens_entrada + i.tokens_salida) > 0";
  */
 @Injectable()
 export class PlataformaService {
-  constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly config: ConfigService,
+  ) {}
 
   async resumen(mesesQuery?: string): Promise<ResumenPlataforma> {
     const meses = this.validarMeses(mesesQuery);
@@ -70,8 +75,8 @@ export class PlataformaService {
            FROM usuarios WHERE rol = 'abogado'`,
         [DIAS_EN_USO],
       ),
-      q<ResumenPlataforma["ia"]>(
-        `SELECT COALESCE(sum(i.tokens_entrada + i.tokens_salida), 0)::int AS "tokensMes",
+      q<{ entrada: number; salida: number; tareasMes: number; fallidasMes: number }>(
+        `SELECT COALESCE(sum(i.tokens_entrada), 0)::int AS entrada, COALESCE(sum(i.tokens_salida), 0)::int AS salida,
                 count(*) FILTER (WHERE ${LLAMADA})::int AS "tareasMes",
                 count(*) FILTER (WHERE ${LLAMADA} AND i.resultado <> 'ok')::int AS "fallidasMes"
            FROM ia_auditoria i WHERE ${mesDeUso} = $1`,
@@ -105,7 +110,19 @@ export class PlataformaService {
         [mesActual],
       ),
     ]);
-    return { cuentas: cuentas[0], ia: ia[0], porMes, porCuenta };
+    const { entrada, salida, ...tareas } = ia[0];
+    return {
+      cuentas: cuentas[0],
+      ia: { tokensMes: entrada + salida, ...tareas, costoMesUsd: this.costoUsd(entrada, salida) },
+      porMes,
+      porCuenta,
+    };
+  }
+
+  private costoUsd(entrada: number, salida: number): number | null {
+    const tarifas = ["IA_COSTO_USD_MILLON_ENTRADA", "IA_COSTO_USD_MILLON_SALIDA"].map((n) => this.config.get<string>(n));
+    if (tarifas.some((t) => t === undefined || t === "")) return null;
+    return Math.round((entrada * Number(tarifas[0]) + salida * Number(tarifas[1])) / 10_000) / 100;
   }
 
   private validarMeses(valor?: string): number {

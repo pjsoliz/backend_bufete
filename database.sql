@@ -1,8 +1,8 @@
 -- ============================================================================
 -- Bufete Genesis: esquema completo de la base de datos
 -- ============================================================================
--- Generado con `pg_dump --schema-only --no-owner --no-privileges` de la base al día con la migración 020,
--- más los datos de catálogo (oficinas, áreas de derecho, tipos de cita y de caso) y el usuario administrador SIN
+-- Generado con `pg_dump --schema-only --no-owner --no-privileges` de la base al día con la migración 021,
+-- más los datos de catálogo (oficinas, áreas de derecho, tipos de cita y de caso, planes de suscripción) y el usuario administrador SIN
 -- contraseña utilizable. No contiene datos personales de clientes.
 --
 -- Instalación nueva:
@@ -678,6 +678,76 @@ CREATE TABLE public.oficinas (
 
 
 --
+-- Name: pagos_suscripcion; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.pagos_suscripcion (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    usuario_id uuid,
+    cuenta_nombre character varying(255) NOT NULL,
+    plan_id uuid NOT NULL,
+    plan_nombre character varying(60) NOT NULL,
+    meses smallint NOT NULL,
+    monto numeric(10,2) NOT NULL,
+    metodo character varying(20) NOT NULL,
+    referencia character varying(120),
+    pagado_el date NOT NULL,
+    cubre_desde date NOT NULL,
+    cubre_hasta date NOT NULL,
+    anterior_plan_id uuid,
+    anterior_en_prueba boolean,
+    anterior_vence_el date,
+    registrado_por uuid,
+    anulado_en timestamp without time zone,
+    anulado_por uuid,
+    anulado_motivo character varying(200),
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT pagos_suscripcion_check CHECK ((cubre_hasta >= cubre_desde)),
+    CONSTRAINT pagos_suscripcion_meses_check CHECK (((meses >= 1) AND (meses <= 24))),
+    CONSTRAINT pagos_suscripcion_metodo_check CHECK (((metodo)::text = ANY ((ARRAY['qr'::character varying, 'transferencia'::character varying, 'efectivo'::character varying, 'otro'::character varying])::text[]))),
+    CONSTRAINT pagos_suscripcion_monto_check CHECK ((monto >= (0)::numeric))
+);
+
+
+--
+-- Name: COLUMN pagos_suscripcion.anterior_vence_el; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.pagos_suscripcion.anterior_vence_el IS 'Estado de la suscripción antes del pago (anterior_*), para deshacerlo al anular. NULL = no tenía.';
+
+
+--
+-- Name: planes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.planes (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    nombre character varying(60) NOT NULL,
+    precio_mensual numeric(10,2) NOT NULL,
+    tokens_mes integer NOT NULL,
+    activo boolean DEFAULT true NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT planes_precio_mensual_check CHECK ((precio_mensual >= (0)::numeric)),
+    CONSTRAINT planes_tokens_mes_check CHECK ((tokens_mes >= 0))
+);
+
+
+--
+-- Name: COLUMN planes.precio_mensual; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.planes.precio_mensual IS 'Precio por mes en bolivianos.';
+
+
+--
+-- Name: COLUMN planes.tokens_mes; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.planes.tokens_mes IS 'Tokens de IA (entrada + salida) incluidos por mes calendario de Bolivia.';
+
+
+--
 -- Name: schema_migrations; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -685,6 +755,27 @@ CREATE TABLE public.schema_migrations (
     nombre character varying(255) NOT NULL,
     aplicada_en timestamp without time zone DEFAULT now() NOT NULL
 );
+
+
+--
+-- Name: suscripciones; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.suscripciones (
+    usuario_id uuid NOT NULL,
+    plan_id uuid NOT NULL,
+    en_prueba boolean DEFAULT true NOT NULL,
+    vence_el date NOT NULL,
+    created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
+-- Name: COLUMN suscripciones.vence_el; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.suscripciones.vence_el IS 'Último día cubierto, incluido.';
 
 
 --
@@ -985,11 +1076,35 @@ ALTER TABLE ONLY public.oficinas
 
 
 --
+-- Name: pagos_suscripcion pagos_suscripcion_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pagos_suscripcion
+    ADD CONSTRAINT pagos_suscripcion_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: planes planes_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.planes
+    ADD CONSTRAINT planes_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: schema_migrations schema_migrations_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.schema_migrations
     ADD CONSTRAINT schema_migrations_pkey PRIMARY KEY (nombre);
+
+
+--
+-- Name: suscripciones suscripciones_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.suscripciones
+    ADD CONSTRAINT suscripciones_pkey PRIMARY KEY (usuario_id);
 
 
 --
@@ -1319,6 +1434,34 @@ CREATE INDEX idx_notificaciones_cita_id ON public.notificaciones USING btree (ci
 
 
 --
+-- Name: idx_pagos_fecha; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_pagos_fecha ON public.pagos_suscripcion USING btree (pagado_el);
+
+
+--
+-- Name: idx_pagos_usuario; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_pagos_usuario ON public.pagos_suscripcion USING btree (usuario_id, created_at DESC);
+
+
+--
+-- Name: idx_suscripciones_plan; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_suscripciones_plan ON public.suscripciones USING btree (plan_id);
+
+
+--
+-- Name: idx_suscripciones_vence; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_suscripciones_vence ON public.suscripciones USING btree (vence_el);
+
+
+--
 -- Name: idx_tipos_caso_area_derecho_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1393,6 +1536,13 @@ CREATE UNIQUE INDEX ux_ia_revisiones_en_curso_documento ON public.ia_revisiones 
 --
 
 CREATE UNIQUE INDEX ux_ia_tareas_flujo_paso ON public.ia_tareas USING btree (flujo_id, agente, flujo_vuelta) WHERE (flujo_id IS NOT NULL);
+
+
+--
+-- Name: ux_planes_nombre; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE UNIQUE INDEX ux_planes_nombre ON public.planes USING btree (lower((nombre)::text));
 
 
 --
@@ -1844,6 +1994,62 @@ ALTER TABLE ONLY public.notificaciones
 
 
 --
+-- Name: pagos_suscripcion pagos_suscripcion_anterior_plan_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pagos_suscripcion
+    ADD CONSTRAINT pagos_suscripcion_anterior_plan_id_fkey FOREIGN KEY (anterior_plan_id) REFERENCES public.planes(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: pagos_suscripcion pagos_suscripcion_anulado_por_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pagos_suscripcion
+    ADD CONSTRAINT pagos_suscripcion_anulado_por_fkey FOREIGN KEY (anulado_por) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: pagos_suscripcion pagos_suscripcion_plan_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pagos_suscripcion
+    ADD CONSTRAINT pagos_suscripcion_plan_id_fkey FOREIGN KEY (plan_id) REFERENCES public.planes(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: pagos_suscripcion pagos_suscripcion_registrado_por_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pagos_suscripcion
+    ADD CONSTRAINT pagos_suscripcion_registrado_por_fkey FOREIGN KEY (registrado_por) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: pagos_suscripcion pagos_suscripcion_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.pagos_suscripcion
+    ADD CONSTRAINT pagos_suscripcion_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id) ON DELETE SET NULL;
+
+
+--
+-- Name: suscripciones suscripciones_plan_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.suscripciones
+    ADD CONSTRAINT suscripciones_plan_id_fkey FOREIGN KEY (plan_id) REFERENCES public.planes(id) ON DELETE RESTRICT;
+
+
+--
+-- Name: suscripciones suscripciones_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.suscripciones
+    ADD CONSTRAINT suscripciones_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id) ON DELETE CASCADE;
+
+
+--
 -- Name: tipos_caso tipos_caso_area_derecho_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1854,9 +2060,6 @@ ALTER TABLE ONLY public.tipos_caso
 --
 -- PostgreSQL database dump complete
 --
-
-
-
 
 -- ============================================================================
 -- DATOS INICIALES
@@ -1888,6 +2091,9 @@ INSERT INTO public.tipos_cita (id, nombre, descripcion, duracion_estimada_minuto
 INSERT INTO public.tipos_cita (id, nombre, descripcion, duracion_estimada_minutos, activo, created_at, updated_at) VALUES ('da193cb3-b6fe-40fb-860b-9f2f2f4a4a9f', 'Seguimiento de Caso', 'Reunión de seguimiento del caso', 45, true, '2026-10-29 02:07:55.997857', '2026-10-29 02:07:55.997857');
 INSERT INTO public.tipos_cita (id, nombre, descripcion, duracion_estimada_minutos, activo, created_at, updated_at) VALUES ('59d46d70-8b8d-4805-b93a-2bb4897bdb4d', 'Consulta Virtual', 'Consulta por videollamada', 30, true, '2026-10-29 02:07:55.997857', '2026-10-29 02:07:55.997857');
 
+-- Planes de partida: nombre, precio y cupo se cambian desde la web (Suscripciones > Planes y precios)
+INSERT INTO planes (nombre, precio_mensual, tokens_mes) VALUES ('Básico', 150.00, 300000), ('Profesional', 300.00, 1000000);
+
 -- Migraciones ya incluidas en este esquema
 INSERT INTO schema_migrations (nombre) VALUES
 ('001_casos.sql'),
@@ -1909,4 +2115,5 @@ INSERT INTO schema_migrations (nombre) VALUES
 ('017_simplificar_campos.sql'),
 ('018_sesion_cierre_indices.sql'),
 ('019_canal_whatsapp.sql'),
-('020_consentimiento_y_archivado.sql');
+('020_consentimiento_y_archivado.sql'),
+('021_suscripciones.sql');

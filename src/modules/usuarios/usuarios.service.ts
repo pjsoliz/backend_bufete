@@ -12,6 +12,7 @@ import { esViolacionUnica } from "../../common/utils/violacion-unica";
 import { caducidadEnlace, CONTRASENA_SIN_DEFINIR, crearTokenEnlace, huellaEnlace } from "../../common/utils/enlace-acceso";
 import { sinPassword, UsuarioPublico } from "../../common/utils/usuario";
 import { Usuario } from "../../entities/usuario.entity";
+import { SuscripcionesService } from "../suscripciones/suscripciones.service";
 import { CreateUsuarioDto, UpdateUsuarioDto } from "./dto/usuario.dto";
 import { CUERPO_CON_EXPEDIENTES, tieneExpedientes } from "../../common/utils/expedientes";
 import { Abogado } from "../../entities/abogado.entity";
@@ -34,6 +35,7 @@ export class UsuariosService {
   constructor(
     @InjectRepository(Usuario)
     private readonly usuarioRepository: Repository<Usuario>,
+    private readonly suscripciones: SuscripcionesService,
   ) {}
 
   async create(dto: CreateUsuarioDto): Promise<UsuarioPublico> {
@@ -50,7 +52,15 @@ export class UsuariosService {
       rol: dto.rol || "abogado",
       activo: dto.activo ?? true,
     });
-    return sinPassword(await this.conEmailUnico(() => this.usuarioRepository.save(usuario)));
+    // La cuenta nace con su periodo de prueba: si algo falla, no queda una sin la otra.
+    const creado = await this.conEmailUnico(() =>
+      this.usuarioRepository.manager.transaction(async (em) => {
+        const guardado = await em.save(usuario);
+        await this.suscripciones.iniciarPrueba(em, guardado.id);
+        return guardado;
+      }),
+    );
+    return sinPassword(creado);
   }
 
   findAll(activo?: boolean, busqueda?: string): Promise<Usuario[]> {

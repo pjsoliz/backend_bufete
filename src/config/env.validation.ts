@@ -118,6 +118,11 @@ function validarIa(config: Record<string, unknown>): void {
       throw new Error(`${nombre} debe ser un número entero mayor o igual que ${minimo}`);
     }
   }
+  for (const nombre of ["IA_COSTO_USD_MILLON_ENTRADA", "IA_COSTO_USD_MILLON_SALIDA"]) {
+    const valor = config[nombre];
+    if (valor === undefined || valor === "") continue;
+    if (!Number.isFinite(Number(valor)) || Number(valor) < 0) throw new Error(`${nombre} debe ser un número mayor o igual que 0`);
+  }
   const escenario = config.IA_FALSO_ESCENARIO;
   if (escenario !== undefined && escenario !== "" && !["ok", "fallo", "lento", "invalido", "inventa"].includes(String(escenario))) {
     throw new Error("IA_FALSO_ESCENARIO debe ser ok, fallo, lento, invalido o inventa");
