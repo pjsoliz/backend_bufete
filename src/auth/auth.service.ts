@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
@@ -11,14 +12,18 @@ import * as bcrypt from "bcrypt";
 import { MoreThan, Repository } from "typeorm";
 import { esViolacionUnica } from "../common/utils/violacion-unica";
 import { QueryDeepPartialEntity } from "typeorm/query-builder/QueryPartialEntity";
-import { huellaEnlace } from "../common/utils/enlace-acceso";
+import { crearTokenEnlace, huellaEnlace, MINUTOS_RECUPERAR, PAUSA_RECUPERAR_MIN } from "../common/utils/enlace-acceso";
 import { hashPassword } from "../common/utils/password";
 import { Usuario } from "../entities/usuario.entity";
-import { JwtPayload } from "./auth.types";
+import { CorreoService } from "../modules/correo/correo.service";
+import { JwtPayload, USO_DESAFIO } from "./auth.types";
+import { DosPasosService } from "./dos-pasos.service";
 import {
   ActualizarPerfilDto,
   CambiarContrasenaDto,
   DefinirContrasenaDto,
+  DesafioDosPasosDto,
+  LoginCodigoDto,
   LoginDto,
   LoginResponseDto,
 } from "./dto/auth.dto";
@@ -37,9 +42,11 @@ export class AuthService {
     @InjectRepository(Usuario)
     private readonly usuarioRepository: Repository<Usuario>,
     private readonly jwtService: JwtService,
+    private readonly correo: CorreoService,
+    private readonly dosPasos: DosPasosService,
   ) {}
 
-  async login({ email, password }: LoginDto): Promise<LoginResponseDto> {
+  async login({ email, password }: LoginDto): Promise<LoginResponseDto | DesafioDosPasosDto> {
     const usuario = await this.buscarPorEmail(email);
     // Primero la contraseña: no se revela que una cuenta existe (ni que está inactiva) a quien no la conoce.
     const coincide = await bcrypt.compare(password, usuario?.password ?? HASH_RELLENO);
@@ -49,19 +56,35 @@ export class AuthService {
     if (!usuario.activo) {
       throw new UnauthorizedException("Usuario inactivo");
     }
+    if ((await this.dosPasos.estado(usuario.id)).activo) {
+      return { requiereCodigo: true, desafio: this.firmar(usuario, true) };
+    }
+    return this.abrirSesion(usuario);
+  }
 
+  async loginConCodigo({ desafio, codigo }: LoginCodigoDto): Promise<LoginResponseDto> {
+    const datos = await this.jwtService.verifyAsync<JwtPayload>(desafio).catch(() => null);
+    const usuario = datos?.uso === USO_DESAFIO ? await this.usuarioRepository.findOne({ where: { id: datos.sub, activo: true } }) : null;
+    // Si la contraseña cambió entretanto, hay que empezar de nuevo.
+    if (!usuario || datos.tv !== (usuario.tokenVersion ?? 0)) {
+      throw new UnauthorizedException({ statusCode: 401, error: "Unauthorized", codigo: "desafio_caducado", message: "Se agotó el tiempo. Escribe tu contraseña otra vez." });
+    }
+    await this.dosPasos.exigirCodigo(usuario.id, codigo);
+    return this.abrirSesion(usuario);
+  }
+
+  private firmar(usuario: Usuario, desafio = false): string {
+    const payload: JwtPayload = { sub: usuario.id, email: usuario.email, rol: usuario.rol, tv: usuario.tokenVersion ?? 0 };
+    return desafio ? this.jwtService.sign({ ...payload, uso: USO_DESAFIO }, { expiresIn: "5m" }) : this.jwtService.sign(payload);
+  }
+
+  private async abrirSesion(usuario: Usuario): Promise<LoginResponseDto> {
     await this.usuarioRepository.update(usuario.id, {
       ultimoAcceso: new Date(),
     });
 
-    const payload: JwtPayload = {
-      sub: usuario.id,
-      email: usuario.email,
-      rol: usuario.rol,
-      tv: usuario.tokenVersion ?? 0,
-    };
     return {
-      access_token: this.jwtService.sign(payload),
+      access_token: this.firmar(usuario),
       user: {
         id: usuario.id,
         nombreCompleto: usuario.nombreCompleto,
@@ -69,6 +92,49 @@ export class AuthService {
         rol: usuario.rol,
       },
     };
+  }
+
+  /** Cierra todas las sesiones de la cuenta y devuelve un token nuevo para quien lo pidió. */
+  async renovarSesion(userId: string): Promise<string> {
+    await this.usuarioRepository.update(userId, { tokenVersion: () => '"token_version" + 1' });
+    return this.firmar(await this.usuarioRepository.findOneByOrFail({ id: userId }));
+  }
+
+  get recuperarPorCorreo(): boolean {
+    return this.correo.activo;
+  }
+
+  /** Aviso de seguridad al dueño de la cuenta. */
+  async avisarCuenta(userId: string, asunto: string, texto: string): Promise<void> {
+    const usuario = await this.usuarioRepository.findOne({ where: { id: userId } });
+    if (usuario) void this.correo.avisar(usuario, asunto, texto);
+  }
+
+  /** Trabaja por detrás: quien lo pide no recibe ninguna pista de si la cuenta existe. */
+  pedirRecuperacion(email: string): void {
+    if (!this.correo.activo) throw new ServiceUnavailableException("La recuperación por correo no está disponible. Pide un enlace al administrador.");
+    this.recuperar(email).catch(() => this.logger.error("No se pudo enviar un correo de recuperación"));
+  }
+
+  private async recuperar(email: string): Promise<void> {
+    const usuario = await this.buscarPorEmail(email);
+    if (!usuario?.activo) return;
+    const token = crearTokenEnlace();
+    const minutos = (n: number): Date => new Date(Date.now() + n * 60_000);
+    // La condición va en el UPDATE: varias peticiones a la vez mandan un solo correo.
+    const { affected } = await this.usuarioRepository
+      .createQueryBuilder()
+      .update()
+      .set({ enlaceHuella: huellaEnlace(token), enlaceCaduca: minutos(MINUTOS_RECUPERAR) })
+      .where("id = :id AND (enlaceCaduca IS NULL OR enlaceCaduca NOT BETWEEN :reciente AND :maximo)", {
+        id: usuario.id,
+        reciente: minutos(MINUTOS_RECUPERAR - PAUSA_RECUPERAR_MIN),
+        maximo: minutos(MINUTOS_RECUPERAR + 1),
+      })
+      .execute();
+    if (!affected) return;
+    await this.correo.enviarEnlace(usuario, token, "recuperar", "1 hora");
+    this.logger.log(`Correo de recuperación enviado al usuario ${usuario.id}`);
   }
 
   async getProfile(userId: string): Promise<Usuario> {
@@ -135,6 +201,7 @@ export class AuthService {
         `El usuario ${userId} actualizó su perfil${cambiaEmail ? " (cambió el correo: sesiones cerradas)" : ""}`,
       );
     }
+    if (cambiaEmail) void this.correo.avisar(usuario, "Cambió el correo de tu cuenta", `Ahora se entra con ${dto.email.trim().toLowerCase()}.`);
     return this.getProfile(userId);
   }
 
@@ -163,6 +230,7 @@ export class AuthService {
       enlaceCaduca: null,
     });
     this.logger.log(`El usuario ${userId} cambió su contraseña`);
+    void this.correo.avisar(usuario, "Cambió tu contraseña", "La contraseña de tu cuenta se cambió y se cerraron todas las sesiones.");
   }
 
   /** Vuelve a pedir la contraseña antes de algo delicado (exportar o borrar los datos). 400 si no coincide. */
@@ -174,6 +242,7 @@ export class AuthService {
   /** El mismo mensaje para un enlace inventado, usado o caducado. La condición va en el UPDATE: solo se usa una vez. */
   async definirContrasena({ token, nueva }: DefinirContrasenaDto): Promise<void> {
     const huella = huellaEnlace(token);
+    const usuario = await this.usuarioRepository.findOne({ where: { enlaceHuella: huella } });
     const { affected } = await this.usuarioRepository.update(
       { enlaceHuella: huella, enlaceCaduca: MoreThan(new Date()), activo: true },
       {
@@ -188,10 +257,11 @@ export class AuthService {
         statusCode: 400,
         error: "Bad Request",
         codigo: "enlace_invalido",
-        message: "El enlace ya se usó o caducó. Pide uno nuevo al administrador.",
+        message: "El enlace ya se usó o caducó. Pide uno nuevo.",
       });
     }
     this.logger.log("Una cuenta definió su contraseña con un enlace de acceso");
+    if (usuario) void this.correo.avisar(usuario, "Tu contraseña está lista", "Se creó una contraseña nueva para tu cuenta con el enlace que recibiste.");
   }
 
   /** Búsqueda del correo sin distinguir mayúsculas. */

@@ -17,7 +17,7 @@ import { parseOptionalBoolean } from "../../common/utils/parse-optional-boolean"
 import { UsuarioPublico } from "../../common/utils/usuario";
 import { Usuario } from "../../entities/usuario.entity";
 import { CreateUsuarioDto, UpdateUsuarioDto } from "./dto/usuario.dto";
-import { UsuariosService } from "./usuarios.service";
+import { EnlaceCreado, UsuariosService } from "./usuarios.service";
 
 @Controller("usuarios")
 @Roles("admin")
@@ -50,13 +50,13 @@ export class UsuariosController {
     return this.usuariosService.update(id, dto);
   }
 
-  /** Enlace de un solo uso (48 h) para que el dueño de la cuenta defina su contraseña. */
+  /** Enlace de un solo uso (48 h) para que el dueño de la cuenta defina su contraseña. Con correo configurado se le envía a él. */
   @Post(":id/enlace-acceso")
   @UseInterceptors(NoStoreInterceptor)
   crearEnlace(
     @Param("id", ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthUser,
-  ): Promise<{ token: string; caduca: string }> {
+  ): Promise<EnlaceCreado> {
     return this.usuariosService.crearEnlaceAcceso(id, user.id);
   }
 

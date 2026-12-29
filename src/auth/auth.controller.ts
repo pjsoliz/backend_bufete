@@ -17,6 +17,9 @@ import {
   ActualizarPerfilDto,
   CambiarContrasenaDto,
   DefinirContrasenaDto,
+  DesafioDosPasosDto,
+  LoginCodigoDto,
+  RecuperarContrasenaDto,
   LoginDto,
   LoginResponseDto,
 } from "./dto/auth.dto";
@@ -47,8 +50,33 @@ export class AuthController {
   @Throttle(ESTRICTO_POR_CORREO)
   @Post("login")
   @HttpCode(HttpStatus.OK)
-  login(@Body() dto: LoginDto): Promise<LoginResponseDto> {
+  login(@Body() dto: LoginDto): Promise<LoginResponseDto | DesafioDosPasosDto> {
     return this.authService.login(dto);
+  }
+
+  /** Segundo paso del acceso: el código de la app o uno de respaldo. */
+  @Public()
+  @Throttle(ESTRICTO)
+  @Post("login/codigo")
+  @HttpCode(HttpStatus.OK)
+  loginConCodigo(@Body() dto: LoginCodigoDto): Promise<LoginResponseDto> {
+    return this.authService.loginConCodigo(dto);
+  }
+
+  /** ¿Puede la pantalla de acceso ofrecer la recuperación por correo? */
+  @Public()
+  @Get("opciones")
+  opciones(): { recuperarPorCorreo: boolean } {
+    return { recuperarPorCorreo: this.authService.recuperarPorCorreo };
+  }
+
+  /** Siempre 204 y sin esperar al envío: ni la respuesta ni su tiempo dicen si el correo tiene cuenta. */
+  @Public()
+  @Throttle(ESTRICTO)
+  @Post("recuperar")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  recuperar(@Body() dto: RecuperarContrasenaDto): void {
+    this.authService.pedirRecuperacion(dto.email);
   }
 
   @Get("profile")

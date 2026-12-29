@@ -114,7 +114,7 @@ Cambiar el correo exige `actual` (la contraseña actual): sin ella 400 `contrase
 #### PUT /api/auth/contrasena
 Cambia la contraseña propia. Body: `{ "actual", "nueva" }` (mínimo 10 caracteres, distinta de la actual). 204; 400 `contrasena_actual_incorrecta`. Cierra todas las sesiones.
 
-> `/api/auth/recuperar-contrasena` y `/api/auth/restablecer-contrasena` se retiraron (no hay correo). Si un abogado olvida su contraseña, el admin le entrega un enlace de un solo uso (`POST /api/usuarios/:id/enlace-acceso`, 48 h) y el abogado crea la nueva con `POST /api/auth/definir-contrasena` (`{ "token", "nueva" }`). El admin nunca fija ni conoce contraseñas.
+> `/api/auth/recuperar-contrasena` y `/api/auth/restablecer-contrasena` se retiraron; ahora existe `/api/auth/recuperar`, que necesita el correo configurado (ver `docs/FASE12_SAAS.md`, paso 4). Sin correo, si un abogado olvida su contraseña, el admin le entrega un enlace de un solo uso (`POST /api/usuarios/:id/enlace-acceso`, 48 h) y el abogado crea la nueva con `POST /api/auth/definir-contrasena` (`{ "token", "nueva" }`). El admin nunca fija ni conoce contraseñas.
 > `/api/auth/register` se eliminó: las altas se hacen con `POST /api/usuarios` (solo admin).
 
 #### GET /api/auth/profile
@@ -272,7 +272,7 @@ Estadísticas del mes
 
 - Todas las rutas están protegidas con JWT excepto:
   - `POST /api/auth/login`
-  - `POST /api/auth/definir-contrasena`
+  - `POST /api/auth/definir-contrasena`, `POST /api/auth/recuperar`, `GET /api/auth/opciones`, `POST /api/auth/login/codigo`
 
 - **Roles:**
   - `admin`: cuentas, catálogos, planes y suscripciones (`/api/planes`, `/api/suscripciones`; cada abogado ve la suya en `/api/mi-cuenta`) y `GET /api/reportes/plataforma`. Sin acceso a los expedientes (403)

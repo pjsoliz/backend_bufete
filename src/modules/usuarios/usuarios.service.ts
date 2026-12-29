@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -12,6 +13,7 @@ import { esViolacionUnica } from "../../common/utils/violacion-unica";
 import { caducidadEnlace, CONTRASENA_SIN_DEFINIR, crearTokenEnlace, huellaEnlace } from "../../common/utils/enlace-acceso";
 import { sinPassword, UsuarioPublico } from "../../common/utils/usuario";
 import { Usuario } from "../../entities/usuario.entity";
+import { CorreoService } from "../correo/correo.service";
 import { SuscripcionesService } from "../suscripciones/suscripciones.service";
 import { CreateUsuarioDto, UpdateUsuarioDto } from "./dto/usuario.dto";
 import { CUERPO_CON_EXPEDIENTES, tieneExpedientes } from "../../common/utils/expedientes";
@@ -28,6 +30,9 @@ const CAMPOS_PUBLICOS: (keyof Usuario)[] = [
   "createdAt",
 ];
 
+/** `enviadoA` si salió por correo (el administrador no ve el enlace) o `token` para entregarlo a mano. */
+export type EnlaceCreado = { caduca: string; token: string } | { caduca: string; enviadoA: string };
+
 @Injectable()
 export class UsuariosService {
   private readonly logger = new Logger(UsuariosService.name);
@@ -36,6 +41,7 @@ export class UsuariosService {
     @InjectRepository(Usuario)
     private readonly usuarioRepository: Repository<Usuario>,
     private readonly suscripciones: SuscripcionesService,
+    private readonly correo: CorreoService,
   ) {}
 
   async create(dto: CreateUsuarioDto): Promise<UsuarioPublico> {
@@ -94,26 +100,37 @@ export class UsuariosService {
   }
 
   async update(id: string, dto: UpdateUsuarioDto): Promise<Usuario> {
-    await this.findOne(id);
+    const anterior = await this.findOne(id);
     if (dto.email) {
       await this.asegurarEmailLibre(dto.email, id);
     }
 
     await this.conEmailUnico(() => this.usuarioRepository.update(id, { ...dto }));
+    // Al buzón de antes: es donde lo leerá su dueño si no lo pidió él.
+    if (dto.email && dto.email.toLowerCase() !== anterior.email.toLowerCase()) {
+      void this.correo.avisar(anterior, "Cambió el correo de tu cuenta", `El administrador lo cambió a ${dto.email}.`);
+    }
     return this.findOne(id);
   }
 
   /**
    * Enlace de un solo uso para que el dueño de la cuenta defina su contraseña. El administrador no la fija ni la conoce;
-   * la anterior sigue valiendo hasta que se use el enlace. Pedir otro anula el anterior.
+   * la anterior sigue valiendo hasta que se use el enlace. Pedir otro anula el anterior. Con correo configurado, el enlace
+   * va directo a su dueño y el administrador ni lo ve.
    */
-  async crearEnlaceAcceso(id: string, adminId: string): Promise<{ token: string; caduca: string }> {
-    await this.findOne(id);
+  async crearEnlaceAcceso(id: string, adminId: string): Promise<EnlaceCreado> {
+    const usuario = await this.findOne(id);
     const token = crearTokenEnlace();
     const caduca = caducidadEnlace();
     await this.usuarioRepository.update(id, { enlaceHuella: huellaEnlace(token), enlaceCaduca: caduca });
     this.logger.log(`El administrador ${adminId} generó un enlace de acceso para el usuario ${id}`);
-    return { token, caduca: caduca.toISOString() };
+    if (!this.correo.activo) return { token, caduca: caduca.toISOString() };
+    try {
+      await this.correo.enviarEnlace(usuario, token, "alta", "48 horas");
+    } catch {
+      throw new BadGatewayException("No se pudo enviar el correo. Inténtalo de nuevo en unos minutos.");
+    }
+    return { enviadoA: usuario.email, caduca: caduca.toISOString() };
   }
 
   async remove(id: string): Promise<{ message: string }> {

@@ -28,6 +28,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: JwtPayload): Promise<AuthUser> {
+    // El desafío de dos pasos va firmado con la misma clave, pero no es una sesión.
+    if (payload.uso) throw new UnauthorizedException("Usuario no autorizado");
+
     const usuario = await this.usuarioRepository.findOne({
       where: { id: payload.sub, activo: true },
     });

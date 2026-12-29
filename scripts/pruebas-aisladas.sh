@@ -13,7 +13,12 @@ px createdb -U postgres "$db" || exit 1
 trap 'kill "$pid" 2>/dev/null; sleep 1; px dropdb -U postgres --force "$db"' EXIT
 px sh -c "pg_dump -U postgres bufete_genesis | psql -q -U postgres -d $db" >/dev/null 2>&1
 (export DB_DATABASE=$db; node scripts/migrar.js) >/dev/null || exit 1  # la copia prueba también las migraciones aún sin aplicar
+px psql -q -U postgres -d "$db" -c "DELETE FROM dos_pasos" >/dev/null  # en la copia: los scripts entran solo con contraseña
 export DB_DATABASE=$db PORT=$puerto IA_PROVEEDOR=falso NODE_ENV=development THROTTLE_EXCLUIR_LOCAL=true
+# Correo apagado salvo CORREO=1: entonces los envíos van a un buzón falso que abre la propia prueba.
+if [ -n "$CORREO" ]; then
+  export BREVO_API_KEY=clave-de-prueba CORREO_REMITENTE=pruebas@example.com WEB_URL=http://localhost:4200 BREVO_URL=http://localhost:$((3200 + n))/correo
+else export BREVO_API_KEY=; fi
 export IA_TOPE_DIARIO_TOKENS_USUARIO=${TOPE_U:-150000} API_BASE_URL=http://localhost:$puerto/api
 DOCUMENTOS_DIR="$(cygpath -m "$tmp" 2>/dev/null || echo "$tmp")/docs"; export DOCUMENTOS_DIR
 node dist/main.js > "$tmp/api.log" 2>&1 & pid=$!

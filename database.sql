@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Bufete Genesis: esquema completo de la base de datos
 -- ============================================================================
--- Generado con `pg_dump --schema-only --no-owner --no-privileges` de la base al día con la migración 022,
+-- Generado con `pg_dump --schema-only --no-owner --no-privileges` de la base al día con la migración 023,
 -- más los datos de catálogo (oficinas, áreas de derecho, tipos de cita y de caso, planes de suscripción) y el usuario administrador SIN
 -- contraseña utilizable. No contiene datos personales de clientes.
 --
@@ -404,6 +404,42 @@ COMMENT ON COLUMN public.clientes.notas IS 'Notas internas: solo las ve el aboga
 --
 
 COMMENT ON COLUMN public.clientes.archivado_en IS 'Cuándo se archivó el cliente; NULL = vigente.';
+
+
+--
+-- Name: dos_pasos; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.dos_pasos (
+    usuario_id uuid NOT NULL,
+    secreto_cifrado text NOT NULL,
+    activado_en timestamp with time zone,
+    ultimo_paso bigint DEFAULT 0 NOT NULL,
+    codigos_respaldo text[] DEFAULT '{}'::text[] NOT NULL,
+    fallos smallint DEFAULT 0 NOT NULL,
+    bloqueado_hasta timestamp with time zone
+);
+
+
+--
+-- Name: COLUMN dos_pasos.secreto_cifrado; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.dos_pasos.secreto_cifrado IS 'Secreto TOTP cifrado (AES-256-GCM) con ANONIMIZACION_CLAVE.';
+
+
+--
+-- Name: COLUMN dos_pasos.ultimo_paso; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.dos_pasos.ultimo_paso IS 'Último intervalo de 30 s aceptado: un código no vale dos veces.';
+
+
+--
+-- Name: COLUMN dos_pasos.codigos_respaldo; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.dos_pasos.codigos_respaldo IS 'HMAC de los códigos de un solo uso que quedan.';
 
 
 --
@@ -974,6 +1010,14 @@ ALTER TABLE ONLY public.citas
 
 ALTER TABLE ONLY public.clientes
     ADD CONSTRAINT clientes_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: dos_pasos dos_pasos_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dos_pasos
+    ADD CONSTRAINT dos_pasos_pkey PRIMARY KEY (usuario_id);
 
 
 --
@@ -1806,6 +1850,14 @@ ALTER TABLE ONLY public.clientes
 
 
 --
+-- Name: dos_pasos dos_pasos_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.dos_pasos
+    ADD CONSTRAINT dos_pasos_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id) ON DELETE CASCADE;
+
+
+--
 -- Name: eventos_cuenta eventos_cuenta_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -2105,6 +2157,7 @@ ALTER TABLE ONLY public.tipos_caso
 -- PostgreSQL database dump complete
 --
 
+
 -- ============================================================================
 -- DATOS INICIALES
 -- ============================================================================
@@ -2161,4 +2214,5 @@ INSERT INTO schema_migrations (nombre) VALUES
 ('019_canal_whatsapp.sql'),
 ('020_consentimiento_y_archivado.sql'),
 ('021_suscripciones.sql'),
-('022_eventos_cuenta.sql');
+('022_eventos_cuenta.sql'),
+('023_dos_pasos.sql');

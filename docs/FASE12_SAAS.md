@@ -8,7 +8,8 @@ Decisión del 2026-12-28: el administrador es el dueño de la plataforma, no un 
 | 1 | Admin sin acceso a expedientes, analíticas por rol, enlace de acceso | Hecho |
 | 2 | Suscripciones, vencimientos, cupo mensual de IA por plan, panel de cobros | Hecho |
 | 3 | «Mi suscripción», avisos de vencimiento, gracia, solo lectura, exportar y borrar datos | Hecho |
-| 4 | Recuperar contraseña por correo, 2FA del admin, documentos legales, publicación | Propuesto |
+| 4 | Recuperar contraseña por correo y verificación en dos pasos del admin | Hecho |
+| 5 | Avisos de vencimiento por correo, documentos legales, publicación | Propuesto |
 
 ## Paso 1: reglas
 - Clientes, casos, citas, bloqueos, documentos, anonimización, admisiones, análisis, escritos, revisiones y agente: `@Roles("abogado")`. El admin recibe 403 en todas las rutas; `scripts/crud-check-plataforma.js` las recorre desde el OpenAPI, así que una ruta nueva sin proteger hace fallar la prueba.
@@ -51,9 +52,21 @@ Módulo `src/modules/mi-cuenta` (solo abogado, siempre sobre la cuenta autentica
 - `eventos_cuenta` guarda quién exportó o borró y cuántos registros, sin nombres.
 - **Web**: `/mi-suscripcion` y una franja de aviso a los 7, 3 y 1 días, que se puede cerrar hasta el siguiente; vencida, no se cierra.
 
+## Paso 4: correo y verificación en dos pasos
+Módulo `src/modules/correo`, `src/auth/dos-pasos.*` y `src/auth/totp.ts`, migración `023_dos_pasos.sql`, prueba `CORREO=1 bash scripts/pruebas-aisladas.sh 8 acceso` (buzón falso).
+
+- **Correo**: API HTTPS de Brevo, sin SMTP porque Railway lo bloquea en su plan Hobby. Variables `BREVO_API_KEY`, `CORREO_REMITENTE` (verificado en Brevo) y `WEB_URL`; se validan al arrancar. Sin la clave todo sigue como antes y la web no ofrece la recuperación. Texto simple, para que el proveedor no reescriba los enlaces.
+- **Recuperar** (`POST /auth/recuperar`): 204 siempre y sin esperar al envío, para no revelar si la cuenta existe. Enlace de un solo uso, 1 hora, y 5 minutos entre dos correos a la misma cuenta. `GET /auth/opciones` dice a la web si está disponible.
+- **Enlace del admin**: con correo se envía a su dueño (`{enviadoA, caduca}`) y el token no llega al admin; sin correo, `{token, caduca}`.
+- **Avisos** al dueño: cambio de contraseña o de correo (al buzón anterior) y desactivación de los dos pasos.
+- **Dos pasos** (`/auth/dos-pasos`, solo admin): TOTP estándar. El secreto se cifra con `ANONIMIZACION_CLAVE`: si esa clave se pierde o cambia, hay que quitar los dos pasos con el script. Diez códigos de respaldo, guardados como huella. Un código no vale dos veces; 5 fallos seguidos bloquean 15 minutos.
+- **Acceso**: con dos pasos, `POST /auth/login` devuelve `{requiereCodigo, desafio}`; el desafío dura 5 minutos, no sirve como sesión y se canjea en `POST /auth/login/codigo`. Recuperar la contraseña no quita el segundo paso.
+- **Emergencia** (sin teléfono ni códigos de respaldo): `node scripts/quitar-dos-pasos.js <correo>` en el servidor.
+
 ## Límites conocidos
 - Los datos borrados siguen en las copias de seguridad hasta que se renuevan (ver RESPALDOS.md). Los respaldos manuales `antes_NNN.dump` no caducan solos.
-- Los avisos solo se ven dentro del sistema; por correo llegarán con el paso 4.
-- Sin correo, el admin entrega el enlace y podría usarlo él. El abogado lo notaría, porque su contraseña dejaría de servir. Se resuelve en el paso 4 enviándolo por correo.
+- Los avisos solo se ven dentro del sistema; por correo están en el paso 5.
+- Sin correo configurado, el admin entrega el enlace y podría usarlo él. El abogado lo notaría, porque su contraseña dejaría de servir. Con correo, el enlace va directo a su dueño, pero el admin aún puede cambiar el correo de una cuenta: se avisa a la dirección anterior.
+- El servicio de correo recibe nombre, dirección y el enlace. Nunca datos de clientes ni de casos.
 - Quien administre el servidor o la base de datos puede leer los datos directamente. El bloqueo es de la aplicación, no cifrado de extremo a extremo.
 - Las fichas de abogado sin cuenta conservan sus clientes y casos, pero nadie los ve hasta crearles una cuenta vinculada a esa ficha.

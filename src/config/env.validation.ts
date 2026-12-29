@@ -60,6 +60,7 @@ export function validateEnv(
   }
 
   validarIa(config);
+  validarCorreo(config, estricto);
 
   const puerto = Number(config.DB_PORT);
   if (!Number.isInteger(puerto) || puerto <= 0) {
@@ -67,6 +68,17 @@ export function validateEnv(
   }
 
   return { ...config, DB_PORT: puerto };
+}
+
+/** Con clave de Brevo hacen falta el remitente y la dirección de la web: los enlaces apuntan a ella. */
+function validarCorreo(config: Record<string, unknown>, estricto: boolean): void {
+  if (!config.BREVO_API_KEY) return;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(config.CORREO_REMITENTE ?? ""))) {
+    throw new Error("BREVO_API_KEY requiere CORREO_REMITENTE con un correo válido (el remitente verificado en Brevo)");
+  }
+  if (!(estricto ? /^https:\/\/\S+$/ : /^https?:\/\/\S+$/).test(String(config.WEB_URL ?? ""))) {
+    throw new Error("BREVO_API_KEY requiere WEB_URL con la dirección de la web (en producción, https://...)");
+  }
 }
 
 /** Variables de IA: valores desconocidos impiden arrancar (mejor fallar al inicio que gastar sin control). */

@@ -79,3 +79,46 @@ export class DefinirContrasenaDto {
   @MaxLength(200)
   nueva: string;
 }
+
+/** Pedir por correo un enlace para crear otra contraseña. */
+export class RecuperarContrasenaDto {
+  @IsEmail({}, { message: "El email debe ser válido" })
+  @MaxLength(255)
+  email: string;
+}
+
+/** Con la verificación en dos pasos activa, la contraseña correcta no abre la sesión: falta el código. */
+export class DesafioDosPasosDto {
+  requiereCodigo: true;
+  /** Prueba, durante 5 minutos, que la contraseña ya se comprobó. No sirve como sesión. */
+  desafio: string;
+}
+
+/** Código de la app (6 dígitos) o de respaldo. */
+export class CodigoDto {
+  @IsString()
+  @IsNotEmpty({ message: "Escribe el código" })
+  @MaxLength(20)
+  codigo: string;
+}
+
+export class LoginCodigoDto extends CodigoDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(1000)
+  desafio: string;
+}
+
+export class ConfirmarIdentidadDto {
+  @IsString()
+  @IsNotEmpty({ message: "Escribe tu contraseña" })
+  @MaxLength(200)
+  contrasena: string;
+}
+
+export class DesactivarDosPasosDto extends CodigoDto {
+  @IsString()
+  @IsNotEmpty({ message: "Escribe tu contraseña" })
+  @MaxLength(200)
+  contrasena: string;
+}
