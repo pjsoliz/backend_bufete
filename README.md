@@ -275,7 +275,7 @@ Estadísticas del mes
   - `POST /api/auth/definir-contrasena`
 
 - **Roles:**
-  - `admin`: cuentas, catálogos, planes y suscripciones (`/api/planes`, `/api/suscripciones`) y `GET /api/reportes/plataforma`. Sin acceso a los expedientes (403)
+  - `admin`: cuentas, catálogos, planes y suscripciones (`/api/planes`, `/api/suscripciones`; cada abogado ve la suya en `/api/mi-cuenta`) y `GET /api/reportes/plataforma`. Sin acceso a los expedientes (403)
   - `abogado`: solo sus clientes, casos, citas, documentos y conversaciones
 
 ## 📊 Estructura del Proyecto

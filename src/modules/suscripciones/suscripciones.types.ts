@@ -6,6 +6,11 @@ export const DIAS_PRUEBA = 14;
 /** Desde cuántos días antes del vencimiento se avisa. */
 export const DIAS_POR_VENCER = 7;
 
+/** Tras vencer, días con todo abierto salvo la IA. Después la cuenta queda en solo lectura. */
+export const DIAS_GRACIA = 7;
+
+/** vigente: todo; gracia: sin IA (también sin plan asignado); lectura: solo consultar, exportar y borrar lo suyo. */
+export type FaseSuscripcion = "vigente" | "gracia" | "lectura";
 export type EstadoSuscripcion = "sin_plan" | "vencida" | "por_vencer" | "en_prueba" | "al_dia";
 
 export interface Plan {
@@ -34,6 +39,9 @@ export interface CuentaSuscripcion {
   /** 0 = vence hoy; negativo = ya venció. */
   diasRestantes: number | null;
   estado: EstadoSuscripcion;
+  fase: FaseSuscripcion;
+  /** Primer día en solo lectura si no se renueva. */
+  soloLecturaDesde: string | null;
   /** Tokens de IA gastados este mes. */
   tokensUsados: number;
 }

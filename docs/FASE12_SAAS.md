@@ -7,7 +7,7 @@ Decisión del 2026-12-28: el administrador es el dueño de la plataforma, no un 
 |---|---|---|
 | 1 | Admin sin acceso a expedientes, analíticas por rol, enlace de acceso | Hecho |
 | 2 | Suscripciones, vencimientos, cupo mensual de IA por plan, panel de cobros | Hecho |
-| 3 | «Mi suscripción», avisos de vencimiento, gracia, solo lectura, exportar y borrar datos | Propuesto |
+| 3 | «Mi suscripción», avisos de vencimiento, gracia, solo lectura, exportar y borrar datos | Hecho |
 | 4 | Recuperar contraseña por correo, 2FA del admin, documentos legales, publicación | Propuesto |
 
 ## Paso 1: reglas
@@ -29,12 +29,31 @@ Módulo `src/modules/suscripciones` (solo admin), migración `021_suscripciones.
 - **Anular**: solo el último pago vigente y si la suscripción no se tocó después; restaura plan, prueba y fecha. El pago queda en el historial y deja de contar como ingreso.
 - **Ajustar** (`PUT /suscripciones/:usuarioId`): cortesías y correcciones sin pago.
 - **IA**: `SuscripcionesService.bloqueoIa` se consulta en `IaColaService.ejecutar`, por donde pasa toda llamada al proveedor. Códigos `suscripcion_vencida` (también sin plan) y `cupo_mensual` (mes calendario). El consumo sale de `ia_auditoria`. Los topes diarios de `.env` siguen como freno aparte.
-- Vencer solo apaga la IA. El acceso lo corta el admin suspendiendo la cuenta; la gracia y el modo de solo lectura son del paso 3.
+- Vencer apaga la IA; lo que sigue (gracia y solo lectura) está en el paso 3.
 - Costo de la IA: Analíticas lo estima en dólares si se definen `IA_COSTO_USD_MILLON_ENTRADA` e `IA_COSTO_USD_MILLON_SALIDA`.
 
 Límite: varias tareas a la vez pueden pasar un poco del cupo, porque el gasto real se conoce al terminar cada una (como mucho, `IA_TAREAS_SIMULTANEAS` tareas).
 
+## Paso 3: vencimiento y datos propios
+Módulo `src/modules/mi-cuenta` (solo abogado, siempre sobre la cuenta autenticada), migración `022_eventos_cuenta.sql`, prueba `scripts/crud-check-mi-cuenta.js`.
+
+| Fase | Cuándo | Qué puede hacer |
+|---|---|---|
+| `vigente` | hasta `vence_el` | Todo |
+| `gracia` | 7 días siguientes (`DIAS_GRACIA`), o sin plan asignado | Todo salvo la IA |
+| `lectura` | después | Consultar, descargar, exportar y borrar lo suyo |
+
+- **Solo lectura**: `SoloLecturaGuard` es global y rechaza (403 `suscripcion_solo_lectura`) toda petición de un abogado que no sea GET. Una ruta nueva queda cubierta sola; la excepción es `@PermitidoEnLectura()` (`/auth` y `/mi-cuenta`). Por eso un GET nunca debe modificar datos.
+- **Suspender** la cuenta sigue siendo decisión del admin y corta todo el acceso, también la exportación.
+- `GET /mi-cuenta/suscripcion`, `/pagos` (sin las notas del admin) y `/datos` (recuento). `CONTACTO_SUSCRIPCIONES` en `.env` es el texto de «Cómo renovar».
+- **Exportar** (`POST /mi-cuenta/exportar`, con contraseña): ZIP con CSV para Excel, `datos.json`, documentos originales, escritos en Word y conversaciones. Los archivos se envían según se leen. No incluye los informes de análisis y revisión de la IA.
+- **Borrar** (`POST /mi-cuenta/borrar-datos`, con contraseña y la palabra BORRAR): elimina expedientes, conversaciones y archivos; conserva cuenta, suscripción y pagos. Si un cliente tiene un caso o una cita con otro abogado, queda solo su nombre y contacto, sin dueño.
+- `eventos_cuenta` guarda quién exportó o borró y cuántos registros, sin nombres.
+- **Web**: `/mi-suscripcion` y una franja de aviso a los 7, 3 y 1 días, que se puede cerrar hasta el siguiente; vencida, no se cierra.
+
 ## Límites conocidos
+- Los datos borrados siguen en las copias de seguridad hasta que se renuevan (ver RESPALDOS.md). Los respaldos manuales `antes_NNN.dump` no caducan solos.
+- Los avisos solo se ven dentro del sistema; por correo llegarán con el paso 4.
 - Sin correo, el admin entrega el enlace y podría usarlo él. El abogado lo notaría, porque su contraseña dejaría de servir. Se resuelve en el paso 4 enviándolo por correo.
 - Quien administre el servidor o la base de datos puede leer los datos directamente. El bloqueo es de la aplicación, no cifrado de extremo a extremo.
 - Las fichas de abogado sin cuenta conservan sus clientes y casos, pero nadie los ve hasta crearles una cuenta vinculada a esa ficha.

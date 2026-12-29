@@ -96,7 +96,7 @@ export class DocumentosService {
   }
 
   /** Ruta absoluta de una clave relativa; rechaza cualquier salida de la carpeta base. */
-  private rutaAbsoluta(clave: string): string {
+  rutaAbsoluta(clave: string): string {
     const base = this.carpetaBase();
     const ruta = resolve(base, clave);
     if (!ruta.startsWith(base + sep)) {

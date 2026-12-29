@@ -6,9 +6,11 @@ import { AjustarSuscripcionDto, RegistrarPagoDto } from "./dto/suscripcion.dto";
 import {
   BloqueoIa,
   CuentaSuscripcion,
+  DIAS_GRACIA,
   DIAS_POR_VENCER,
   DIAS_PRUEBA,
   EstadoSuscripcion,
+  FaseSuscripcion,
   PagoVista,
   ResumenSuscripciones,
 } from "./suscripciones.types";
@@ -30,6 +32,7 @@ interface FilaCuenta {
   enPrueba: boolean | null;
   venceEl: string | null;
   diasRestantes: number | null;
+  soloLecturaDesde: string | null;
   tokensUsados: number;
 }
 
@@ -49,6 +52,12 @@ export function estadoDe(diasRestantes: number | null, enPrueba: boolean): Estad
   if (diasRestantes < 0) return "vencida";
   if (diasRestantes <= DIAS_POR_VENCER) return "por_vencer";
   return enPrueba ? "en_prueba" : "al_dia";
+}
+
+export function faseDe(diasRestantes: number | null): FaseSuscripcion {
+  if (diasRestantes === null) return "gracia";
+  if (diasRestantes >= 0) return "vigente";
+  return diasRestantes >= -DIAS_GRACIA ? "gracia" : "lectura";
 }
 
 /** ¿Es una fecha real del calendario? El patrón del DTO deja pasar 2026-02-31. */
@@ -218,7 +227,16 @@ export class SuscripcionesService {
     return Number(fila.usados) + estimado > fila.cupo ? "cupo_mensual" : null;
   }
 
-  private async cuenta(usuarioId: string): Promise<CuentaSuscripcion> {
+  /** Se consulta en cada escritura de un abogado (ver SoloLecturaGuard). */
+  async enSoloLectura(usuarioId: string): Promise<boolean> {
+    const [fila]: { dias: number }[] = await this.dataSource.query(
+      "SELECT vence_el - $2::date AS dias FROM suscripciones WHERE usuario_id = $1",
+      [usuarioId, getFechaHoraBolivia().hoyStr],
+    );
+    return fila !== undefined && faseDe(fila.dias) === "lectura";
+  }
+
+  async cuenta(usuarioId: string): Promise<CuentaSuscripcion> {
     const [cuenta] = await this.cuentas(getFechaHoraBolivia().hoyStr, usuarioId);
     if (!cuenta) throw new NotFoundException("La cuenta no existe");
     return cuenta;
@@ -229,6 +247,7 @@ export class SuscripcionesService {
       `SELECT u.id AS "usuarioId", u.nombre_completo AS nombre, u.email, u.activo,
               p.id AS "planId", p.nombre AS "planNombre", p.precio_mensual::float8 AS "precioMensual", p.tokens_mes AS "tokensMes",
               s.en_prueba AS "enPrueba", ${dia("s.vence_el")} AS "venceEl", (s.vence_el - $1::date) AS "diasRestantes",
+              ${dia("s.vence_el + $4::int")} AS "soloLecturaDesde",
               (SELECT COALESCE(sum(i.tokens_entrada + i.tokens_salida), 0)::int FROM ia_auditoria i
                 WHERE i.usuario_id = u.id AND ${MES_DE_USO} = $2) AS "tokensUsados"
          FROM usuarios u
@@ -236,7 +255,7 @@ export class SuscripcionesService {
          LEFT JOIN planes p ON p.id = s.plan_id
         WHERE u.rol = 'abogado' AND ($3::uuid IS NULL OR u.id = $3::uuid)
         ORDER BY s.vence_el NULLS FIRST, u.nombre_completo`,
-      [hoy, hoy.slice(0, 7), usuarioId],
+      [hoy, hoy.slice(0, 7), usuarioId, DIAS_GRACIA + 1],
     );
     return filas.map((f) => ({
       usuarioId: f.usuarioId,
@@ -248,6 +267,8 @@ export class SuscripcionesService {
       venceEl: f.venceEl,
       diasRestantes: f.diasRestantes,
       estado: estadoDe(f.diasRestantes, f.enPrueba ?? false),
+      fase: faseDe(f.diasRestantes),
+      soloLecturaDesde: f.soloLecturaDesde,
       tokensUsados: f.tokensUsados,
     }));
   }

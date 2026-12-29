@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Bufete Genesis: esquema completo de la base de datos
 -- ============================================================================
--- Generado con `pg_dump --schema-only --no-owner --no-privileges` de la base al día con la migración 021,
+-- Generado con `pg_dump --schema-only --no-owner --no-privileges` de la base al día con la migración 022,
 -- más los datos de catálogo (oficinas, áreas de derecho, tipos de cita y de caso, planes de suscripción) y el usuario administrador SIN
 -- contraseña utilizable. No contiene datos personales de clientes.
 --
@@ -404,6 +404,27 @@ COMMENT ON COLUMN public.clientes.notas IS 'Notas internas: solo las ve el aboga
 --
 
 COMMENT ON COLUMN public.clientes.archivado_en IS 'Cuándo se archivó el cliente; NULL = vigente.';
+
+
+--
+-- Name: eventos_cuenta; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.eventos_cuenta (
+    id uuid DEFAULT public.uuid_generate_v4() NOT NULL,
+    usuario_id uuid,
+    accion character varying(30) NOT NULL,
+    recuento jsonb DEFAULT '{}'::jsonb NOT NULL,
+    fecha timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    CONSTRAINT eventos_cuenta_accion_check CHECK (((accion)::text = ANY ((ARRAY['exportar_datos'::character varying, 'borrar_datos'::character varying])::text[])))
+);
+
+
+--
+-- Name: COLUMN eventos_cuenta.recuento; Type: COMMENT; Schema: public; Owner: -
+--
+
+COMMENT ON COLUMN public.eventos_cuenta.recuento IS 'Cuántos clientes, casos, citas y documentos. Sin nombres ni contenido.';
 
 
 --
@@ -956,6 +977,14 @@ ALTER TABLE ONLY public.clientes
 
 
 --
+-- Name: eventos_cuenta eventos_cuenta_pkey; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eventos_cuenta
+    ADD CONSTRAINT eventos_cuenta_pkey PRIMARY KEY (id);
+
+
+--
 -- Name: ia_analisis ia_analisis_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -1469,6 +1498,13 @@ CREATE INDEX idx_tipos_caso_area_derecho_id ON public.tipos_caso USING btree (ar
 
 
 --
+-- Name: ix_eventos_cuenta_usuario; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_eventos_cuenta_usuario ON public.eventos_cuenta USING btree (usuario_id, fecha DESC);
+
+
+--
 -- Name: uq_caso_documentos_caso_hash; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -1767,6 +1803,14 @@ ALTER TABLE ONLY public.citas
 
 ALTER TABLE ONLY public.clientes
     ADD CONSTRAINT clientes_abogado_id_fkey FOREIGN KEY (abogado_id) REFERENCES public.abogados(id) ON DELETE SET NULL;
+
+
+--
+-- Name: eventos_cuenta eventos_cuenta_usuario_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.eventos_cuenta
+    ADD CONSTRAINT eventos_cuenta_usuario_id_fkey FOREIGN KEY (usuario_id) REFERENCES public.usuarios(id) ON DELETE SET NULL;
 
 
 --
@@ -2116,4 +2160,5 @@ INSERT INTO schema_migrations (nombre) VALUES
 ('018_sesion_cierre_indices.sql'),
 ('019_canal_whatsapp.sql'),
 ('020_consentimiento_y_archivado.sql'),
-('021_suscripciones.sql');
+('021_suscripciones.sql'),
+('022_eventos_cuenta.sql');

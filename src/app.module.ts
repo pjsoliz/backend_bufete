@@ -32,11 +32,13 @@ import { AnalisisModule } from "./modules/analisis/analisis.module";
 import { AgenteModule } from "./modules/agente/agente.module";
 import { RevisionesModule } from "./modules/revisiones/revisiones.module";
 import { SuscripcionesModule } from "./modules/suscripciones/suscripciones.module";
+import { MiCuentaModule } from "./modules/mi-cuenta/mi-cuenta.module";
 import { SaludModule } from "./modules/salud/salud.module";
 
 // Guards
 import { JwtAuthGuard } from "./auth/guards/jwt-auth.guard";
 import { RolesGuard } from "./auth/guards/roles.guard";
+import { SoloLecturaGuard } from "./modules/suscripciones/solo-lectura.guard";
 
 @Module({
   imports: [
@@ -85,6 +87,7 @@ import { RolesGuard } from "./auth/guards/roles.guard";
     AgenteModule,
     RevisionesModule,
     SuscripcionesModule,
+    MiCuentaModule,
   ],
   providers: [
     // Aplica @Exclude() de las entidades a todas las respuestas
@@ -106,6 +109,10 @@ import { RolesGuard } from "./auth/guards/roles.guard";
     {
       provide: APP_GUARD,
       useClass: RolesGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useClass: SoloLecturaGuard,
     },
   ],
 })

@@ -12,6 +12,7 @@ px() { docker exec bufete-postgres "$@"; }
 px createdb -U postgres "$db" || exit 1
 trap 'kill "$pid" 2>/dev/null; sleep 1; px dropdb -U postgres --force "$db"' EXIT
 px sh -c "pg_dump -U postgres bufete_genesis | psql -q -U postgres -d $db" >/dev/null 2>&1
+(export DB_DATABASE=$db; node scripts/migrar.js) >/dev/null || exit 1  # la copia prueba también las migraciones aún sin aplicar
 export DB_DATABASE=$db PORT=$puerto IA_PROVEEDOR=falso NODE_ENV=development THROTTLE_EXCLUIR_LOCAL=true
 export IA_TOPE_DIARIO_TOKENS_USUARIO=${TOPE_U:-150000} API_BASE_URL=http://localhost:$puerto/api
 DOCUMENTOS_DIR="$(cygpath -m "$tmp" 2>/dev/null || echo "$tmp")/docs"; export DOCUMENTOS_DIR

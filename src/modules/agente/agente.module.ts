@@ -23,5 +23,6 @@ import { AgenteService } from "./agente.service";
   ],
   controllers: [AgenteController],
   providers: [AgenteService, AgenteVistasService],
+  exports: [AgenteVistasService],
 })
 export class AgenteModule {}

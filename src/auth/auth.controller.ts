@@ -11,6 +11,7 @@ import { Throttle } from "@nestjs/throttler";
 import { Usuario } from "../entities/usuario.entity";
 import { AuthUser } from "./auth.types";
 import { AuthService } from "./auth.service";
+import { PermitidoEnLectura } from "../common/decorators/permitido-en-lectura";
 import { CurrentUser, Public } from "./decorators/auth.decorators";
 import {
   ActualizarPerfilDto,
@@ -38,6 +39,7 @@ const ESTRICTO_POR_CORREO = {
 };
 
 @Controller("auth")
+@PermitidoEnLectura()
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 

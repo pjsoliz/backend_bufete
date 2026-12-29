@@ -47,11 +47,12 @@ export class AgenteVistasService {
     return { inverso, enviados: new Set(conversacion.seudonimosEnviados ?? []) };
   }
 
-  async aVistaConversacion(conversacion: IaConversacion): Promise<ConversacionVista> {
+  /** Con `maximo` null salen todos los mensajes (exportación). */
+  async aVistaConversacion(conversacion: IaConversacion, maximo: number | null = MAX_MENSAJES_VISTA): Promise<ConversacionVista> {
     const filas = await this.mensajes.find({
       where: { conversacionId: conversacion.id },
       order: { createdAt: "DESC" },
-      take: MAX_MENSAJES_VISTA,
+      take: maximo ?? undefined,
     });
     const ctx = await this.contextoDeVista(conversacion);
     const mensajes: MensajeVista[] = [];

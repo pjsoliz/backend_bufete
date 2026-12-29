@@ -165,6 +165,12 @@ export class AuthService {
     this.logger.log(`El usuario ${userId} cambió su contraseña`);
   }
 
+  /** Vuelve a pedir la contraseña antes de algo delicado (exportar o borrar los datos). 400 si no coincide. */
+  async comprobarContrasena(userId: string, contrasena: string): Promise<void> {
+    const usuario = await this.usuarioRepository.findOne({ where: { id: userId } });
+    if (!usuario || !(await bcrypt.compare(contrasena, usuario.password))) throw this.contrasenaActualIncorrecta();
+  }
+
   /** El mismo mensaje para un enlace inventado, usado o caducado. La condición va en el UPDATE: solo se usa una vez. */
   async definirContrasena({ token, nueva }: DefinirContrasenaDto): Promise<void> {
     const huella = huellaEnlace(token);
